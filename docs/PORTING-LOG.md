@@ -877,6 +877,42 @@ A real PowerBook G4 running 10.1.5 was later made available at the user's
 site. It was only inspected (it is a production machine); no builds were
 left there yet.
 
+### Step 23 — persisting the Puma toolchain
+
+`/tmp` on the VM is not a durable location, and rebuilding the toolchain every
+time is not viable. The installed prefix was moved to:
+
+```
+~/Development/aqx-toolchain          (on Puma, durable home directory)
+/tmp/aqx-prefix -> ~/Development/aqx-toolchain   (symlink)
+```
+
+The symlink matters: GCC and the other binaries were installed with
+`--prefix=/tmp/aqx-prefix`, and GCC bakes absolute paths (headers,
+`lib/gcc-lib`, ...) into the driver. Restoring means:
+
+```sh
+# on Puma
+cd ~/Development
+tar xzf aqx-toolchain-darwin10.1-ppc.tgz   # if restoring from backup
+ln -sfn ~/Development/aqx-toolchain /tmp/aqx-prefix
+```
+
+A host-side backup was pulled out of the VM (not committed to git, 22 MB):
+
+```
+/Users/nicolas/Development/aqx-toolchain-darwin10.1-ppc.tgz
+```
+
+The built engine binary was also saved on Puma at
+`~/Development/aqx-builds/texpresso-xetex-2026-12-19` (11.6 MB) so it survives
+a `/tmp` cleanup.
+
+Contents of the toolchain: GCC 3.3.6 (`gcc`, `g++`, `cpp`, libstdc++),
+GNU Make 3.81, bash 3.2, HarfBuzz 1.6.0 (with Graphite2), Graphite2 1.2.4,
+FreeType 2.6.5, fontconfig 2.8.0, libpng 1.2.59, expat 2.0.1, and the
+`pkg-config` stand-in.
+
 ---
 
 ## Current M0 state / next steps
@@ -913,6 +949,9 @@ Next (ordered):
   headless end to end.
 - [ ] Persist the toolchain: `/tmp` on Puma is not durable. Save the built
   prefix (or a rebuild script) somewhere stable and document it.
+  - [x] Moved to `~/Development/aqx-toolchain` with `/tmp/aqx-prefix` symlink;
+    host backup at `/Users/nicolas/Development/aqx-toolchain-darwin10.1-ppc.tgz`;
+    engine binary saved to `~/Development/aqx-builds/`.
 - [ ] Re-run the engine build from the recorded patch set on a clean tree to
   prove reproducibility.
 
