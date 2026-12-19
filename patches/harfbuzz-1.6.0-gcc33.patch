@@ -1,0 +1,198 @@
+Only in hb-puma/harfbuzz-1.6.0/src: .deps
+Only in hb-puma/harfbuzz-1.6.0/src: .libs
+Only in hb-puma/harfbuzz-1.6.0/src: Makefile
+Only in hb-puma/harfbuzz-1.6.0/src: PaxHeader
+Only in hb-puma/harfbuzz-1.6.0/src: harfbuzz.pc
+diff -ru hb-pristine/src/hb-buffer-private.hh hb-puma/harfbuzz-1.6.0/src/hb-buffer-private.hh
+--- hb-pristine/src/hb-buffer-private.hh	2017-10-13 06:58:06
++++ hb-puma/harfbuzz-1.6.0/src/hb-buffer-private.hh	2026-12-19 00:16:21
+@@ -280,7 +280,7 @@
+   HB_INTERNAL void sort (unsigned int start, unsigned int end, int(*compar)(const hb_glyph_info_t *, const hb_glyph_info_t *));
+ 
+   inline bool messaging (void) { return unlikely (message_func); }
+-  inline bool message (hb_font_t *font, const char *fmt, ...) HB_PRINTF_FUNC(3, 4)
++  inline bool message (hb_font_t *font, const char *fmt, ...)
+   {
+     if (!messaging ())
+       return true;
+diff -ru hb-pristine/src/hb-open-type-private.hh hb-puma/harfbuzz-1.6.0/src/hb-open-type-private.hh
+--- hb-pristine/src/hb-open-type-private.hh	2017-10-13 06:58:06
++++ hb-puma/harfbuzz-1.6.0/src/hb-open-type-private.hh	2026-12-19 00:49:31
+@@ -43,19 +43,13 @@
+ 
+ /* Cast to struct T, reference to reference */
+ template<typename Type, typename TObject>
+-static inline const Type& CastR(const TObject &X)
+-{ return reinterpret_cast<const Type&> (X); }
+-template<typename Type, typename TObject>
+ static inline Type& CastR(TObject &X)
+-{ return reinterpret_cast<Type&> (X); }
++{ return (Type&) X; }
+ 
+ /* Cast to struct T, pointer to pointer */
+ template<typename Type, typename TObject>
+-static inline const Type* CastP(const TObject *X)
+-{ return reinterpret_cast<const Type*> (X); }
+-template<typename Type, typename TObject>
+ static inline Type* CastP(TObject *X)
+-{ return reinterpret_cast<Type*> (X); }
++{ return (Type*) X; }
+ 
+ /* StructAtOffset<T>(P,Ofs) returns the struct T& that is placed at memory
+  * location pointed to by P plus Ofs bytes. */
+@@ -69,11 +63,8 @@
+ /* StructAfter<T>(X) returns the struct T& that is placed after X.
+  * Works with X of variable size also.  X must implement get_size() */
+ template<typename Type, typename TObject>
+-static inline const Type& StructAfter(const TObject &X)
+-{ return StructAtOffset<Type>(&X, X.get_size()); }
+-template<typename Type, typename TObject>
+ static inline Type& StructAfter(TObject &X)
+-{ return StructAtOffset<Type>(&X, X.get_size()); }
++{ return StructAtOffset<Type>((void *) &X, X.get_size()); }
+ 
+ 
+ 
+@@ -137,7 +128,7 @@
+ template <typename Type>
+ static inline const Type& Null (void) {
+   ASSERT_STATIC (sizeof (Type) <= sizeof (_NullPool));
+-  return *CastP<Type> (_NullPool);
++  return *reinterpret_cast<const Type *> (_NullPool);
+ }
+ 
+ /* Specializaiton for arbitrary-content arbitrary-sized Null objects. */
+@@ -145,7 +136,7 @@
+ static const char _Null##Type[sizeof (Type) + 1] = data; /* +1 is for nul-termination in data */ \
+ template <> \
+ /*static*/ inline const Type& Null<Type> (void) { \
+-  return *CastP<Type> (_Null##Type); \
++  return *reinterpret_cast<const Type *> (_Null##Type); \
+ } /* The following line really exists such that we end in a place needing semicolon */ \
+ ASSERT_STATIC (Type::min_size + 1 <= sizeof (_Null##Type))
+ 
+@@ -375,7 +366,7 @@
+   static const Type* lock_instance (hb_blob_t *blob) {
+     hb_blob_make_immutable (blob);
+     const char *base = hb_blob_get_data (blob, NULL);
+-    return unlikely (!base) ? &Null(Type) : CastP<Type> (base);
++    return unlikely (!base) ? &Null(Type) : reinterpret_cast<const Type *> (base);
+   }
+ };
+ 
+@@ -797,7 +788,7 @@
+ 
+   inline Type& serialize (hb_serialize_context_t *c, const void *base)
+   {
+-    Type *t = c->start_embed<Type> ();
++    Type *t = c->template start_embed<Type> ();
+     this->set ((char *) t - (char *) base); /* TODO(serialize) Overflow? */
+     return *t;
+   }
+@@ -834,7 +825,7 @@
+ template <typename Base, typename OffsetType, typename Type>
+ static inline const Type& operator + (const Base &base, const OffsetTo<Type, OffsetType> &offset) { return offset (base); }
+ template <typename Base, typename OffsetType, typename Type>
+-static inline Type& operator + (Base &base, OffsetTo<Type, OffsetType> &offset) { return offset (base); }
++static inline Type& operator + (Base &base, OffsetTo<Type, OffsetType> &offset) { return (Type&) offset (base); }
+ 
+ 
+ /*
+diff -ru hb-pristine/src/hb-private.hh hb-puma/harfbuzz-1.6.0/src/hb-private.hh
+--- hb-pristine/src/hb-private.hh	2017-10-13 06:58:06
++++ hb-puma/harfbuzz-1.6.0/src/hb-private.hh	2026-12-19 00:49:31
+@@ -103,7 +103,7 @@
+ #endif
+ 
+ #ifndef HB_INTERNAL
+-# if !defined(__MINGW32__) && !defined(__CYGWIN__)
++# if !defined(__MINGW32__) && !defined(__CYGWIN__) && (__GNUC__ >= 4)
+ #  define HB_INTERNAL __attribute__((__visibility__("hidden")))
+ # else
+ #  define HB_INTERNAL
+Only in hb-puma/harfbuzz-1.6.0/src/hb-ucdn: .deps
+Only in hb-puma/harfbuzz-1.6.0/src/hb-ucdn: .libs
+Only in hb-puma/harfbuzz-1.6.0/src/hb-ucdn: Makefile
+Only in hb-puma/harfbuzz-1.6.0/src/hb-ucdn: PaxHeader
+Only in hb-puma/harfbuzz-1.6.0/src/hb-ucdn: libhb-ucdn.la
+Only in hb-puma/harfbuzz-1.6.0/src/hb-ucdn: libhb_ucdn_la-ucdn.lo
+Only in hb-puma/harfbuzz-1.6.0/src/hb-ucdn: libhb_ucdn_la-ucdn.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz.la
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-blob.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-blob.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-buffer-serialize.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-buffer-serialize.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-buffer.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-buffer.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-common.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-common.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-face.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-face.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-fallback-shape.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-fallback-shape.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-font.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-font.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-font.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-font.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-layout.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-layout.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-map.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-map.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-math.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-math.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-arabic.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-arabic.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-default.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-default.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-hangul.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-hangul.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-hebrew.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-hebrew.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-indic-table.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-indic-table.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-indic.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-indic.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-myanmar.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-myanmar.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-thai.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-thai.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-tibetan.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-tibetan.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-use-table.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-use-table.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-use.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-complex-use.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-fallback.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-fallback.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-normalize.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape-normalize.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-shape.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-tag.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-tag.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-var.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ot-var.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-set.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-set.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-shape-plan.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-shape-plan.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-shape.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-shape.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-shaper.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-shaper.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ucdn.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-ucdn.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-unicode.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-unicode.o
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-warning.lo
+Only in hb-puma/harfbuzz-1.6.0/src: libharfbuzz_la-hb-warning.o
+Only in hb-puma/harfbuzz-1.6.0/src: main
+Only in hb-puma/harfbuzz-1.6.0/src: main-main.o
+Only in hb-puma/harfbuzz-1.6.0/src: test
+Only in hb-puma/harfbuzz-1.6.0/src: test-buffer-serialize
+Only in hb-puma/harfbuzz-1.6.0/src: test-size-params
+Only in hb-puma/harfbuzz-1.6.0/src: test-test.o
+Only in hb-puma/harfbuzz-1.6.0/src: test-would-substitute
+Only in hb-puma/harfbuzz-1.6.0/src: test_buffer_serialize-test-buffer-serialize.o
+Only in hb-puma/harfbuzz-1.6.0/src: test_size_params-test-size-params.o
+Only in hb-puma/harfbuzz-1.6.0/src: test_would_substitute-test-would-substitute.o

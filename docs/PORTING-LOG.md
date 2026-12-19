@@ -685,6 +685,101 @@ Result on Puma: `main.c`, `fork.c`, `picohash.h` users, `texlive_provider.c`,
 `utils.c`, `tectonic_provider.c` and all previously fixed engine files compile
 with stock GCC 2.95 (`-no-cpp-precomp`).
 
+### Step 18 — GCC 3.3.6 bootstrap: fixes needed to build with GCC 2.95
+
+The bootstrap needed several workarounds. All were applied to the throwaway
+build tree on Puma (`/tmp/gcc-3.3.6`, `/tmp/gcc-objdir`); they should be
+captured as a patch file before the VM is wiped.
+
+1. **`-no-cpp-precomp`** in `CFLAGS`. With Apple's `cpp-precomp`, GCC's own
+   `builtin-attrs.def` / `builtins.def` macro expansion fails
+   (`ATTR_FORMAT_SCANF_2_0 undeclared`). The flag switches to the standard
+   preprocessor.
+2. **`gcc/cppinit.c`**: the trigraph table used character literals as macro
+   arguments (`s('(', '[')`), which GCC 2.95's preprocessor mis-parses. It
+   was rewritten as explicit assignments (runtime branch) and the
+   designated-initializer branch forced off (`#if 0`).
+3. **`gcc/cpphash.h`**: with that change the table is non-const, matching the
+   `extern unsigned char _cpp_trigraph_map[...]` declaration.
+4. **`-DHAVE_DESIGNATED_INITIALIZERS=0`** in stage-1 `CFLAGS`. GCC 2.95 does
+   not accept C99 `[index] = value` array designators, which the generated
+   configuration otherwise enables (dwarf2asm.c and others).
+5. **`SHELL=<bash>` exported** when running make. `fixincludes` otherwise
+   invokes `/bin/tcsh` (the login shell) and fails. GNU Make 3.81 and bash 3.2
+   from the local prefix are used throughout.
+
+After these, `xgcc` and `g++` were produced and the build moved on to the
+runtime libraries (`libgcc`, `libstdc++`).
+
+### Step 19 — GCC 3.3.6 built and installed; HarfBuzz 1.6.0 built
+
+**GCC 3.3.6** finished building on Puma. The install step failed only in the
+soft-float multilib (`libsupc++.la` install), but the default multilib
+compiler and libstdc++ were complete. Fixes applied to make it usable:
+
+- `ranlib` on the copied `libstdc++.a` / `libsupc++.a` (the linker complained
+  the archive table of contents was out of date).
+- Manually installed the libsupc++ headers that the failed soft-float install
+  had not copied (`exception`, `new`, `typeinfo`, `exception_defines.h`) into
+  `/tmp/aqx-prefix/include/c++/3.3.6/`, and the two libraries into
+  `/tmp/aqx-prefix/lib/`.
+- Smoke test: `g++ t-gpp.cpp && ./t-gpp` with `std::map`, `std::string`,
+  `std::cout` prints `g++ 3.3 works 42`.
+
+**HarfBuzz 1.6.0** was then built with GCC 3.3 (pristine release tree plus
+patches). The exact patch is saved as
+`patches/harfbuzz-1.6.0-gcc33.patch` (198 lines, 3 files). Changes:
+
+1. `hb-buffer-private.hh`: removed `HB_PRINTF_FUNC(3, 4)` from the inline
+   `message()` definition. GCC 3.3 cannot parse a printf attribute on an
+   in-class inline definition with an ellipsis.
+2. `hb-open-type-private.hh`:
+   - `CastP`: dropped the const/non-const overload pair (GCC 3.3 cannot rank
+     them for const pointers and once ICE'd on the SFINAE workaround) and kept
+     one overload using a C-style cast; the const call sites (`_NullPool`,
+     `_Null##Type`, `base` in `lock_instance`) use explicit
+     `reinterpret_cast<const Type *>`.
+   - `CastR` and `StructAfter`: collapsed const/non-const pairs into single
+     overloads using C-style casts (49 `StructAfter` uses).
+   - `OffsetTo::serialize`: `c->start_embed<Type>()` → `c->template
+     start_embed<Type>()` (dependent template name).
+   - `operator+`: C-style cast to keep the non-const overload building with
+     GCC 3.3.
+3. `hb-private.hh`: `HB_INTERNAL` visibility attribute only for `__GNUC__ >= 4`
+   (GCC 3.3 on Darwin rejects it in some positions).
+
+Build environment: `CPPFLAGS=-DHB_NO_MT` (no `libkern/OSAtomic.h` on 10.1;
+single-threaded engine), `CXXFLAGS="-g -O2 -fno-rtti -fno-exceptions"` (drops
+the unsupported `-fvisibility-inlines-hidden`), GNU Make 3.81, bash 3.2.
+
+Result: `BUILD_RC=0`, `/tmp/aqx-prefix/lib/libharfbuzz.a` installed.
+
+### Step 20 — Graphite2 1.2.4 chosen and patched
+
+Graphite2 1.3.14 (current) uses C++11 (`enum flags_t : uint16`, lambdas,
+`nullptr`), which GCC 3.3 cannot compile. Earlier releases were checked:
+1.3.0 and 1.2.4 have no real lambdas or `nullptr` (apparent matches were
+`operator[]` overloads); **1.2.4** was selected as the newest C++98-clean
+release. It has no `configure` script, so it is compiled directly:
+
+```sh
+g++ -O2 -DGRAPHITE2_NTRACING -DGRAPHITE2_STATIC \
+    -Iinclude -Isrc -Isrc/inc -c src/*.cpp
+ar cr libgraphite2.a obj/*.o && ranlib libgraphite2.a
+```
+
+Patches needed so far for GCC 3.3:
+
+- `src/inc/Segment.h`, `Face.h`, `Font.h`: `struct gr_X : public
+  graphite2::Y {}` triggered "base with only non-default constructor in
+  class without a constructor". Added a private undefined default constructor
+  to `gr_segment`, `gr_face`, `gr_font` (these handle types are never
+  constructed directly).
+- `src/inc/Main.h`: `GR_MAYBE_UNUSED` set to empty; GCC 3.3 rejects
+  `__attribute__((unused))` after a parameter name in these definitions.
+- `src/call_machine.cpp`: `reinterpret_cast<ip_t>(*++ip)` → C-style cast;
+  GCC 3.3 forbids cast between pointer-to-object and pointer-to-function.
+
 ---
 
 ## Current M0 state / next steps
