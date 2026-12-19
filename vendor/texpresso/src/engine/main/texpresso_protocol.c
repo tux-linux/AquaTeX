@@ -247,11 +247,12 @@ char *txp_open(txp_client *io,
                enum txp_file_kind kind,
                enum txp_open_mode mode)
 {
-  enum tag t = txp_io_recv_tag(io);
+  enum tag t;
   txp_io_send_tag(io, (mode == TXP_READ) ? T_OPRD : T_OPWR);
   txp_io_send_u32(io, file);
   txp_io_send_str(io, path);
   txp_io_send_u32(io, kind);
+  t = txp_io_recv_tag(io);
 
   // fprintf(stderr, "txp_open(\"%s\", %s) = ", path, mode == TXP_READ ? "READ" : "WRITE");
   switch (t)
@@ -286,11 +287,12 @@ size_t txp_read(txp_client *io,
 {
   while (1)
   {
-    enum tag t = txp_io_recv_tag(io);
+    enum tag t;
     txp_io_send_tag(io, T_READ);
     txp_io_send_u32(io, file);
     txp_io_send_u32(io, pos);
     txp_io_send_u32(io, len);
+    t = txp_io_recv_tag(io);
 
     switch (t)
     {
@@ -386,11 +388,12 @@ bool txp_gpic(txp_client *io,
               int32_t page,
               float bounds[4])
 {
-  enum tag t = txp_io_recv_tag(io);
+  enum tag t;
   txp_io_send_tag(io, T_GPIC);
   txp_io_send_str(io, path);
   txp_io_send_u32(io, typ);
   txp_io_send_u32(io, page);
+  t = txp_io_recv_tag(io);
 
   switch (t)
   {
@@ -447,9 +450,10 @@ void txp_flush(txp_client *io)
 // File mtime
 uint32_t txp_mtime(txp_client *io, txp_file_id file)
 {
-  enum tag t = txp_io_recv_tag(io);
+  enum tag t;
   txp_io_send_tag(io, T_MTIM);
   txp_io_send_u32(io, file);
+  t = txp_io_recv_tag(io);
 
   if (t != T_MTIM)
     panic_tag(t);
@@ -459,9 +463,10 @@ uint32_t txp_mtime(txp_client *io, txp_file_id file)
 // File size
 uint32_t txp_size(txp_client *io, txp_file_id file)
 {
-  enum tag t = txp_io_recv_tag(io);
+  enum tag t;
   txp_io_send_tag(io, T_SIZE);
   txp_io_send_u32(io, file);
+  t = txp_io_recv_tag(io);
 
   if (t != T_SIZE)
     panic_tag(t);

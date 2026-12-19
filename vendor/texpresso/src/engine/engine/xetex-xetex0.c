@@ -10749,7 +10749,7 @@ pack_file_name(str_number n, str_number a, str_number e)
 str_number
 make_name_string(void)
 {
-  str_number Result = make_string();
+  str_number Result;
     int32_t k;
     pool_pointer save_area_delimiter, save_ext_delimiter;
     bool save_name_in_progress, save_stop_at_space;
@@ -10762,7 +10762,7 @@ make_name_string(void)
     for (k = 0; k < name_length16; k++)
         str_pool[pool_ptr++] = name_of_file16[k];
 
-
+    Result = make_string();
 
 
     save_area_delimiter = area_delimiter;

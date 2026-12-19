@@ -978,6 +978,34 @@ Lesson: every automatic C89 hoist whose initializer has side effects must be
 checked against the original statement order. The complete engine diff
 against the base commit should be reviewed before trusting the tree.
 
+### Step 25 — follow-up audit of every C89 hoist
+
+After the endianness and bootstrap regressions, the complete engine diff
+against the base commit was reviewed hunk by hunk, looking for declarations
+whose initializer has side effects and was moved above the statements it
+depends on. Three more real regressions were found and fixed:
+
+1. **`src/engine/engine/xetex-xetex0.c`** (`start_input` / name-building):
+   `str_number Result = make_string();` had been moved above the loop that
+   fills `str_pool` with the UTF-16 name. `make_string()` consumes the pool,
+   so it must run after the loop. Restored.
+2. **`src/engine/main/texpresso_protocol.c`**: in `txp_open`, `txp_read`,
+   `txp_gpic`, `txp_mtime`, `txp_size`, the receive
+   `enum tag t = txp_io_recv_tag(io);` had been hoisted above the request
+   sends. That would block waiting for a reply before sending the request and
+   deadlock editor mode (`-texpresso`). All receives now happen after their
+   sends (declaration at function/block top, assignment after).
+3. **`src/engine/dpx/dpx-dvi.c`** (`scan_special_config`): `parse_ident` had
+   been moved above `skip_white` and the empty-input early return. Restored.
+
+After the fixes, `texpresso-xetex -texlive simple.tex` on Puma reports
+`Document generation: Spotless execution.`, `ENGINE_RC=0`, 0 warnings,
+1 page, 3276-byte XDV.
+
+Caveat: the protocol ordering fix is verified by compilation and code
+review only. Standalone runs do not exercise `-texpresso` mode; that needs
+the driver/editor and is part of the next milestone.
+
 ---
 
 ## Current M0 state / next steps
