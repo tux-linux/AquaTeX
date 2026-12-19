@@ -5,15 +5,25 @@
 
 @class AQXPreviewView;
 @class AQXCompileOutcome;
+@class AQXEditorTextView;
+@class AQXLineNumberRulerView;
+@class AQXCompletionController;
+@class AQXErrorPanel;
 
 @interface AQXMainWindowController : NSObject
 {
     NSWindow *window;
-    NSTextView *textView;
+    AQXEditorTextView *textView;
     NSScrollView *editorScroll;
     AQXPreviewView *previewView;
     NSSplitView *splitView;
     NSTextField *statusField;
+    AQXLineNumberRulerView *lineRuler; /* owned by editorScroll */
+    AQXCompletionController *completion;
+    AQXErrorPanel *errorPanel;
+    NSArray *texErrors;
+    int currentErrorIndex;
+    NSRange highlightedLineRange;
     NSString *filePath;
     NSString *enginePath;
     NSString *texmfRoot;
@@ -22,8 +32,12 @@
     BOOL dirty;
     BOOL loading;
     BOOL compiling;
+    BOOL errorPanelVisible;
     BOOL needsRecompile;
     NSTimer *debounceTimer;
+    double compileStartTime;
+    double lastEditTime;
+    NSString *pendingIndexPath;
 }
 
 - (id)initWithEnginePath:(NSString *)engine texmfRoot:(NSString *)texmf;
@@ -35,6 +49,11 @@
 - (void)saveDocument:(id)sender;
 - (void)saveDocumentAs:(id)sender;
 - (void)compileDocument:(id)sender;
+- (void)formatDocument:(id)sender;
+- (void)showErrors:(id)sender;
+- (void)nextError:(id)sender;
+- (void)previousError:(id)sender;
+- (void)jumpToLineNumber:(NSNumber *)lineNum;
 - (void)nextPage:(id)sender;
 - (void)previousPage:(id)sender;
 - (void)zoomIn:(id)sender;

@@ -8,13 +8,21 @@
  */
 #import "AQXMainWindowController.h"
 #import "AQXPreviewView.h"
+#import "AQXEditorTextView.h"
+#import "AQXCompletionController.h"
+#import "AQXLineNumberRuler.h"
+#import "AQXErrorPanel.h"
 #import "AQXCompat.h"
 #include "aqx_compile.h"
 #include "aqx_xdv.h"
+#include "aqx_format.h"
+#include "aqx_log.h"
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/time.h>
 
-#define AQX_DEBOUNCE_SECONDS 0.35
+#define AQX_DEBOUNCE_SECONDS 0.2
 
 @interface AQXCompileJob : NSObject
 {
@@ -72,6 +80,13 @@
 }
 @end
 
+static double aqx_now_seconds(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
+}
+
 static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 {
     const char *p, *end, *line, *best = NULL;
@@ -124,7 +139,150 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)debounceFired:(NSTimer *)timer;
 - (BOOL)writeToPath:(NSString *)path;
 - (void)loadPath:(NSString *)path;
+- (void)refreshEditorDecorations;
+- (void)updateCurrentLine;
+- (void)setErrors:(NSArray *)errors;
+- (void)setErrorPanelVisible:(BOOL)visible;
+- (void)clearErrors;
+- (void)selectLine:(int)line;
+- (void)cycleErrorBy:(int)delta;
+- (void)applyFormattedString:(NSString *)formatted fromString:(NSString *)src;
 @end
+
+static void aqx_line_col_for_location(NSString *str, unsigned int loc,
+                                      int *outLine, int *outCol)
+{
+    unsigned int i, n = [str length];
+    int line = 0, col = 0;
+    if (loc > n) loc = n;
+    for (i = 0; i < loc; i++) {
+        if ([str characterAtIndex:i] == (unichar)'\n') {
+            line++;
+            col = 0;
+        } else {
+            col++;
+        }
+    }
+    if (outLine) *outLine = line;
+    if (outCol) *outCol = col;
+}
+
+static unsigned int aqx_location_for_line_col(NSString *str, int wantLine,
+                                             int wantCol)
+{
+    unsigned int i = 0, n = [str length];
+    int line = 0, col = 0;
+    while (i < n && line < wantLine) {
+        if ([str characterAtIndex:i] == (unichar)'\n') line++;
+        i++;
+    }
+    while (i < n && col < wantCol &&
+           [str characterAtIndex:i] != (unichar)'\n') {
+        i++;
+        col++;
+    }
+    return i;
+}
+
+static NSString *aqx_find_latexindent(void)
+{
+    const char *env = getenv("AQX_LATEXINDENT");
+    const char *cands[6];
+    int i;
+    if (env && *env) {
+        NSString *p = [[NSString stringWithUTF8String:env]
+                          stringByExpandingTildeInPath];
+        if (p && access([p UTF8String], X_OK) == 0) return p;
+    }
+    cands[0] = "/Library/TeX/texbin/latexindent";
+    cands[1] = "/usr/local/bin/latexindent";
+    cands[2] = "/opt/homebrew/bin/latexindent";
+    cands[3] = "/usr/texbin/latexindent";
+    cands[4] = "/usr/bin/latexindent";
+    cands[5] = NULL;
+    for (i = 0; cands[i]; i++)
+        if (access(cands[i], X_OK) == 0)
+            return [NSString stringWithUTF8String:cands[i]];
+    return nil;
+}
+
+static NSString *aqx_run_latexindent(NSString *tool, NSString *source)
+{
+    NSString *tmp;
+    NSData *in;
+    NSPipe *outPipe, *errPipe;
+    NSTask *task;
+    NSData *outData = nil;
+    NSString *result = nil;
+    int status = -1;
+
+    tmp = [NSString stringWithFormat:@"/tmp/aqx-format-%d.tex",
+                                      (int)getpid()];
+    in = [source dataUsingEncoding:NSUTF8StringEncoding];
+    if (!in || ![in writeToFile:tmp atomically:YES]) return nil;
+    outPipe = [NSPipe pipe];
+    errPipe = [NSPipe pipe];
+    task = [[NSTask alloc] init];
+    [task setLaunchPath:tool];
+    [task setArguments:[NSArray arrayWithObjects:@"-s", tmp, nil]];
+    [task setStandardOutput:outPipe];
+    [task setStandardError:errPipe];
+    [task launch];
+    outData = [[outPipe fileHandleForReading] readDataToEndOfFile];
+    (void)[[errPipe fileHandleForReading] readDataToEndOfFile];
+    [task waitUntilExit];
+    status = [task terminationStatus];
+    [task release];
+    [[NSFileManager defaultManager] removeFileAtPath:tmp handler:nil];
+    if (status == 0 && outData && [outData length] > 0) {
+        result = [[NSString alloc] initWithData:outData
+                                       encoding:NSUTF8StringEncoding];
+        result = [result autorelease];
+    }
+    return result;
+}
+
+static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
+{
+    NSMutableArray *arr = [NSMutableArray array];
+    if (log && [log length] > 0) {
+        const char *s = [log UTF8String];
+        aqx_error_list list;
+        if (s && aqx_parse_tex_log(s, strlen(s), &list) == 0) {
+            int i;
+            for (i = 0; i < list.count; i++) {
+                NSString *msg = list.items[i].message ?
+                    [NSString stringWithUTF8String:list.items[i].message] : @"";
+                if (!msg) msg = @"";
+                {
+                    NSString *file = list.items[i].file ?
+                        [NSString stringWithUTF8String:list.items[i].file] : @"";
+                    NSString *display;
+                    if (!file) file = @"";
+                    if (list.items[i].line > 0)
+                        display = [NSString stringWithFormat:@"Line %d: %@",
+                                                        list.items[i].line, msg];
+                    else
+                        display = msg;
+                    [arr addObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                        display, @"display",
+                        [NSNumber numberWithInt:list.items[i].line], @"line",
+                        file, @"file",
+                        msg, @"message", nil]];
+                }
+            }
+            aqx_error_list_free(&list);
+        }
+    }
+    if ([arr count] == 0 && fallback && [fallback length] > 0) {
+        [arr addObject:[NSDictionary dictionaryWithObjectsAndKeys:
+            fallback, @"display",
+            [NSNumber numberWithInt:0], @"line",
+            @"", @"file",
+            fallback, @"message", nil]];
+    }
+    return arr;
+}
 
 @implementation AQXMainWindowController
 
@@ -143,15 +301,25 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     [window setTitle:@"AquaTeX"];
     [window setDelegate:self];
     [self buildContent];
+    completion = [[AQXCompletionController alloc] initWithTextView:textView
+                                                             window:window];
+    errorPanel = [[AQXErrorPanel alloc] initWithTarget:self
+                                            jumpAction:@selector(jumpToLineNumber:)];
+    [[window contentView] addSubview:errorPanel];
     [self layoutViews];
     return self;
 }
 
 - (void)dealloc
 {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (debounceTimer) [debounceTimer invalidate];
     if (window) [window setDelegate:nil];
+    [completion release];
+    [errorPanel release];
+    [texErrors release];
     [window release];
+    [lineRuler release];
     [textView release];
     [editorScroll release];
     [previewView release];
@@ -181,7 +349,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     [editorScroll setBorderType:NSNoBorder];
     [editorScroll setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 
-    textView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 390, 658)];
+    textView = [[AQXEditorTextView alloc] initWithFrame:NSMakeRect(0, 0, 390, 658)];
     font = [NSFont userFixedPitchFontOfSize:11.0f];
     if (font) [textView setFont:font];
     [textView setEditable:YES];
@@ -194,8 +362,20 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     [textView setMinSize:NSMakeSize(0, 0)];
     [textView setMaxSize:NSMakeSize(1000000.0f, 1000000.0f)];
     [[textView textContainer] setWidthTracksTextView:YES];
-    [textView setDelegate:self];
     [editorScroll setDocumentView:textView];
+    [textView setDelegate:self];
+
+    lineRuler = [[AQXLineNumberRulerView alloc] initWithTextView:textView
+                                                      scrollView:editorScroll];
+    [editorScroll setHasVerticalRuler:YES];
+    [editorScroll setRulersVisible:YES];
+    [editorScroll setVerticalRulerView:lineRuler];
+    [[editorScroll contentView] setPostsBoundsChangedNotifications:YES];
+    [[NSNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(editorBoundsDidChange:)
+               name:NSViewBoundsDidChangeNotification
+             object:[editorScroll contentView]];
 
     previewView = [[AQXPreviewView alloc] initWithFrame:NSMakeRect(391, 0, 589, 658)];
     [previewView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
@@ -220,12 +400,17 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     NSView *content;
     NSRect b;
     float statusH = 22.0f;
+    float panelH = errorPanelVisible ? 132.0f : 0.0f;
+    float splitH;
     if (!window) return;
     content = [window contentView];
     b = [content bounds];
-    [splitView setFrame:NSMakeRect(0, statusH, b.size.width,
-                                   b.size.height - statusH)];
+    splitH = b.size.height - statusH - panelH;
+    if (splitH < 0.0f) splitH = 0.0f;
+    [splitView setFrame:NSMakeRect(0, statusH + panelH, b.size.width, splitH)];
     [splitView adjustSubviews];
+    if (errorPanel)
+        [errorPanel setFrame:NSMakeRect(0, statusH, b.size.width, panelH)];
     [statusField setFrame:NSMakeRect(8, 1, b.size.width - 16, statusH - 3)];
 }
 
@@ -233,6 +418,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 {
     (void)notification;
     [self layoutViews];
+    [self refreshEditorDecorations];
 }
 
 - (void)shutdown
@@ -241,6 +427,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
         [debounceTimer invalidate];
         debounceTimer = nil;
     }
+    if (completion) [completion closePopup];
     aqx_compile_shutdown();
 }
 
@@ -260,8 +447,13 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 
 - (void)updateTitle
 {
-    NSString *name = [filePath lastPathComponent];
-    if (!name || ![name length]) name = @"Untitled.tex";
+    NSString *name;
+    if (untitled)
+        name = @"Untitled.tex";
+    else {
+        name = [filePath lastPathComponent];
+        if (!name || ![name length]) name = @"Untitled.tex";
+    }
     [window setTitle:[NSString stringWithFormat:@"AquaTeX - %@", name]];
     if (!untitled) [window setRepresentedFilename:filePath];
     [window setDocumentEdited:dirty];
@@ -289,6 +481,11 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 {
     (void)timer;
     debounceTimer = nil;
+    /* Do not steal CPU from the editor while a completion popup is open. */
+    if (completion && [completion isPopupVisible]) {
+        [self scheduleCompile];
+        return;
+    }
     [self requestCompile];
 }
 
@@ -299,6 +496,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
         [debounceTimer invalidate];
         debounceTimer = nil;
     }
+    lastEditTime = aqx_now_seconds();
     [self requestCompile];
 }
 
@@ -317,6 +515,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
                                        engine:enginePath texmf:texmfRoot];
     compiling = YES;
     needsRecompile = NO;
+    compileStartTime = lastEditTime > 0.0 ? lastEditTime : aqx_now_seconds();
     [self setStatus:@"Compiling..."];
     [job retain];
     [NSThread detachNewThreadSelector:@selector(compileThread:)
@@ -331,7 +530,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     aqx_compile_result r;
     AQXCompileOutcome *out = [[AQXCompileOutcome alloc] init];
     const char *cgPath = [job->path UTF8String];
-    int rc = aqx_compile([job->engine UTF8String], cgPath, cgPath,
+    int rc;
+    rc = aqx_compile([job->engine UTF8String], cgPath, cgPath,
                          (const unsigned char *)[job->source bytes],
                          (size_t)[job->source length],
                          [job->texmf UTF8String], &r);
@@ -362,31 +562,56 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 
 - (void)compileFinished:(AQXCompileOutcome *)outcome
 {
+    double secs;
     compiling = NO;
     if (outcome->ok) {
+        NSArray *errs = aqx_errors_from_log(outcome->log, nil);
         aqx_xdv *doc = aqx_xdv_open((const unsigned char *)[outcome->xdv bytes],
                                     (size_t)[outcome->xdv length],
                                     [texmfRoot UTF8String]);
         if (doc) {
             [previewView setDocument:doc];
+            secs = aqx_now_seconds() - compileStartTime;
+            if (secs < 0.0) secs = 0.0;
             {
                 int count = [previewView pageCount];
-                if (count > 0)
+                if (count > 0 && [errs count] > 0)
                     [self setStatus:[NSString stringWithFormat:
-                        @"Preview ready - page 1 of %d", count]];
+                        @"Preview ready - page 1 of %d (%.1f s, %d TeX errors)",
+                        count, secs, (int)[errs count]]];
+                else if (count > 0)
+                    [self setStatus:[NSString stringWithFormat:
+                        @"Preview ready - page 1 of %d (%.1f s)", count, secs]];
                 else
                     [self setStatus:@"Compiled, but the document has no pages"]; 
             }
+            if ([errs count] > 0)
+                [self setErrors:errs];
+            else
+                [self clearErrors];
         } else {
             [self setStatus:@"Could not parse generated XDV"];
         }
     } else {
         NSString *m = outcome->message ? outcome->message : @"Compile failed";
-        [self setStatus:m];
+        NSArray *errs = aqx_errors_from_log(outcome->log, m);
+        secs = aqx_now_seconds() - compileStartTime;
+        if (secs < 0.0) secs = 0.0;
+        [self setErrors:errs];
+        if ([errs count] > 1)
+            [self setStatus:[NSString stringWithFormat:@"%@ (%d errors, %.1f s)",
+                                                       m, (int)[errs count], secs]];
+        else
+            [self setStatus:[NSString stringWithFormat:@"%@ (%.1f s)", m, secs]];
     }
     if (needsRecompile) {
         needsRecompile = NO;
         [self requestCompile];
+    } else if (pendingIndexPath) {
+        NSString *p = pendingIndexPath;
+        pendingIndexPath = nil;
+        if (completion) [completion startProjectIndexForPath:p];
+        [p release];
     }
 }
 
@@ -395,8 +620,47 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     (void)notification;
     if (loading) return;
     dirty = YES;
+    lastEditTime = aqx_now_seconds();
     [self updateTitle];
+    [self updateCurrentLine];
+    [self refreshEditorDecorations];
+    if (completion) [completion textViewDidChange];
     [self scheduleCompile];
+}
+
+- (void)textViewDidChangeSelection:(NSNotification *)notification
+{
+    (void)notification;
+    [self updateCurrentLine];
+    if (completion) [completion selectionDidChange];
+}
+
+- (void)editorBoundsDidChange:(NSNotification *)notification
+{
+    (void)notification;
+    [self refreshEditorDecorations];
+}
+
+- (BOOL)editorTextView:(AQXEditorTextView *)tv handleKeyEvent:(NSEvent *)event
+{
+    (void)tv;
+    if (completion) return [completion handleKeyEvent:event];
+    return NO;
+}
+
+- (void)refreshEditorDecorations
+{
+    if (textView) [textView refreshSyntaxHighlighting];
+    if (lineRuler) [lineRuler setNeedsDisplay:YES];
+}
+
+- (void)updateCurrentLine
+{
+    int line;
+    if (!textView) return;
+    line = [textView lineNumberForLocation:[textView selectedRange].location];
+    if (lineRuler) [lineRuler setCurrentLine:line];
+    [textView refreshCurrentLineHighlight];
 }
 
 - (void)loadPath:(NSString *)path
@@ -418,7 +682,13 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     dirty = NO;
     loading = NO;
     [self updateTitle];
-    [self scheduleCompile];
+    [self clearErrors];
+    [lineRuler setCurrentLine:1];
+    [self refreshEditorDecorations];
+    if (pendingIndexPath) [pendingIndexPath release];
+    pendingIndexPath = [path copy];
+    lastEditTime = aqx_now_seconds();
+    [self requestCompile];
 }
 
 - (void)openPath:(NSString *)path
@@ -434,17 +704,27 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 
 - (void)newDocument:(id)sender
 {
-    NSString *dir;
+    NSString *tmp;
     (void)sender;
     loading = YES;
     [textView setString:@""];
     loading = NO;
-    dir = [[NSFileManager defaultManager] currentDirectoryPath];
+    /* The warm engine opens the root file on disk before the protocol read,
+       so an untitled buffer needs a real placeholder file to point at. */
+    tmp = [NSString stringWithFormat:@"/tmp/aqx-untitled-%d.tex", (int)getpid()];
+    [[NSFileManager defaultManager] createFileAtPath:tmp
+                                             contents:[NSData data]
+                                           attributes:nil];
     [filePath release];
-    filePath = [[dir stringByAppendingPathComponent:@"Untitled.tex"] retain];
+    filePath = [tmp retain];
     untitled = YES;
     dirty = NO;
     [self updateTitle];
+    [self clearErrors];
+    [lineRuler setCurrentLine:1];
+    [self refreshEditorDecorations];
+    if (pendingIndexPath) [pendingIndexPath release];
+    pendingIndexPath = [filePath copy];
     [self setStatus:@"New document"];
     [window makeFirstResponder:textView];
 }
@@ -476,6 +756,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     untitled = NO;
     dirty = NO;
     [self updateTitle];
+    if (completion) [completion startProjectIndexForPath:path];
     return YES;
 }
 
@@ -496,7 +777,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     NSString *dir = nil, *name = @"Untitled.tex";
     int rc;
     (void)sender;
-    if (filePath && ![filePath isEqualToString:@""]) {
+    if (!untitled && filePath && ![filePath isEqualToString:@""]) {
         dir = [filePath stringByDeletingLastPathComponent];
         name = [filePath lastPathComponent];
     }
@@ -506,6 +787,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
         NSString *p = [panel filename];
         if (p && [self writeToPath:p]) {
             [self setStatus:@"Saved"];
+            lastEditTime = aqx_now_seconds();
             [self scheduleCompile];
         }
     }
@@ -532,5 +814,165 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)zoomIn:(id)sender { (void)sender; [previewView zoomIn]; }
 - (void)zoomOut:(id)sender { (void)sender; [previewView zoomOut]; }
 - (void)zoomToFit:(id)sender { (void)sender; [previewView zoomToFit]; }
+
+/* ----------------------------- error list ------------------------------ */
+
+- (void)setErrors:(NSArray *)errors
+{
+    [texErrors release];
+    texErrors = errors ? [errors copy] : [[NSArray alloc] init];
+    currentErrorIndex = ([texErrors count] > 0) ? -1 : 0;
+    if (errorPanel) [errorPanel setErrors:texErrors];
+    if ([texErrors count] == 0 && errorPanelVisible)
+        [self setErrorPanelVisible:NO];
+}
+
+- (void)clearErrors
+{
+    [self setErrors:nil];
+}
+
+- (void)setErrorPanelVisible:(BOOL)visible
+{
+    if (errorPanelVisible == visible) return;
+    errorPanelVisible = visible;
+    [self layoutViews];
+    [self refreshEditorDecorations];
+}
+
+- (void)showErrors:(id)sender
+{
+    (void)sender;
+    if (!errorPanel) return;
+    if (errorPanelVisible) {
+        [self setErrorPanelVisible:NO];
+        return;
+    }
+    [errorPanel setErrors:texErrors];
+    [self setErrorPanelVisible:YES];
+    if (!texErrors || [texErrors count] == 0)
+        [self setStatus:@"No TeX errors"];
+}
+
+- (void)selectLine:(int)line
+{
+    NSString *str;
+    unsigned int n, i = 0, start, end;
+    int cur = 1;
+    if (line < 1 || !textView) return;
+    str = [textView string];
+    n = [str length];
+    while (i < n && cur < line) {
+        if ([str characterAtIndex:i] == (unichar)'\n') cur++;
+        i++;
+    }
+    if (cur < line) return;
+    start = i;
+    end = start;
+    while (end < n && [str characterAtIndex:end] != (unichar)'\n') end++;
+    [window makeKeyAndOrderFront:nil];
+    [window makeFirstResponder:textView];
+    [textView setSelectedRange:NSMakeRange(start, end - start)];
+    [textView scrollRangeToVisible:NSMakeRange(start, end - start)];
+    [self updateCurrentLine];
+}
+
+- (void)jumpToLineNumber:(NSNumber *)lineNum
+{
+    if (!lineNum) return;
+    [self selectLine:[lineNum intValue]];
+}
+
+- (void)cycleErrorBy:(int)delta
+{
+    int n, idx, line;
+    NSDictionary *item;
+    if (!texErrors || [texErrors count] == 0) {
+        [self setStatus:@"No TeX errors"];
+        return;
+    }
+    n = (int)[texErrors count];
+    idx = currentErrorIndex + delta;
+    idx = ((idx % n) + n) % n;
+    currentErrorIndex = idx;
+    item = [texErrors objectAtIndex:idx];
+    line = [[item objectForKey:@"line"] intValue];
+    if (line > 0) [self selectLine:line];
+    {
+        NSString *display = [item objectForKey:@"display"];
+        [self setStatus:display ? display : @""];
+    }
+}
+
+- (void)nextError:(id)sender
+{
+    (void)sender;
+    [self cycleErrorBy:1];
+}
+
+- (void)previousError:(id)sender
+{
+    (void)sender;
+    [self cycleErrorBy:-1];
+}
+
+/* ----------------------------- formatting ------------------------------ */
+
+- (void)applyFormattedString:(NSString *)formatted fromString:(NSString *)src
+{
+    NSRange sel = [textView selectedRange];
+    int sl = 0, sc = 0, el = 0, ec = 0;
+    unsigned int newStart, newEnd;
+    NSRange newSel;
+
+    aqx_line_col_for_location(src, sel.location, &sl, &sc);
+    aqx_line_col_for_location(src, sel.location + sel.length, &el, &ec);
+    newStart = aqx_location_for_line_col(formatted, sl, sc);
+    newEnd = aqx_location_for_line_col(formatted, el, ec);
+    if (newEnd < newStart) newEnd = newStart;
+    newSel = NSMakeRange(newStart, newEnd - newStart);
+
+    if (completion) [completion closePopup];
+    [textView replaceRange:NSMakeRange(0, [src length])
+                withString:formatted
+                 selection:newSel];
+    [self updateCurrentLine];
+    [self refreshEditorDecorations];
+    [self setStatus:@"Document formatted"];
+}
+
+- (void)formatDocument:(id)sender
+{
+    NSString *src = [textView string];
+    NSString *formatted = nil;
+    NSString *tool = aqx_find_latexindent();
+    (void)sender;
+
+    if (tool) formatted = aqx_run_latexindent(tool, src);
+    if (!formatted) {
+        NSData *utf8 = [src dataUsingEncoding:NSUTF8StringEncoding];
+        char *out = NULL;
+        size_t outLen = 0;
+        int rc = aqx_format_latex(utf8 ? (const char *)[utf8 bytes] : "",
+                                  utf8 ? (size_t)[utf8 length] : 0,
+                                  2, &out, &outLen);
+        if (rc == 0 && out) {
+            NSData *outData = [NSData dataWithBytes:out length:outLen];
+            formatted = [[[NSString alloc] initWithData:outData
+                                               encoding:NSUTF8StringEncoding]
+                            autorelease];
+            free(out);
+        }
+    }
+    if (!formatted) {
+        [self setStatus:@"Format failed"];
+        return;
+    }
+    if ([formatted isEqualToString:src]) {
+        [self setStatus:@"Document already formatted"];
+        return;
+    }
+    [self applyFormattedString:formatted fromString:src];
+}
 
 @end

@@ -455,17 +455,18 @@ struct table table;
 /// @return `true` if successful, `false` otherwise.
 static bool list_texlive_files(void)
 {
-  FILE *p = popen("kpsewhich --all -engine=xetex ls-R", "r");
   int ret = 0;
   ssize_t len;
   size_t cap = 0;
   char *line = NULL;
   static int loaded = 0;
+  FILE *p;
 
   if (loaded)
     return (loaded == 1);
 
   loaded = -1;
+  p = popen("kpsewhich --all -engine=xetex ls-R", "r");
 
   init(&table);
 
@@ -539,12 +540,13 @@ static void stat_path(const char *path, int *size, int *mtime)
 /// @return The path to the file.
 const char *texlive_file_path(const char *name, FILE *record_dependency)
 {
-  const char *path = find(&table, name);
+  const char *path;
   if (!list_texlive_files())
   {
     fprintf(stderr, "TeXlive is not available\n");
     return NULL;
   }
+  path = find(&table, name);
 
 
 

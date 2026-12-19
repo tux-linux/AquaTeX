@@ -83,6 +83,8 @@ CORE_SRCS="
     compat/puma-libc/compat.c
     src/aqx_xdv.c
     src/aqx_compile.c
+    src/aqx_format.c
+    src/aqx_log.c
 "
 
 OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$FW -Icompat/mupdf-shim/include"
@@ -92,6 +94,10 @@ OBJC_SRCS="
     src/AQXAppDelegate.m
     src/AQXMainWindowController.m
     src/AQXPreviewView.m
+    src/AQXEditorTextView.m
+    src/AQXCompletionController.m
+    src/AQXLineNumberRuler.m
+    src/AQXErrorPanel.m
 "
 
 CORE_OBJS=""

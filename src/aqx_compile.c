@@ -23,6 +23,9 @@
 #include <sys/uio.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
+#include <sys/select.h>
+#include <sys/time.h>
 
 #include "aqx_compile.h"
 
@@ -97,9 +100,28 @@ struct aqx_compiler
   uint32_t root_fid;
   int have_parent_read;
   int broken;
+  int warmed;
+  unsigned char *snap_prefix;
+  size_t snap_prefix_len;
 };
 
 static char aqx_last_open_error[512];
+
+/* Optional AQX_PROFILE=1 instrumentation (stderr only). */
+static int aqx_prof_on;
+static int aqx_prof_timeline;
+static double aqx_prof_serve_t0;
+static double aqx_prof_now(void)
+{
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
+}
+static double aqx_prof_wait, aqx_prof_handle, aqx_prof_fork, aqx_prof_clone;
+static double aqx_prof_serve;
+static long aqx_prof_queries, aqx_prof_reads, aqx_prof_apnds;
+static unsigned long long aqx_prof_read_bytes, aqx_prof_apnd_bytes;
+static long aqx_prof_tags[16];
 
 static char *xstrdup(const char *s)
 {
@@ -483,6 +505,14 @@ static int session_clone(xsession *dst, const xsession *src)
     }
     dst->nwritten++;
   }
+  if (src->stdout_len > 0)
+  {
+    dst->stdout_data = (unsigned char *)malloc(src->stdout_len + 1);
+    if (!dst->stdout_data) { session_free(dst); return -1; }
+    memcpy(dst->stdout_data, src->stdout_data, src->stdout_len);
+    dst->stdout_len = src->stdout_len;
+    dst->stdout_cap = src->stdout_len;
+  }
   return 0;
 }
 
@@ -587,12 +617,48 @@ static int serve_read(xchannel *c, xsession *s, uint32_t fid, uint32_t pos,
     avail = total - pos;
     if (avail > len) avail = len;
   }
+  if (aqx_prof_on) aqx_prof_read_bytes += avail;
   if (write_u32(c->fd, XT_READ) != 0 ||
       write_u32(c->fd, (uint32_t)avail) != 0 ||
       (avail > 0 && write_full(c->fd, data + pos, avail) != 0))
   {
     return -1;
   }
+  return 0;
+}
+
+static int answer_read(xchannel *c, xsession *s, aqx_compile_result *r,
+                       uint32_t fid, uint32_t pos, uint32_t len,
+                       const char *override_path,
+                       const unsigned char *override_data, size_t override_len)
+{
+  if (serve_read(c, s, fid, pos, len, override_path, override_data,
+                 override_len) != 0)
+  {
+    set_error(r, "write READ answer failed");
+    return -1;
+  }
+  return 0;
+}
+
+/* Answer a root-document read from bytes already loaded by the caller,
+   stopping at the snapshot offset. */
+static int serve_prefix_read(xchannel *c, const unsigned char *data,
+                             size_t total, size_t limit, uint32_t pos,
+                             uint32_t len)
+{
+  size_t avail = 0;
+  if (pos <= limit && pos <= total)
+  {
+    avail = limit - pos;
+    if (avail > len) avail = len;
+    if (avail > total - pos) avail = total - pos;
+  }
+  if (aqx_prof_on) aqx_prof_read_bytes += avail;
+  if (write_u32(c->fd, XT_READ) != 0 ||
+      write_u32(c->fd, (uint32_t)avail) != 0 ||
+      (avail > 0 && write_full(c->fd, data + pos, avail) != 0))
+    return -1;
   return 0;
 }
 
@@ -680,13 +746,8 @@ static int handle_query(xchannel *c, xsession *s, aqx_compile_result *r,
         set_error(r, "malformed READ");
         return -1;
       }
-      if (serve_read(c, s, fid, pos, len, override_path, override_data,
-                     override_len) != 0)
-      {
-        set_error(r, "write READ answer failed");
-        return -1;
-      }
-      return 0;
+      return answer_read(c, s, r, fid, pos, len, override_path,
+                         override_data, override_len);
     }
 
     case XT_APND:
@@ -731,6 +792,7 @@ static int handle_query(xchannel *c, xsession *s, aqx_compile_result *r,
         return -1;
       }
       *dlen += len;
+      if (aqx_prof_on) aqx_prof_apnd_bytes += len;
       if (write_u32(c->fd, XT_DONE) != 0)
       {
         set_error(r, "write APND DONE failed");
@@ -895,16 +957,111 @@ static int handle_query(xchannel *c, xsession *s, aqx_compile_result *r,
   }
 }
 
-/* Serve a child engine until it closes its channel. */
+/* Wait for readability on the child channel, or on both channels.
+   Returns 1 when the child channel is readable, 2 when only the parent
+   channel is readable, 0 on timeout and -1 on error. */
+static int select_child_parent(int child_fd, int parent_fd, long timeout_us)
+{
+  fd_set rfds;
+  struct timeval tv, *tvp = NULL;
+  int maxfd, r;
+
+  FD_ZERO(&rfds);
+  FD_SET(child_fd, &rfds);
+  maxfd = child_fd;
+  if (parent_fd >= 0)
+  {
+    FD_SET(parent_fd, &rfds);
+    if (parent_fd > maxfd) maxfd = parent_fd;
+  }
+  if (timeout_us >= 0)
+  {
+    tv.tv_sec = timeout_us / 1000000L;
+    tv.tv_usec = (int)(timeout_us % 1000000L);
+    tvp = &tv;
+  }
+  r = select(maxfd + 1, &rfds, NULL, NULL, tvp);
+  if (r < 0 && errno == EINTR && timeout_us < 0)
+    r = select(maxfd + 1, &rfds, NULL, NULL, tvp);
+  if (r < 0) return -1;
+  if (r == 0) return 0;
+  if (FD_ISSET(child_fd, &rfds)) return 1;
+  if (parent_fd >= 0 && FD_ISSET(parent_fd, &rfds)) return 2;
+  return 0;
+}
+
+/* Once the child exits, the parent resumes its own paused root read and
+   replays that query on the parent channel.  Consuming it here gives
+   immediate completion notification for the next warm compile. */
+static int consume_parent_resume(aqx_compiler *comp, aqx_compile_result *r)
+{
+  xchannel pc;
+  uint32_t tag, time, fid, pos, len;
+
+  pc.fd = comp->parent_fd;
+  pc.passed_fd = -1;
+  if (read_u32(&pc, &tag) != 1 || read_u32(&pc, &time) != 1)
+  {
+    set_error(r, "parent did not resume after child exit");
+    return -1;
+  }
+  (void)time;
+  if (tag != XT_READ || read_u32(&pc, &fid) != 1 ||
+      read_u32(&pc, &pos) != 1 || read_u32(&pc, &len) != 1)
+  {
+    set_error(r, "unexpected parent query after child exit");
+    return -1;
+  }
+  (void)len;
+  if (fid != comp->root_fid || pos != (uint32_t)comp->snap_prefix_len)
+  {
+    set_error(r, "unexpected parent snapshot query");
+    return -1;
+  }
+  comp->have_parent_read = 1;
+  return 0;
+}
+
+/* Serve a child engine until it closes its channel or the parent resumes. */
 static int serve_child(xchannel *c, xsession *s, aqx_compile_result *r,
+                       aqx_compiler *comp,
                        const char *override_path,
                        const unsigned char *override_data,
                        size_t override_len)
 {
+  int parent_resume = 0;
   for (;;)
   {
     uint32_t tag, time;
-    int rc = read_u32(c, &tag);
+    int rc;
+    double tw, th;
+
+    if (comp)
+    {
+      int w;
+      if (parent_resume)
+      {
+        w = select_child_parent(c->fd, -1, 0);
+        if (w < 0) { set_error(r, "select child channel failed"); return 0; }
+        if (w != 1) return 1;
+      }
+      else
+      {
+        w = select_child_parent(c->fd, comp->parent_fd, -1);
+        if (w < 0) { set_error(r, "select engine channels failed"); return 0; }
+        if (w == 2)
+        {
+          if (consume_parent_resume(comp, r) != 0) return 0;
+          parent_resume = 1;
+          w = select_child_parent(c->fd, -1, 0);
+          if (w < 0) { set_error(r, "select child channel failed"); return 0; }
+          if (w != 1) return 1;
+        }
+      }
+    }
+
+    tw = aqx_prof_now();
+    rc = read_u32(c, &tag);
     if (rc == 0) return 1;
     if (rc < 0) { set_error(r, "read engine tag failed"); return 0; }
     if (read_u32(c, &time) != 1)
@@ -913,15 +1070,91 @@ static int serve_child(xchannel *c, xsession *s, aqx_compile_result *r,
       return 0;
     }
     (void)time;
+    aqx_prof_wait += aqx_prof_now() - tw;
+    if (aqx_prof_on)
+    {
+      if (aqx_prof_timeline)
+        fprintf(stderr, "QX %.3f %c%c%c%c\n", aqx_prof_now() - aqx_prof_serve_t0,
+                (int)(tag & 255), (int)((tag >> 8) & 255),
+                (int)((tag >> 16) & 255), (int)((tag >> 24) & 255));
+      aqx_prof_queries++;
+      if (tag == XT_READ) { aqx_prof_reads++; aqx_prof_tags[0]++; }
+      else if (tag == XT_OPRD) aqx_prof_tags[1]++;
+      else if (tag == XT_OPWR) aqx_prof_tags[2]++;
+      else if (tag == XT_APND) { aqx_prof_apnds++; aqx_prof_tags[3]++; }
+      else if (tag == XT_CLOS) aqx_prof_tags[4]++;
+      else if (tag == XT_SIZE) aqx_prof_tags[5]++;
+      else if (tag == XT_MTIM) aqx_prof_tags[6]++;
+      else if (tag == XT_SEEN) aqx_prof_tags[7]++;
+      else if (tag == XT_GPIC) aqx_prof_tags[8]++;
+      else if (tag == XT_SPIC) aqx_prof_tags[9]++;
+      else aqx_prof_tags[10]++;
+    }
+    th = aqx_prof_now();
     if (handle_query(c, s, r, tag, override_path, override_data,
                      override_len) != 0)
       return 0;
+    aqx_prof_handle += aqx_prof_now() - th;
   }
 }
 
-/* Wait for the parent to reach the first read of the root document.
-   Earlier requests are served normally.  The root read is left pending. */
-static int parent_wait_root(aqx_compiler *c, aqx_compile_result *r)
+static unsigned char *read_disk_bytes(const char *path, size_t *out_len)
+{
+  FILE *fp = fopen(path, "rb");
+  long sz;
+  unsigned char *buf;
+
+  *out_len = 0;
+  if (!fp) return NULL;
+  if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+  sz = ftell(fp);
+  if (sz < 0) { fclose(fp); return NULL; }
+  rewind(fp);
+  buf = (unsigned char *)malloc((size_t)sz + 1);
+  if (!buf) { fclose(fp); return NULL; }
+  if (sz > 0 && fread(buf, 1, (size_t)sz, fp) != (size_t)sz)
+  {
+    free(buf);
+    fclose(fp);
+    return NULL;
+  }
+  fclose(fp);
+  *out_len = (size_t)sz;
+  return buf;
+}
+
+/* Snapshot right before the line containing \begin{document}, so package
+   setup is skipped while the document body (including the .aux read done by
+   \begin{document}) is re-executed from current sources on every compile. */
+static size_t snapshot_split(const unsigned char *data, size_t len)
+{
+  static const char marker[] = "\\begin{document}";
+  size_t mlen = sizeof(marker) - 1;
+  size_t i, j;
+
+  if (!data || len < mlen) return 0;
+  for (i = 0; i + mlen <= len; i++)
+  {
+    if (data[i] == '\\' && memcmp(data + i, marker, mlen) == 0)
+    {
+      j = i;
+      while (j > 0 && data[j - 1] != '\n' && data[j - 1] != '\r')
+        j--;
+      return j;
+    }
+  }
+  return 0;
+}
+
+/* Drive the engine through the preamble reads and stop the parent at the
+   root-document read starting at split.  The snapshot read is left pending
+   for the usual FORK exchange. */
+static int warm_snapshot(aqx_compiler *c, const unsigned char *root,
+                         size_t root_len, size_t split,
+                         const char *override_path,
+                         const unsigned char *override_data,
+                         size_t override_len,
+                         aqx_compile_result *r)
 {
   xchannel pc;
   pc.fd = c->parent_fd;
@@ -931,7 +1164,7 @@ static int parent_wait_root(aqx_compiler *c, aqx_compile_result *r)
   {
     uint32_t tag, time;
     int rc = read_u32(&pc, &tag);
-    if (rc == 0) { set_error(r, "engine closed before root document"); return -1; }
+    if (rc == 0) { set_error(r, "engine closed before snapshot read"); return -1; }
     if (rc < 0) { set_error(r, "read engine tag failed"); return -1; }
     if (read_u32(&pc, &time) != 1)
     {
@@ -951,23 +1184,43 @@ static int parent_wait_root(aqx_compiler *c, aqx_compile_result *r)
         return -1;
       }
       f = find_file(&c->base, fid);
-      if (f && f->path && pos == 0 && c->doc_path &&
+      if (f && f->path && c->doc_path &&
           strcmp(f->path, c->doc_path) == 0)
       {
+        if (pos < split)
+        {
+          if (serve_prefix_read(&pc, root, root_len, split, pos, len) != 0)
+          {
+            set_error(r, "write READ answer failed");
+            return -1;
+          }
+          continue;
+        }
+        if (pos != split)
+        {
+          set_error(r, "unexpected root read position before snapshot");
+          return -1;
+        }
         c->root_fid = fid;
         c->have_parent_read = 1;
+        c->snap_prefix = (unsigned char *)malloc(split ? split : 1);
+        if (!c->snap_prefix)
+        {
+          set_error(r, "out of memory storing snapshot prefix");
+          return -1;
+        }
+        if (split > 0) memcpy(c->snap_prefix, root, split);
+        c->snap_prefix_len = split;
         return 0;
       }
-      if (serve_read(&pc, &c->base, fid, pos, len, c->override_path,
-                     NULL, 0) != 0)
-      {
-        set_error(r, "write READ answer failed");
+      if (answer_read(&pc, &c->base, r, fid, pos, len, override_path,
+                      override_data, override_len) != 0)
         return -1;
-      }
       continue;
     }
 
-    if (handle_query(&pc, &c->base, r, tag, c->override_path, NULL, 0) != 0)
+    if (handle_query(&pc, &c->base, r, tag, override_path, override_data,
+                     override_len) != 0)
       return -1;
   }
 }
@@ -982,7 +1235,9 @@ static int parent_fork_child(aqx_compiler *c, int *child_fd, pid_t *child_pid,
 
   if (!c->have_parent_read)
   {
-    if (parent_wait_root(c, r) != 0) return -1;
+    /* Previous child ended through EOF before we consumed the parent's
+       replayed root-read query; collect it now. */
+    if (consume_parent_resume(c, r) != 0) return -1;
   }
   c->have_parent_read = 0;
 
@@ -1073,6 +1328,9 @@ static pid_t spawn_engine(const char *engine_path, const char *doc_path,
   }
 
   close(sv[1]);
+  /* The engine is CPU-bound; keep the interactive UI responsive on a single
+     CPU by running the persistent engine at a lower scheduling priority. */
+  setpriority(PRIO_PROCESS, child, 10);
   *fd_out = sv[0];
   return child;
 }
@@ -1091,7 +1349,6 @@ aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
 {
   aqx_compiler *c;
   char banner[12];
-  aqx_compile_result r;
   xchannel handshake;
 
   aqx_last_open_error[0] = 0;
@@ -1141,23 +1398,6 @@ aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
     return NULL;
   }
 
-  result_clear(&r);
-  if (parent_wait_root(c, &r) != 0)
-  {
-    if (r.error)
-    {
-      strncpy(aqx_last_open_error, r.error, sizeof(aqx_last_open_error) - 1);
-      aqx_last_open_error[sizeof(aqx_last_open_error) - 1] = 0;
-    }
-    else
-    {
-      strcpy(aqx_last_open_error, "could not reach root document read");
-    }
-    aqx_compile_result_free(&r);
-    aqx_compiler_close(c);
-    return NULL;
-  }
-  aqx_compile_result_free(&r);
   return c;
 }
 
@@ -1180,13 +1420,73 @@ int aqx_compiler_compile(aqx_compiler *c,
     return -1;
   }
 
-  if (parent_fork_child(c, &child_fd, &child_pid, result) != 0)
   {
-    c->broken = 1;
-    return -1;
+    double t0 = aqx_prof_now();
+    {
+      const char *pv = getenv("AQX_PROFILE");
+      aqx_prof_on = pv != NULL && *pv != 0;
+      aqx_prof_timeline = pv != NULL && strcmp(pv, "2") == 0;
+    }
+    if (aqx_prof_on)
+    {
+      aqx_prof_wait = aqx_prof_handle = aqx_prof_fork = aqx_prof_clone = 0;
+      aqx_prof_serve = 0;
+      aqx_prof_queries = aqx_prof_reads = aqx_prof_apnds = 0;
+      aqx_prof_read_bytes = aqx_prof_apnd_bytes = 0;
+      memset(aqx_prof_tags, 0, sizeof(aqx_prof_tags));
+    }
+    {
+      unsigned char *owned = NULL;
+      const unsigned char *root = NULL;
+      size_t root_len = 0;
+      size_t split;
+      int have_override = (override_data &&
+                           c->override_path && c->doc_path &&
+                           strcmp(c->override_path, c->doc_path) == 0);
+      if (have_override)
+      {
+        root = override_data;
+        root_len = override_len;
+      }
+      else
+      {
+        owned = read_disk_bytes(c->doc_path, &root_len);
+        if (owned) root = owned;
+        else { root = (const unsigned char *)""; root_len = 0; }
+      }
+      split = snapshot_split(root, root_len);
+      if (!c->warmed)
+      {
+        if (warm_snapshot(c, root, root_len, split, c->override_path,
+                          override_data, override_len, result) != 0)
+        {
+          if (owned) free(owned);
+          c->broken = 1;
+          return -1;
+        }
+        c->warmed = 1;
+      }
+      else if (split != c->snap_prefix_len ||
+               (split > 0 &&
+                memcmp(root, c->snap_prefix, split) != 0))
+      {
+        set_error(result, "preamble changed; rebuilding snapshot");
+        if (owned) free(owned);
+        return -1;
+      }
+      if (owned) free(owned);
+    }
+    if (parent_fork_child(c, &child_fd, &child_pid, result) != 0)
+    {
+      c->broken = 1;
+      return -1;
+    }
+    aqx_prof_fork = aqx_prof_now() - t0;
   }
 
-  if (session_clone(&child, &c->base) != 0)
+  {
+    double t1 = aqx_prof_now();
+    if (session_clone(&child, &c->base) != 0)
   {
     set_error(result, "out of memory cloning engine state");
     close(child_fd);
@@ -1194,12 +1494,35 @@ int aqx_compiler_compile(aqx_compiler *c,
     c->broken = 1;
     return -1;
   }
+    aqx_prof_clone = aqx_prof_now() - t1;
+  }
 
   cc.fd = child_fd;
   cc.passed_fd = -1;
-  rc = serve_child(&cc, &child, result, c->override_path,
-                   override_data, override_len);
-  close(child_fd);
+  {
+    double t2 = aqx_prof_now();
+    aqx_prof_serve_t0 = t2;
+    rc = serve_child(&cc, &child, result, c, c->override_path,
+                     override_data, override_len);
+    aqx_prof_serve = aqx_prof_now() - t2;
+    if (aqx_prof_timeline)
+      fprintf(stderr, "QX %.3f EOF\n", aqx_prof_now() - aqx_prof_serve_t0);
+    close(child_fd);
+    if (aqx_prof_on)
+      fprintf(stderr,
+              "AQX_PROFILE fork=%.3f clone=%.3f serve=%.3f "
+              "wait=%.3f handle=%.3f\n"
+              "  queries=%ld reads=%ld(%lluB) apnds=%ld(%lluB) "
+              "tags[r=%ld rd=%ld wr=%ld ap=%ld cl=%ld sz=%ld mt=%ld se=%ld gp=%ld sp=%ld o=%ld]\n",
+              aqx_prof_fork, aqx_prof_clone, aqx_prof_serve,
+              aqx_prof_wait, aqx_prof_handle,
+              aqx_prof_queries, aqx_prof_reads, aqx_prof_read_bytes,
+              aqx_prof_apnds, aqx_prof_apnd_bytes,
+              aqx_prof_tags[0], aqx_prof_tags[1], aqx_prof_tags[2],
+              aqx_prof_tags[3], aqx_prof_tags[4], aqx_prof_tags[5],
+              aqx_prof_tags[6], aqx_prof_tags[7], aqx_prof_tags[8],
+              aqx_prof_tags[9], aqx_prof_tags[10]);
+  }
 
   if (child.stdout_data)
   {
@@ -1249,6 +1572,7 @@ void aqx_compiler_close(aqx_compiler *c)
   if (c->parent_pid > 0) kill_and_reap(c->parent_pid);
   c->parent_pid = 0;
   session_free(&c->base);
+  if (c->snap_prefix) free(c->snap_prefix);
   if (c->engine_path) free(c->engine_path);
   if (c->doc_path) free(c->doc_path);
   if (c->override_path) free(c->override_path);

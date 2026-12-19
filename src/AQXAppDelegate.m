@@ -73,23 +73,14 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
 - (void)buildMenuForController:(AQXMainWindowController *)c
 {
     NSMenu *mainMenu = [[NSMenu alloc] initWithTitle:@"MainMenu"];
-    NSMenuItem *appItem, *fileItem, *editItem, *viewItem, *buildItem;
-    NSMenu *appMenu, *fileMenu, *editMenu, *viewMenu, *buildMenu;
+    NSMenuItem *fileItem, *editItem, *viewItem, *buildItem;
+    NSMenu *fileMenu, *editMenu, *viewMenu, *buildMenu;
     unsigned int cmd = NSCommandKeyMask;
     unsigned int cmdShift = NSCommandKeyMask | NSShiftKeyMask;
 
-    /* Application menu */
-    appMenu = [[NSMenu alloc] initWithTitle:@"AquaTeX"];
-    addItem(appMenu, @"About AquaTeX",
-            @selector(orderFrontStandardAboutPanel:), @"", nil, 0);
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    addItem(appMenu, @"Quit AquaTeX", @selector(terminate:), @"q", nil, cmd);
-    appItem = [[NSMenuItem alloc] initWithTitle:@"AquaTeX" action:NULL
-                                 keyEquivalent:@""];
-    [mainMenu addItem:appItem];
-    [mainMenu setSubmenu:appMenu forItem:appItem];
-    [appItem release];
-    [appMenu release];
+    /* On 10.1 AppKit supplies the bold application menu (with Quit/About)
+       automatically.  Adding our own application item duplicates it, so the
+       first explicit menu is File. */
 
     /* File menu */
     fileMenu = [[NSMenu alloc] initWithTitle:@"File"];
@@ -140,6 +131,14 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     /* Build menu */
     buildMenu = [[NSMenu alloc] initWithTitle:@"Build"];
     addItem(buildMenu, @"Compile Preview", @selector(compileDocument:), @"b", c, cmd);
+    [buildMenu addItem:[NSMenuItem separatorItem]];
+    addItem(buildMenu, @"Format Document", @selector(formatDocument:),
+            @"f", c, (NSShiftKeyMask | NSAlternateKeyMask));
+    [buildMenu addItem:[NSMenuItem separatorItem]];
+    addItem(buildMenu, @"Show Errors", @selector(showErrors:), @"e", c,
+            (NSCommandKeyMask | NSShiftKeyMask));
+    addItem(buildMenu, @"Next Error", @selector(nextError:), @".", c, cmd);
+    addItem(buildMenu, @"Previous Error", @selector(previousError:), @",", c, cmd);
     buildItem = [[NSMenuItem alloc] initWithTitle:@"Build" action:NULL
                                    keyEquivalent:@""];
     [mainMenu addItem:buildItem];

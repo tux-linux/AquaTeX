@@ -1403,3 +1403,98 @@ Compile latency and preview sharpness were addressed together:
   px/pt).  Zoomed screenshots show crop rendered from page points
   (~72,133–540,659 at 1.25x) with crisp text; unsaved live edits update the
   preview while the on-disk document remains untouched.
+
+### Step 32 — Integrated error panel, timing readout, and math font fix
+
+- `AQXErrorPanel` was converted from a floating `NSPanel` to a docked
+  `NSView` at the bottom of the editor window.  `Cmd+Shift+E` toggles it;
+  clicking an error selects that source line and focuses the editor.  The
+  window split view shrinks while the panel is visible, and the panel hides
+  automatically when a clean compile returns.  Verified on Puma with a
+  document containing two `Undefined control sequence` errors: both rows
+  appeared and clicking row 1 jumped to line 3.
+- The status bar now reports wall-clock compile time for each request
+  (`Preview ready - page 1 of 1 (4.9 s)`), measured from request start to
+  main-thread completion.  First compile on Puma measured ~7.5 s (engine
+  spawn + format warm-up + first child compile); warm recompiles measured
+  ~3–5 s, with the engine running at lower scheduling priority so typing
+  remains responsive while the preview catches up.
+- Puma test document compilation initially failed on math extension fonts:
+  the subset lacked `cmex8.tfm`/`cmex9.tfm`, and old tar transfers had left
+  `._*` AppleDouble files plus `PaxHeader/` directories whose copies of
+  `cmex8.tfm`/`cmex9.tfm` appeared first in `ls-R`, producing `Bad metric
+  (TFM) file`.  Added the two TFM files from TeX Live 2026, removed all
+  `._*`/`PaxHeader` entries from the Puma texmf tree, and regenerated
+  `ls-R` (525 entries, ~24 MB).  `/tmp/aqx-perf.tex` now compiles with
+  `Document generation: Spotless execution.`
+
+### Step 33 — Sub-second warm previews, snapshot invalidation and M4 editor pass
+
+Warm compile latency was brought below one second keystroke-to-preview on Puma:
+
+- **Snapshot just before `\begin{document}`.** `snapshot_split()` finds the
+  line containing `\begin{document}` and `warm_snapshot()` feeds the engine
+  only up to that line (the root prefix is served by `serve_prefix_read()`);
+  the parent pauses at the child hand-off instead of before the preamble.
+  Package preamble setup is therefore replayed once per session rather than
+  once per keystroke.  Editing any byte before the snapshot point changes the
+  stored prefix: `aqx_compiler_compile()` reports
+  `preamble changed; rebuilding snapshot`, the cache wrapper closes the
+  session and retries from scratch.  Verified in the Puma editor by
+  commenting out the `\title{...}` line: compile took ~3.1 s for the rebuild
+  and the preview removed the title, after which body edits were warm again.
+- **Parent replay race fixed.** When a child ended through EOF before the
+  client drained the parent's 20-byte replayed root `READ`, the next compile
+  saw `no pending snapshot read` and discarded the session.  `parent_fork_child()`
+  now calls `consume_parent_resume()` when `have_parent_read` is clear, and
+  the EOF path also consumes the replay.  Headless repeated runs with
+  `AQX_PROFILE=1` now stay warm after run 1.
+- **kpsewhich cache fix (`vendor/texpresso/src/common/texlive_provider.c`).**
+  `texlive_file_path()` previously spawned `popen("kpsewhich --all ...")`
+  before checking the static `loaded` cache, so every file lookup during a
+  compile forked a shell and on Puma logged `kpsewhich: fork failed:
+  resource temporarily unavailable`.  Now the cache is checked before
+  `popen`, and `list_texlive_files()` is called before `find()`.  After
+  rebuilding `libcommon.a` and relinking `texpresso-xetex` on Puma, warm
+  compiles measure ~0.48 s (`serve≈0.47–0.48 s`, `fork≈0.002–0.006 s`,
+  `wait≈0.016–0.017 s`, `handle≈0.045–0.07 s`) with no kpsewhich failures.
+- **Editor timing and debounce.** `AQX_DEBOUNCE_SECONDS` was reduced from
+  0.9 s to 0.2 s; the status timestamps now run from the last edit, not the
+  end of debounce.  Typical warm body edit shows `Preview ready - page 1 of 1
+  (0.7 s)` (0.2 s debounce + ~0.48 s compile + XDV parse/render).  The first
+  load still pays XeTeX format warm-up (~3.1 s status, comparable to the
+  headless 2.8 s first run); initial `Compiling...` is ~3.1 s not 5 s after
+  the project-index contention fix below.
+- **Project index deferred and budgeted.** `AQXCompletionController` now
+  runs its initial directory scan only after the first preview completes,
+  with a 1500-entry budget in `scan_directory()`.  Previously scanning `/tmp`
+  concurrently with the first compile (and spawning kpsewhich forks) made
+  the first preview report 5.0 s.  First preview is now 3.1 s and later
+  project indexes finish in the background without stealing the compile slot.
+- **Shift+Alt+F formatting.** `AQXEditorTextView keyDown:` handles Option+
+  Shift+F directly (the AppKit menu key equivalent still carries Command),
+  calling `formatDocument:`.  On Puma this formatted the indentation of
+  `fmt.tex` (`\item` lines indented two extra spaces), preview refreshed in
+  0.7 s, and Cmd+Z restored the original text.
+- **M4 UI checks on Puma.** Verified: project label completion
+  (`\ref{` → `sec:intro`), citation completion (`\cite{` → `knuth1984` from
+  `refs.bib`), package completion (`\usepackage{a` → `amsmath`, `amsfonts`,
+  `amssymb`, `amsthm`, `array`), image completion (`\includegraphics{f` →
+  `fig1.png`), environment completion (`\begin{it` → `itemize` inserts a
+  full `\begin{itemize}...\end{itemize}` template), `\frac` multi-stop
+  snippet (`\frac{1}{2}X` with numerator/denominator/final Tab stops),
+  docked error panel toggle with Cmd+Shift+E, Cmd+. / Cmd+, error cycling
+  (line 3 ↔ line 4), and double-clicking an error row to jump to its line.
+  All temporary timing logging was removed before the final build.
+- **Shift+Tab outdent on Puma.** Puma's `NSTextView` does not convert
+  Shift+Tab into `insertBacktab:`, so `AQXEditorTextView keyDown:` now catches
+  keyCode 48 with Shift (and no Command/Option/Control) and calls
+  `insertBacktab:` directly.  `outdentSelectedLines` also removes leading
+  indentation regardless of where the caret sits inside the whitespace
+  (previously a caret at column 0 or mid-indent clamped the cut and left the
+  line unchanged), clamping the caret to the new line start.  Verified on
+  Puma: Return after `\begin{document}` auto-indents `  z`, Shift+Tab
+  outdents it to `z`.  A clean 70-line document also compiled to page 1 of 1
+  in 2.8 s, and scrolled/current-line highlight followed a click at line 47.
+  (The earlier 4-error "invalid character" run was a zsh `echo` fixture
+  escaping `\b`/`\e` in `long.tex`, not an editor bug.)
