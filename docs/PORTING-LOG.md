@@ -573,6 +573,50 @@ workarounds above become optional history.
 
 Status: build launched; result pending.
 
+### Step 14 — dpx probe and complete C-source status
+
+Probed `src/engine/dpx/*.c` (71 files) with stock GCC 2.95 and the staged
+probe headers:
+
+- with default `cpp-precomp`: 69 pass, 2 fail
+  (`dpx-dvi.c`: C99 mixed declaration; `dpx-pngimage.c`: cpp-precomp
+  mishandling of `png.h` prototypes).
+- Re-probing everything with `-no-cpp-precomp` gives a much more accurate
+  picture: **83 of 93 C files compile**; the 10 failures are all mechanical
+  C89 issues, not missing APIs:
+
+| File | Issue |
+|---|---|
+| `main/fork.c` | C99 designated initializers for `struct iovec` |
+| `main/formats.c` | mixed declaration |
+| `main/main.c` | mixed declaration (`va_list`), C99 `for (int ...)` |
+| `main/texpresso_protocol.c` | C11 `_Noreturn`, mixed declarations |
+| `main/zlib_md5.c` | mixed declaration |
+| `engine/xetex-ini.c` | mixed declaration |
+| `engine/xetex-output.c` | mixed declaration |
+| `engine/xetex-synctex.c` | mixed declaration |
+| `engine/xetex-xetex0.c` | mixed declaration |
+| `dpx/dpx-dvi.c` | mixed declaration |
+
+`-no-cpp-precomp` also makes `engine/xetex-ext.c` compile (the earlier
+graphite2 `__attribute__` errors came from cpp-precomp, not GCC itself).
+Conclusion: the C side is a small, well-defined C99-to-C89 cleanup patch,
+independent of the C++ compiler question.
+
+### Step 15 — ICU shim written
+
+Created in this repository:
+
+- `compat/icu-shim/include/unicode/{umachine,platform,utypes,ucnv,ubrk,ubidi}.h`
+- `compat/icu-shim/src/icu_shim.c`
+
+Scope: types (`UChar`, `UChar32`, `UBool`, `UErrorCode`), UTF-8/UTF-16/UTF-32
+and legacy single-byte converters (US-ASCII, Latin-1, MacRoman, Windows-1252),
+`ucnv_toAlgorithmic` for UTF-32 native endian, a space/newline line-break
+iterator, and an LTR-only bidi stub. Host-side verification:
+`clang -std=c89 -pedantic -Wall -Wextra` compiles it with no warnings. It has
+not yet been linked into the engine.
+
 ---
 
 ## Current M0 state / next steps
@@ -592,6 +636,10 @@ Done:
 - [x] HarfBuzz 1.6.0 patched for variadic macros/atomics; remaining GCC 2.95
   template limitations documented; patch file saved in `patches/`.
 - [x] GCC 3.3.6 bootstrap configured successfully; build running in background.
+- [x] `dpx` probed; complete C status recorded (83/93 pass, 10 mechanical
+  C89 fixes needed).
+- [x] ICU shim headers and implementation written under `compat/icu-shim/`
+  (compiles cleanly with strict C89 on the host).
 
 Next (ordered):
 
