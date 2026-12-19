@@ -1,0 +1,126 @@
+--- a/gcc/cppinit.c
++++ b/gcc/cppinit.c
+@@ -140,11 +140,25 @@
+ 
+ #endif
+ 
+-TRIGRAPH_MAP
+-  s('=', '#')	s(')', ']')	s('!', '|')
+-  s('(', '[')	s('\'', '^')	s('>', '}')
+-  s('/', '\\')	s('<', '{')	s('-', '~')
+-END
++/* Patched for GCC 2.95 on Mac OS X 10.1: the original table used
++   character literals as macro arguments (s('(', '[') ...), which the
++   GCC 2.95 preprocessor mis-parses.  Plain assignments are equivalent.  */
++#if 0
++__extension__ const uchar _cpp_trigraph_map[UCHAR_MAX + 1] = {
++  ['='] = '#', [')'] = ']', ['!'] = '|',
++  ['('] = '[', ['\''] = '^', ['>'] = '}',
++  ['/'] = '\\', ['<'] = '{', ['-'] = '~'
++};
++#else
++uchar _cpp_trigraph_map[UCHAR_MAX + 1] = { 0 };
++#undef init_trigraph_map
++static void init_trigraph_map (void) {
++  unsigned char *x = _cpp_trigraph_map;
++  x['='] = '#'; x[')'] = ']'; x['!'] = '|';
++  x['('] = '['; x['\''] = '^'; x['>'] = '}';
++  x['/'] = '\\'; x['<'] = '{'; x['-'] = '~';
++}
++#endif
+ 
+ #undef s
+ #undef END
+--- a/gcc/cpphash.h
++++ b/gcc/cpphash.h
+@@ -479,11 +479,10 @@
+ /* This table is constant if it can be initialized at compile time,
+    which is the case if cpp was compiled with GCC >=2.7, or another
+    compiler that supports C99.  */
+-#if HAVE_DESIGNATED_INITIALIZERS
+-extern const unsigned char _cpp_trigraph_map[UCHAR_MAX + 1];
+-#else
++/* Patched for the GCC 2.95 stage-1 build on Mac OS X 10.1: cppinit.c
++   always fills the map at runtime here (see cppinit.c), so the table is
++   non-const.  */
+ extern unsigned char _cpp_trigraph_map[UCHAR_MAX + 1];
+-#endif
+ 
+ /* Macros.  */
+ 
+--- a/libstdc++-v3/include/c_std/std_cctype.h
++++ b/libstdc++-v3/include/c_std/std_cctype.h
+@@ -63,6 +63,22 @@
+ #undef tolower
+ #undef toupper
+ 
++extern "C" {
++  /* Mac OS X 10.1: <ctype.h> declares is* only as macros, but the
++     functions exist in libc.  */
++  int isalnum(int);
++  int isalpha(int);
++  int iscntrl(int);
++  int isdigit(int);
++  int isgraph(int);
++  int islower(int);
++  int isprint(int);
++  int ispunct(int);
++  int isspace(int);
++  int isupper(int);
++  int isxdigit(int);
++}
++
+ namespace std
+ {
+   using ::isalnum;
+--- a/libstdc++-v3/config/os/generic/ctype_inline.h
++++ b/libstdc++-v3/config/os/generic/ctype_inline.h
+@@ -63,37 +63,37 @@
+ 		switch (__bit)
+ 		  {
+ 		  case space:
+-		    __testis = isspace(__c);
++		    __testis = ::isspace((int)__c);
+ 		    break;
+ 		  case print:
+-		    __testis = isprint(__c);
++		    __testis = ::isprint((int)__c);
+ 		    break;
+ 		  case cntrl:
+-		    __testis = iscntrl(__c);
++		    __testis = ::iscntrl((int)__c);
+ 		    break;
+ 		  case upper:
+-		    __testis = isupper(__c);
++		    __testis = ::isupper((int)__c);
+ 		    break;
+ 		  case lower:
+-		    __testis = islower(__c);
++		    __testis = ::islower((int)__c);
+ 		    break;
+ 		  case alpha:
+-		    __testis = isalpha(__c);
++		    __testis = ::isalpha((int)__c);
+ 		    break;
+ 		  case digit:
+-		    __testis = isdigit(__c);
++		    __testis = ::isdigit((int)__c);
+ 		    break;
+ 		  case punct:
+-		    __testis = ispunct(__c);
++		    __testis = ::ispunct((int)__c);
+ 		    break;
+ 		  case xdigit:
+-		    __testis = isxdigit(__c);
++		    __testis = ::isxdigit((int)__c);
+ 		    break;
+ 		  case alnum:
+-		    __testis = isalnum(__c);
++		    __testis = ::isalnum((int)__c);
+ 		    break;
+ 		  case graph:
+-		    __testis = isgraph(__c);
++		    __testis = ::isgraph((int)__c);
+ 		    break;
+ 		  default:
+ 		    __testis = false;

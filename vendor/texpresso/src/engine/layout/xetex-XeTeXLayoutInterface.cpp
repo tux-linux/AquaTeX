@@ -39,10 +39,8 @@ authorization from the copyright holders.
 #include <graphite2/Segment.h>
 #include <harfbuzz/hb.h>
 #include <harfbuzz/hb-graphite2.h>
-#if !HB_VERSION_ATLEAST(2,5,0)
-/* Note: this configuration is no longer actively tested */
-#include <harfbuzz/hb-icu.h>
-#endif
+/* AquaTeX: hb-icu.h is not needed; the ICU unicode functions path is
+ * replaced with hb_unicode_funcs_get_default(). */
 #include <harfbuzz/hb-ot.h>
 
 #include "tectonic_xetex_layout.h"
@@ -394,7 +392,7 @@ countFeatures(XeTeXFont font, hb_tag_t script, hb_tag_t language)
         unsigned int scriptIndex, langIndex = 0;
         hb_tag_t tableTag = i == 0 ? HB_OT_TAG_GSUB : HB_OT_TAG_GPOS;
         if (hb_ot_layout_table_find_script(face, tableTag, script, &scriptIndex)) {
-            if (hb_ot_layout_script_select_language(face, tableTag, scriptIndex, 1, &language, &langIndex) || language == 0) {
+            if (hb_ot_layout_script_find_language(face, tableTag, scriptIndex, language, &langIndex) || language == 0) {
                 rval += hb_ot_layout_language_get_feature_tags(face, tableTag, scriptIndex, langIndex, 0, NULL, NULL);
             }
         }
@@ -414,7 +412,7 @@ getIndFeature(XeTeXFont font, hb_tag_t script, hb_tag_t language, unsigned int i
         unsigned int scriptIndex, langIndex = 0;
         hb_tag_t tableTag = i == 0 ? HB_OT_TAG_GSUB : HB_OT_TAG_GPOS;
         if (hb_ot_layout_table_find_script(face, tableTag, script, &scriptIndex)) {
-            if (hb_ot_layout_script_select_language(face, tableTag, scriptIndex, 1, &language, &langIndex) || language == 0) {
+            if (hb_ot_layout_script_find_language(face, tableTag, scriptIndex, language, &langIndex) || language == 0) {
                 unsigned int featCount = hb_ot_layout_language_get_feature_tags(face, tableTag, scriptIndex, langIndex, 0, NULL, NULL);
                 hb_tag_t* featList = (hb_tag_t*) xcalloc(featCount, sizeof(hb_tag_t*));
                 hb_ot_layout_language_get_feature_tags(face, tableTag, scriptIndex, langIndex, 0, &featCount, featList);

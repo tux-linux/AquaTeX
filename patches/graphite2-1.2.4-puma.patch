@@ -1,0 +1,57 @@
+Only in porting-src/graphite2-1.2.4/src: PaxHeader
+diff -ru gr2-pristine/src/call_machine.cpp porting-src/graphite2-1.2.4/src/call_machine.cpp
+--- gr2-pristine/src/call_machine.cpp	2013-11-29 01:21:19
++++ porting-src/graphite2-1.2.4/src/call_machine.cpp	2026-12-19 01:31:31
+@@ -113,7 +113,7 @@
+     regbank         reg = {*map, map, _map, _map.begin()+_map.context(), ip, 0};
+ 
+     // Run the program        
+-    while ((reinterpret_cast<ip_t>(*++ip))(dp, sp, sb, reg)) {}
++    while (((ip_t)(*++ip))(dp, sp, sb, reg)) {}
+     const stack_t ret = sp == _stack+STACK_GUARD+1 ? *sp-- : 0;
+ 
+     check_final_stack(sp);
+diff -ru gr2-pristine/src/inc/Face.h porting-src/graphite2-1.2.4/src/inc/Face.h
+--- gr2-pristine/src/inc/Face.h	2013-11-29 01:21:19
++++ porting-src/graphite2-1.2.4/src/inc/Face.h	2026-12-19 01:19:00
+@@ -217,4 +217,4 @@
+ 
+ } // namespace graphite2
+ 
+-struct gr_face : public graphite2::Face {};
++struct gr_face : public graphite2::Face { private: gr_face(); };
+diff -ru gr2-pristine/src/inc/Font.h porting-src/graphite2-1.2.4/src/inc/Font.h
+--- gr2-pristine/src/inc/Font.h	2013-11-29 01:21:19
++++ porting-src/graphite2-1.2.4/src/inc/Font.h	2026-12-19 01:19:00
+@@ -86,4 +86,4 @@
+ 
+ } // namespace graphite2
+ 
+-struct gr_font : public graphite2::Font {};
++struct gr_font : public graphite2::Font { private: gr_font(); };
+diff -ru gr2-pristine/src/inc/Main.h porting-src/graphite2-1.2.4/src/inc/Main.h
+--- gr2-pristine/src/inc/Main.h	2013-11-29 01:21:19
++++ porting-src/graphite2-1.2.4/src/inc/Main.h	2026-12-19 01:25:21
+@@ -120,8 +120,5 @@
+     void operator delete[] (void * p)throw() { free(p); } \
+     void operator delete[] (void *, void *) throw() {}
+ 
+-#ifdef __GNUC__
+-#define GR_MAYBE_UNUSED __attribute__((unused))
+-#else
++/* GCC 3.3 rejects __attribute__((unused)) in this position. */
+ #define GR_MAYBE_UNUSED
+-#endif
+Only in porting-src/graphite2-1.2.4/src/inc: PaxHeader
+diff -ru gr2-pristine/src/inc/Segment.h porting-src/graphite2-1.2.4/src/inc/Segment.h
+--- gr2-pristine/src/inc/Segment.h	2013-11-29 01:21:19
++++ porting-src/graphite2-1.2.4/src/inc/Segment.h	2026-12-19 01:11:55
+@@ -269,5 +269,5 @@
+ 
+ } // namespace graphite2
+ 
+-struct gr_segment : public graphite2::Segment {};
++struct gr_segment : public graphite2::Segment { private: gr_segment(); };
+ 
+Only in porting-src/graphite2-1.2.4/include: PaxHeader
+Only in porting-src/graphite2-1.2.4/include/graphite2: PaxHeader

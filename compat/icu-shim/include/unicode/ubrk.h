@@ -26,10 +26,18 @@ typedef enum {
 UBreakIterator *ubrk_open(UBreakIteratorType type, const char *locale,
                           const UChar *text, int32_t textLength,
                           UErrorCode *status);
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void ubrk_close(UBreakIterator *bi);
 void ubrk_setText(UBreakIterator *bi, const UChar *text,
                   int32_t textLength, UErrorCode *status);
 int32_t ubrk_next(UBreakIterator *bi);
 int32_t ubrk_first(UBreakIterator *bi);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* AQUATEX_ICU_UBRK_H */

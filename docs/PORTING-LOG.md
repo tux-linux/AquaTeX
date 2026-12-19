@@ -813,6 +813,70 @@ Findings and patches:
   `pkg-config` stand-in (answering only for graphite2) was installed in the
   local prefix.
 
+### Step 22 — texpresso-xetex built and runs on Puma
+
+After HarfBuzz was rebuilt with Graphite2 support and the C dependency stack
+was rebuilt with GCC 3.3, the whole engine linked on Puma:
+
+```
+/tmp/texpresso-src/build/texpresso-xetex   11,646,748 bytes, BUILD_RC=0
+```
+
+Running it prints the usage text; it then reports `kpsewhich` missing, which
+is expected because no TeX distribution exists on Puma yet. The engine
+executes, so the PPC build is real.
+
+Final fixes that closed the link:
+
+1. **Static link order**: `-lfontconfig` must come before `-lfreetype`
+   (fontconfig references FreeType symbols). Final order:
+   `-lharfbuzz -lgraphite2 -lfontconfig -lfreetype -lexpat -lpng -lz -lm`.
+2. **`extern "C"` in the ICU shim headers** (`ucnv.h`, `ubrk.h`, `ubidi.h`):
+   without it, C++ callers expected mangled C++ symbols while `icu_shim.c`
+   exported C symbols.
+3. **`compat/puma-libc/compat.c`**: 10.1 libc lacks `strtoll`, `stpcpy` and
+   `getline` (Tiger libc has them; the `tiger` branch had relied on
+   MacPorts' LegacySupport). The compat file implements them for Puma.
+4. **Rebuilt all C dependencies with GCC 3.3** (expat, FreeType, libpng,
+   fontconfig). Mixing GCC 2.95-built libraries with GCC 3.3 code pulled in
+   old-libgcc symbols (`restFP`, `saveFP`). FreeType's
+   `FT_CONFIG_OPTION_POSTSCRIPT_NAMES` was enabled for fontconfig's
+   `FT_Has_PS_Glyph_Names` reference.
+5. **Graphite2 1.2.4** installed to the prefix; HarfBuzz rebuilt with
+   `--with-graphite2=yes` using the local `pkg-config` stand-in, and
+   `hb-graphite2.h` copied into the prefix.
+6. Engine patches in the vendored tree for HarfBuzz 1.6 API differences:
+   `hb_unicode_funcs_get_default()` instead of `hb_icu_get_unicode_funcs()`,
+   `hb_ot_layout_script_find_language()` instead of
+   `hb_ot_layout_script_select_language()`, and dropping the `hb-icu.h`
+   include.
+
+Archived patch files (all applied on Puma during this spike):
+
+| Patch | Contents |
+|---|---|
+| `patches/gcc-3.3.6-puma.patch` | cppinit trigraph table, cpphash constness, libstdc++ `cctype`/`ctype_inline` old-Darwin fixes |
+| `patches/graphite2-1.2.4-puma.patch` | private ctors for `gr_segment`/`gr_face`/`gr_font`, empty `GR_MAYBE_UNUSED`, C-style function-pointer cast |
+| `patches/harfbuzz-1.6.0-gcc33.patch` | CastP/CastR/StructAfter overload collapses, dependent-template keyword, attribute/visibility guards |
+| `patches/harfbuzz-1.6.0-puma.patch` | earlier GCC 2.95 attempt (kept for history) |
+| `patches/freetype-2.6.5-puma.md` | `FT_TYPEOF` GCC-version guard |
+
+GCC/bootstrap notes that are commands rather than source patches:
+
+- `-no-cpp-precomp`, `-DHAVE_DESIGNATED_INITIALIZERS=0` for the stage-1
+  compiler flags.
+- `SHELL` and `CONFIG_SHELL` set to bash 3.2, GNU Make 3.81.
+- `ACCEPT_INFERIOR_RM_PROGRAM=yes` for automake-based configure scripts on
+  10.1's old `rm`.
+- libstdc++ headers/libraries installed manually after the soft-float
+  multilib install failure (`ranlib` the archives).
+- `-D__APPLE_CC__=1` for 10.1's `TargetConditionals.h` when compiling with
+  non-Apple GCC 3.3.
+
+A real PowerBook G4 running 10.1.5 was later made available at the user's
+site. It was only inspected (it is a production machine); no builds were
+left there yet.
+
 ---
 
 ## Current M0 state / next steps
@@ -836,17 +900,21 @@ Done:
   C89 fixes needed).
 - [x] ICU shim headers and implementation written under `compat/icu-shim/`
   (compiles cleanly with strict C89 on the host).
+- [x] GCC 3.3.6 built on Puma (stage-1 bootstrap with documented patches) and
+  installed in `/tmp/aqx-prefix`.
+- [x] HarfBuzz 1.6.0 built with GCC 3.3 + Graphite2 support.
+- [x] Graphite2 1.2.4 built with GCC 3.3.
+- [x] **`texpresso-xetex` built and runs on Puma** (11.6 MB binary).
 
 Next (ordered):
 
-- [ ] Monitor `/tmp/aqx-gcc-build.log` for the GCC 3.3.6 build; record result.
-- [ ] If GCC 3.3.6 succeeds: rebuild HarfBuzz (and re-check other deps) with it.
-- [ ] Probe `src/engine/dpx/*.c` with the compiler; record C99 fixups.
-- [ ] Implement the minimal ICU shim headers/sources and HarfBuzz Unicode patch.
-- [ ] Disable/stub Graphite2 paths.
-- [ ] Apply engine C99 + `teckit-Engine.cpp` cast fixes (keep as patches in this repo, don't silently edit `~/Development/texpresso`).
-- [ ] Configure/link `texpresso-xetex` on Puma and run headless `test/simple.tex`; record timings and output.
-- [ ] Write the M0 "Puma backend feasibility report" and update `DESIGN.md` / `AGENTS.md` tasks accordingly.
+- [ ] M1: build the TeX Live 2026 data subset and `kpsewhich` shim; generate
+  the format cache with the Puma `texpresso-xetex`; run `test/simple.tex`
+  headless end to end.
+- [ ] Persist the toolchain: `/tmp` on Puma is not durable. Save the built
+  prefix (or a rebuild script) somewhere stable and document it.
+- [ ] Re-run the engine build from the recorded patch set on a clean tree to
+  prove reproducibility.
 
 Open questions:
 

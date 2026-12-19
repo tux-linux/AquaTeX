@@ -42,6 +42,10 @@ typedef enum {
 # endif
 #endif
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 UConverter *ucnv_open(const char *name, UErrorCode *err);
 void        ucnv_close(UConverter *cnv);
 
@@ -56,5 +60,9 @@ int32_t ucnv_toAlgorithmic(UConverterType type, UConverter *cnv,
                            char *dest, int32_t destCapacity,
                            const char *src, int32_t srcLength,
                            UErrorCode *err);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* AQUATEX_ICU_UCNV_H */
