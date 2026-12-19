@@ -18,9 +18,13 @@ preview is realistic, but it must be split into separate problems:
 3. **Tiger TeXpresso** — user reports TeXpresso already works on Tiger after
    the `tiger` branch work. Treat that as the working baseline.
 4. **Puma TeXpresso** — the hardest part. The frontend currently relies on
-   SDL2 + MuPDF and the engine needs C++17 plus FreeType, HarfBuzz,
-   graphite2, fontconfig and libpng. Puma's stock 10.1 toolchain cannot build
-   modern C++17 dependencies; the native viewer must not depend on SDL2.
+   SDL2 + MuPDF and the engine needs FreeType, HarfBuzz, graphite2, fontconfig
+   and libpng. **M0 measurement update:** despite the Makefile's
+   `-std=c++17`/`gcc-mp-16`, the engine's C++ source is C++98-style and
+   compiles with Puma's stock GCC 2.95.2 except one cast; the C sources need
+   C99-to-C89 cleanup. See [docs/PORTING-LOG.md](docs/PORTING-LOG.md) for the
+   full probe and dependency version choices. The native viewer must not
+   depend on SDL2.
 5. **Full TeX Live 2026 on Puma** — not realistic and not required. The
    correct target is TeX Live 2026 *data files* (architecture-independent
    `.sty`, fonts, etc.) plus TeXpresso's own XeTeX engine and a `kpsewhich`
@@ -254,13 +258,15 @@ fork/branch of `tux-linux/texpresso`):
 - **MuPDF** is currently integral to DVI rendering (`fz_display_list`,
   `fz_device`) as well as PDF includes. Porting a suitable old MuPDF or
   refactoring the renderer to avoid MuPDF is a project risk. Evaluate early.
-- **Engine deps:** FreeType, HarfBuzz, graphite2, fontconfig, libpng and
-  C++17 compiler. Puma stock toolchain is not sufficient for current sources.
+- **Engine deps:** FreeType, HarfBuzz, graphite2, fontconfig, libpng and ICU
+  APIs. **M0 update:** the engine source is C++98 (not C++17), and ICU is
+  only used through a small conversion/line-break/bidi subset. Selected old
+  compatible versions (HarfBuzz 1.6.0 C++98-clean + built-in UCDN, etc.) and
+  probe evidence are tracked in [docs/PORTING-LOG.md](docs/PORTING-LOG.md).
 - **Options, in order of preference to evaluate:**
-  1. Establish a modern PPC 10.1 cross/build toolchain (e.g. newer GCC
-     targeting PowerPC Darwin 10.1, or build newer GCC for Puma) and port or
-     build the needed libraries. Keep binaries linked against 10.1 SDK and
-     test on Puma VM/G3.
+  1. Use the stock GCC 2.95 toolchain with C99 cleanup patches and
+     old-compatible support libraries (current M0 direction, after the probe
+     showed the engine is C++98-compatible).
   2. Use older compatible source versions for supporting libraries where the
      engine API allows it (likely insufficient for C++17 engine sources).
   3. Reduce frontend dependency: build only `texpresso-xetex` + a slim
@@ -402,7 +408,8 @@ Before writing large amounts of app code, resolve these unknowns in order:
    Python, existing `/usr/local` or package trees, network availability.
    (Puma SSH worked for AquaTerm; beware legacy SSH options/timeouts.)
 2. Determine if TeXpresso `tiger` branch can build on Puma as-is or what
-   fails. Specifically confirm C++17 compiler availability and deps.
+   fails. Check compiler dialect and dependencies (M0 probe: see
+   [docs/PORTING-LOG.md](docs/PORTING-LOG.md)).
 3. Evaluate/build a modern PPC 10.1 toolchain on the modern Mac or Puma; if
    impractical, scope a reduced backend. Keep a written result in this repo.
 4. Prove `texpresso-xetex` on Puma compiling `test/simple.tex` (headless);

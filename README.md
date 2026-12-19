@@ -49,6 +49,9 @@ using the same source tree, in the same spirit as sibling project
 
 - **[DESIGN.md](DESIGN.md)** — feasibility analysis, architecture, protocol
   usage, viewer plan, TeX distribution plan, risks and milestone details.
+- **[docs/PORTING-LOG.md](docs/PORTING-LOG.md)** — running M0 porting log:
+  Puma environment, TeXpresso dialect probes, dependency versions and why,
+  build commands/results and next steps.
 - **[AGENTS.md](AGENTS.md)** — starting point for the next AI coding agent:
   current state, rules, ordered next tasks, acceptance gates and known
   pitfalls.

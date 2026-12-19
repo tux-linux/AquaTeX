@@ -3,21 +3,35 @@
 You are picking up **AquaTeX**, a planned native LaTeX editor for Mac OS X
 **10.1 Puma** and **10.4 Tiger** (PowerPC) with live preview via TeXpresso.
 
-**Current state:** this repository contains design documentation only. No app
-source, build script, TeX tree, or TeXpresso fork exists here yet. The branch
-is `main`, local only (no remote configured).
+**Current state:** M0 (Puma backend spike) is in progress. The repository still
+contains documentation only; no app source, build script, TeX tree, or
+TeXpresso fork exists here yet. The branch is `main`, local only (no remote
+configured).
+
+**M0 findings so far (2026-12-18):** the Puma VM is a QEMU PowerPC 10.1 VM
+with stock GCC 2.95.2 (`cc`/`c++`), GNU Make 3.79, Perl 5.6, zlib 1.1.3, and
+no Python/git/TeX/ICU. The TeXpresso engine's C++ is C++98-compatible and
+6/7 `.cpp` files already compile with stock GCC 2.95 (the 7th needs one
+`static_cast` fix); 12/22 probed engine/main C files compile, the other 10
+need C99-to-C89 cleanup. ICU usage is small and replaceable by a shim.
+Dependency versions selected (FreeType 2.6.5, libpng 1.2.59, fontconfig
+2.8.0, HarfBuzz 1.6.0, expat 2.0.1) and expat is built on Puma. **Read
+[docs/PORTING-LOG.md](docs/PORTING-LOG.md) before continuing**; it records
+every command, result, version rationale and open item.
 
 ## Read these first
 
 1. [README.md](README.md) — project overview.
 2. [DESIGN.md](DESIGN.md) — full feasibility analysis, architecture, protocol
    notes, TeX package plan, risks and milestones.
-3. `~/Development/AquaTerm/DEVELOPMENT.md` — proven Puma/Tiger AppKit,
+3. [docs/PORTING-LOG.md](docs/PORTING-LOG.md) — M0 running log, measurements,
+   dependency choices and exact Puma state.
+4. `~/Development/AquaTerm/DEVELOPMENT.md` — proven Puma/Tiger AppKit,
    build/debug/SSH workflow and caveats. Reuse its patterns and lessons.
-4. `~/Development/texpresso/EDITOR-PROTOCOL.md` — exact editor protocol.
-5. `~/Development/texpresso` branch `tiger` — tested Tiger/PPC TeXpresso
+5. `~/Development/texpresso/EDITOR-PROTOCOL.md` — exact editor protocol.
+6. `~/Development/texpresso` branch `tiger` — tested Tiger/PPC TeXpresso
    branch and its local modifications.
-6. `~/Development/latex-docs/sagetex-functions/_preamble.tex` — target
+7. `~/Development/latex-docs/sagetex-functions/_preamble.tex` — target
    package set.
 
 ## Hard rules / invariants
@@ -47,24 +61,27 @@ is `main`, local only (no remote configured).
 
 ## Ordered next tasks
 
-Work top to bottom; record findings/blockers in this repo (e.g. a
-`NOTES.md` or update `DESIGN.md`) as you go.
+Work top to bottom; record findings/blockers in this repo as you go — keep
+[docs/PORTING-LOG.md](docs/PORTING-LOG.md) updated with what was tried, why,
+commands and results.
 
 ### 1. M0 — Puma environment and TeXpresso backend spike
 
-- [ ] Check Puma VM reachability and inventory the guest:
+- [x] Check Puma VM reachability and inventory the guest:
   `uname -a`, `cc --version`, `which c++ g++ make perl python ...`, available
   libraries/headers, disk/RAM, any existing `/usr/local` or TeX trees.
   Use legacy SSH options and short timeouts; kill stale SSH masters if a
   connection stalls (see AquaTerm `DEVELOPMENT.md`).
-- [ ] Record exact Puma toolchain capabilities and blockers here/in DESIGN.md.
-- [ ] Determine what is required to compile `texpresso-xetex` (C++17) and the
-  frontend/driver (MuPDF, FreeType, HarfBuzz, graphite2, fontconfig, libpng)
-  for 10.1 PPC. Test the existing tiger-branch Makefiles as a starting point,
-  noting hard-coded `gcc-mp-16`/`/opt/local` assumptions.
-- [ ] Decide/try the toolchain path: modern PPC 10.1 cross toolchain vs. newer
-  compiler on Puma vs. reduced/minimal backend. Document the decision and
-  evidence before investing in UI dependencies.
+- [x] Record exact Puma toolchain capabilities and blockers in
+  `docs/PORTING-LOG.md`.
+- [x] Determine what is required to compile `texpresso-xetex` and the
+  frontend/driver for 10.1 PPC. Probe result: engine C++ is C++98 and
+  compiles with stock GCC 2.95 except one `static_cast`; C files need
+  C99-to-C89 cleanup; ICU usage is replaceable; no GCC 16 needed.
+- [ ] Finish dependency bring-up on Puma (selected versions and rationale in
+  `docs/PORTING-LOG.md`): FreeType 2.6.5, libpng 1.2.59, fontconfig 2.8.0
+  (with expat 2.0.1 + freetype), HarfBuzz 1.6.0; probe `dpx/*.c`; implement
+  ICU shim, disable/stub Graphite2, patch C99 issues and the `teckit` cast.
 - [ ] Prove headless engine on Puma: compile `test/simple.tex` with
   `texpresso-xetex` (and driver if possible with dummy/headless mode).
 - [ ] Assess MuPDF port difficulty for Puma and decide native viewer rendering

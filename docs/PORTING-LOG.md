@@ -1,0 +1,338 @@
+# AquaTeX Puma/TeXpresso porting log (M0)
+
+This is the running, chronological record of the M0 backend porting spike.
+It documents **what was tried, where, why, and what happened**, including
+failed experiments and version choices, so a future developer does not have
+to rediscover them. New entries go at the end; keep earlier entries intact
+and correct any mistakes explicitly rather than silently rewriting history.
+
+> Repository rule: no machine credentials, passwords or local SSH details in
+> git. Logs below use placeholder names (`<puma>`, `<host>`). See the local
+> environment notes / `~/Development/AquaTerm/DEVELOPMENT.md` for access.
+
+## Baseline (before M0 work)
+
+- Target ordering is **Puma (Mac OS X 10.1, PowerPC) first**, Tiger (10.4)
+  second, one source tree.
+- TeXpresso source under study: `~/Development/texpresso`, branch `tiger`,
+  HEAD `213d3aa`.
+  - Branch commits visible: `7c2d18e` Make it compile, `4feb3e2` Non-working
+    fix, `5e05bc8` Working, `ea25f43` Remove debug logs, `213d3aa` Make it
+    work with nvim.
+  - The user has already tested TeXpresso successfully on a Tiger G4.
+  - The `tiger` branch Makefiles hard-code `gcc-mp-16` / `g++-mp-16`,
+    `/opt/local` and `-lMacportsLegacySupport`, and `src/engine/Makefile`
+    passes `-std=c++17`. **Those are development-machine assumptions, not
+    target requirements** (see the language probe below).
+- Earlier design assumption (from `DESIGN.md`, before measurement) was that
+  the engine likely needed C++17 and a modern compiler on Puma. **That
+  assumption is contradicted by the measurements in this log**; see
+  "Finding 1".
+
+---
+
+## 2026-12-18 — Step 1: Puma VM inventory
+
+The Puma machine is a **QEMU-emulated PowerPC VM**. It is reachable from the
+modern arm64 Mac. Existing AquaTerm notes cover the legacy SSH workflow.
+
+### Reported facts
+
+| Item | Observed |
+|---|---|
+| OS | Mac OS X 10.1, Build `5G64` (`sw_vers`) |
+| Kernel | `Darwin localhost 1.4 ... RELEASE_PPC Power Macintosh powerpc` |
+| Model / CPU | `hw.model = PowerMac3,1`; `hw.ncpu = 1` (single PPC CPU) |
+| Memory | `hw.physmem = 1073741824` (1 GiB) |
+| Disk | root has ~19.5 GB free (`df -k`: 20,969,672 KB total, 1,475,568 KB used at inventory) |
+| C compiler | `cc` = `gcc (GCC) 2.95.2` (Apple `gcc-934.3`), driver uses `cpp-precomp` |
+| C++ compiler | `c++` = GCC 2.95.2; no `gcc`/`g++` commands in PATH, only `cc`/`c++` |
+| `make` | GNU Make 3.79 |
+| Perl | 5.6.0 (no YAML::Tiny, Unicode::GCString, File::HomeDir) |
+| Python | none (`python`, `python2`, `python3` not found) |
+| Git | not installed |
+| TeX tools | `pdflatex`, `kpsewhich`, `xetex`, `latexindent`, `sage` not installed |
+| curl | 7.7.2 / OpenSSL 0.9.6b. Plain **HTTP works**; HTTPS request failed/returned nothing (old TLS). Download on the host instead. |
+| Tar/zip | `/usr/bin/tar`, `/usr/bin/zip`, `/usr/bin/unzip`, gzip/gunzip present; **bunzip2 is missing** |
+| `ls` | old `ls` has no `-h` option |
+| Headers | `/usr/include` has 133 top-level entries (system headers installed; no `/Developer` directory) |
+| zlib | system zlib 1.1.3: `/usr/include/zlib.h`, `/usr/include/zconf.h`, `/usr/lib/libz.1.1.3.dylib` + symlinks |
+| ICU | **no** `/usr/lib/libicu*`, no ICU framework found |
+| libstdc++ | `/usr/lib/libstdc++.a` present (GCC 2.95-era) |
+| Other `~/Development` content | AquaTerm deployment files and a 313 MB `691-3451-A--Mac-OS-X-Developer-Tools--v2001-12--CD-.toast` (Dec 2001 Dev Tools image; same GCC 2.95 era, not a source of newer compilers) |
+
+Notes / quirks confirmed while running commands:
+
+- The login shell is `tcsh`. Shell snippets that use Bourne syntax or
+  `2>&1` fail there; run scripts with `ssh <puma> 'sh' <<'EOF' ... EOF`
+  (the heredoc is consumed by `/bin/sh`).
+- `ls ... 2>/dev/null` in tcsh is parsed as extra arguments, producing
+  confusing `ls: 2: No such file or directory`; use `sh` for redirects.
+- The existing AquaTerm playbook rules still apply: old `scp` does not
+  truncate existing files (remove destination first), use `COPYFILE_DISABLE=1`
+  when tarring on macOS, and clean stale SSH masters.
+- QEMU resource answer: 1 GB RAM is sufficient for now. Classic PPC machine
+  types are effectively single-CPU, so extra vCPUs do not help. CPU speed
+  only matters for large source builds (see build timings below).
+
+### Tooling approach for M0 experiments
+
+- Source archives are downloaded on the host (HTTPS) and copied to the Puma
+  VM as tar/gzip streams over SSH because the Puma curl cannot do modern
+  HTTPS and `bunzip2` is absent.
+- Experimental directories on Puma (all under `/tmp`, **not persistent**;
+  recreate from the steps here):
+  - `/tmp/aqx-stage/` — TeXpresso `src/engine` + `src/include` probe tree
+    and probe headers.
+  - `/tmp/aqx-deps-src/` — extracted dependency source trees.
+  - `/tmp/aqx-prefix/` — static dependency install prefix (`include/`, `lib/`).
+  - `/tmp/aqx-build.log` — last build log (overwritten per step; copy/rename
+    if a log must be preserved).
+
+---
+
+## 2026-12-18 — Step 2: TeXpresso engine language-level probe
+
+### What was tested and how
+
+Goal: determine how far the stock Puma GCC 2.95.2 can parse TeXpresso's
+engine before spending time on a new compiler or large backports.
+
+1. Staged `/Users/nicolas/Development/texpresso/src/engine` and
+   `src/include` into `/tmp/aqx-stage` on Puma.
+2. **Probe-only headers**: to isolate the language dialect of TeXpresso's own
+   source, modern headers from the host's Homebrew (`harfbuzz 15.2.0`,
+   `graphite2 3.3.1`, `fontconfig 2.18.4`, `freetype2 26.7.20`,
+   `libpng 1.6.59`) were copied alongside minimal stub ICU headers
+   (`unicode/{umachine,platform,utypes,ucnv,ubrk,ubidi}.h`).
+   **These versions are not the target Puma libraries.** They were just
+   parse-time scaffolding. Failures caused by modern headers are called out
+   below.
+3. Compiled each engine `.cpp` with `c++ -w <includes> -c file -o /tmp/aqx-t.o`
+   on the Puma VM, and separately ran a host-side sanity check with
+   `clang++ -std=c++98 -fsyntax-only` (Apple clang 21) against the same
+   probe headers.
+4. Compiled `src/engine/main/*.c` and `src/engine/engine/*.c` (22 files) with
+   `cc -w <includes> -c ...` on Puma. `src/engine/dpx/*.c` (the remaining
+   `.c` files in `src/engine`, which deal with PDF/PNG/Type1 output) were
+   **not** probed in this round.
+
+### Finding 1 — the engine is C++98, not C++17
+
+Static scan of `src/engine`:
+
+- No `nullptr`, `std::unique_ptr`, `std::shared_ptr`, `std::unordered_map`,
+  `std::function`, `enum class`, `constexpr`, `decltype`, `std::move`,
+  range-for or lambdas in the engine C++ sources.
+- `std::` usage is only `string`, `map`, `list`, `pair`, `min`.
+- `override`/`= default` grep matches were comments or unrelated identifiers
+  (e.g., `default_rule_thickness`), not C++11 syntax.
+- `src/engine/Makefile` sets `-std=c++17`, but the sources do not use
+  C++11/14/17 language features. The flag can be dropped/replaced for the
+  Puma build.
+
+Host check: **7 / 7 `.cpp` files pass `clang++ -std=c++98 -fsyntax-only`**
+(with the modern probe headers and stub ICU headers).
+
+Puma stock `c++` (GCC 2.95.2) results:
+
+| File | Result |
+|---|---|
+| `layout/xetex-XeTeXFontInst.cpp` | OK |
+| `layout/xetex-XeTeXFontInst_Mac.cpp` | OK (empty/guarded on this target) |
+| `layout/xetex-XeTeXFontMgr.cpp` | OK |
+| `layout/xetex-XeTeXFontMgr_FC.cpp` | OK |
+| `layout/xetex-XeTeXLayoutInterface.cpp` | OK |
+| `engine/xetex-XeTeXOTMath.cpp` | OK |
+| `engine/teckit-Engine.cpp` | **1 error**: `static_cast from 'void *' to 'const FileHeader *'` at line 2176; fixable with a C-style cast / corrected cast |
+
+So **6 of 7 C++ files compile with unmodified stock GCC 2.95.2**, and the last
+needs one line changed. A modern compiler such as GCC 16 is **not required**
+for the engine's C++ dialect.
+
+### Finding 2 — C sources need C99/C11-to-C89 cleanup for GCC 2.95
+
+Tested 22 files in `src/engine/main` + `src/engine/engine`; **12 compiled
+cleanly, 10 failed**. Error counts below are compiler diagnostic lines (they
+include cascading errors; not all represent distinct fixes):
+
+| File | Diagnostic lines | Root cause observed |
+|---|---|---|
+| `main/fork.c` | 15 | C99 designated initializers (`{ .iov_base = ... }`) in `struct iovec` array |
+| `main/formats.c` | 2 | C99 mixed declaration after statement (`static char buf[80]` after `switch`) |
+| `main/main.c` | 48 | C99 mixed declarations (`va_list ap` after `fprintf`), C99 `for (int i = ...)` declarations; some errors likely cascaded from `cpp-precomp` |
+| `main/texpresso_protocol.c` | 23 | C11 `_Noreturn`, mixed declarations |
+| `main/zlib_md5.c` | 7 | mixed declarations |
+| `engine/xetex-ext.c` | 33 | modern graphite2 header uses `__attribute__` syntax GCC 2.95 cannot parse (probe-header artifact); re-check with old/stub header |
+| `engine/xetex-ini.c` | 21 | mixed declarations (`ssize_t r` after statements), C99 loop declarations |
+| `engine/xetex-output.c` | 16 | mixed declarations |
+| `engine/xetex-synctex.c` | 91 | `__attribute__` annotations and C99 constructs (many cascades after first attribute error) |
+| `engine/xetex-xetex0.c` | 32 | mixed declarations, C99 loop declarations |
+
+These are mechanical compatibility issues (hoisting declarations, `#define`
+fallbacks for `_Noreturn`/attributes, replacing designated initializers), not
+algorithmic incompatibilities. A formatting/patch pass is still required and
+was **not** done yet. `dpx` C sources still need the same probe.
+
+### Finding 3 — ICU footprint is small and replaceable
+
+Puma 10.1 has no ICU library or headers. ICU usage in the engine:
+
+- `unicode/umachine.h`, `utypes.h`, `platform.h`: scalar types/macros.
+- `unicode/ucnv.h`: code-page conversion (`ucnv_open`, `ucnv_close`,
+  `ucnv_toUChars`, `ucnv_fromUChars`, `ucnv_toAlgorithmic`) used in
+  `xetex-io.c`, `xetex-ext.c`, `xetex-XeTeXFontMgr_FC.cpp`.
+- `unicode/ubrk.h`: ICU line-break iterator (`ubrk_open`, `ubrk_setText`,
+  `ubrk_next`, `ubrk_close`) in `xetex-ext.c` for XeTeX linebreak locale
+  support.
+- `unicode/ubidi.h`: bidi paragraph runs (`ubidi_open`, `ubidi_setPara`,
+  `ubidi_getDirection`, `ubidi_countRuns`, `ubidi_getVisualRun`,
+  `ubidi_close`, constants) in `xetex-ext.c` and direction defaults in
+  layout code.
+- Probe result: with stub ICU headers declaring these APIs/types, all
+  non-graphite C++ files compile; only the probe's modern headers caused
+  other errors.
+
+Plan: implement a small native **ICU shim** (in AquaTeX later) with:
+
+- real UTF-8 / UTF-16 / UTF-32 / MacRoman conversion for the encoding names
+  the engine requests (enough for TeX input/output), graceful fallback for
+  unknown encodings;
+- line-break iterator returning simple break positions (newline/space based
+  fallback) — target French/LTR documents do not depend on ICU's complex
+  script breaking;
+- bidi implementation returning single LTR run for Latin/French text (RTL
+  stub only if needed later);
+- no Unicode normalization dependency there, because XeTeX handles its own
+  normalization; note HarfBuzz's Unicode functions are handled separately
+  below.
+
+### Finding 4 — HarfBuzz / Graphite2
+
+TeXpresso calls a broad set of HarfBuzz shaping, OT layout and OT math APIs
+(including `hb_ot_math_*`, `hb_shape_plan_*`, `hb_buffer_serialize_glyphs`,
+`hb_ot_layout_*`, `hb_font_get_face`, `hb_ot_tag_to_script`,
+`hb_ot_tag_to_language`, `hb_unicode_funcs_create`).
+
+Source-level check of HarfBuzz release source trees (downloaded to host):
+
+| Version | True C++11 feature matches in `src/` (rough scan) | Has `hb_ot_math_*` | Built-in UCDN (`src/hb-ucdn`) |
+|---|---|---|---|
+| 0.9.19 / 0.9.40 | low (2, false positives) | no | n/a |
+| 1.4.8 | low | yes | yes (7 files) |
+| 1.5.1 | 3 (false positives) | yes | yes |
+| 1.6.0 | 3 (only Windows `DirectWrite` `nullptr` + `_static_assert` macro text) | yes | yes |
+| 1.7.6 | ~595 | yes | yes |
+| 1.8.8 | ~616 | yes | yes |
+| 2.0.0 | ~632 | yes | yes |
+
+Therefore **HarfBuzz 1.6.0** was selected: newest release checked that is still
+C++98-friendly, has the OT math API TeXpresso needs, and includes a built-in
+Unicode database (UCDN), so no GLib/ICU Unicode-functions library is needed.
+Caveat: TeXpresso's layout interface has `#if !HB_VERSION_ATLEAST(2,5,0)`
+code that calls `hb_icu_get_unicode_funcs()` and wraps it; with HarfBuzz
+1.6.0 + UCDN this must be patched to use HarfBuzz's default Unicode functions
+(or a tiny stub), and the unused hb-icu include path adjusted. (Not patched
+yet.)
+
+Graphite2: engine code references `gr_*` APIs in
+`layout/xetex-XeTeXLayoutInterface.cpp` and includes graphite2 headers
+unconditionally in layout and `engine/xetex-ext.c`. The target documents use
+OpenType/Type1 fonts, not Graphite fonts. Options: compile a tiny stub /
+guard the Graphite path off, or port an old graphite2 if needed later.
+HarfBuzz will be configured without graphite2. Not yet patched.
+
+---
+
+## 2026-12-18 — Step 3: dependency versions chosen
+
+Versions were picked for **old-compiler + old-OS compatibility first**, while
+still being modern enough for TeX Live 2026 font/package output. This is a
+deliberate trade-off: latest releases expect C++11+ (HarfBuzz), newer
+autotools/C99, or features absent in GCC 2.95.
+
+Source archives downloaded on host (`/tmp/aqx-src`), extracted to
+`/tmp/aqx-deps-src` and transferred to Puma as a gzipped tar:
+
+| Component | Version | SHA-256 of downloaded archive | Why this version | Status |
+|---|---|---|---|---|
+| zlib | system 1.1.3 | n/a (preinstalled) | Already present with headers and dylib; API used by engine is stable. Avoids building another copy. | Available on Puma |
+| expat | 2.0.1 | `847660b4df86e707c9150e33cd8c25bc5cd828f708c7418e765e3e983a2e5e93` | Only needed by fontconfig; small C89 XML parser; release tarball has a `configure` script; clean build on GCC 2.95. | **Built & installed** to `/tmp/aqx-prefix` (`libexpat.a`, headers) |
+| freetype | 2.6.5 | `e20a6e1400798fd5e3d831dd821b61c35b1f9a6465d6b18a53a9df4cf441acf0` | Engine uses FreeType 2 APIs (`FT_Get_Advance`, `FT_Get_Sfnt_*`, etc.); 2.6.5 is a stable 2016 release that covers these and can be configured with no harfbuzz/png/bzip2 deps, while staying old enough for GCC 2.95. Fallback if it fails: 2.4.x. | Selected; build pending |
+| libpng | 1.2.59 | `4bd4b5ce04ce634c281ae76174714fa02b053b573ac2181c985db06aa57e1e9e` | Last 1.2.x patch release; TeXpresso's `dpx/dpx-pngimage.c` is written in the pdfTeX-style libpng 1.2 API idiom (1.6 removed/changed several APIs and internals), and 1.2.x is C89-friendly. | Selected; build pending |
+| fontconfig | 2.8.0 | `fa2a1c6eea654d9fce7a4b1220f10c99cdec848dccaf1625c01f076b31382335` | Engine uses a small Fc API subset (`FcInit`, `FcConfigGetCurrent`, `FcFontList`, `FcNameParse`, `FcObjectSet*`, `FcPattern*`, ...) that exists in early 2.x. 2.8.0 (2010) is conservative for old toolchains; needs expat + freetype. Fallback: 2.4.x. | Selected; build pending |
+| harfbuzz | 1.6.0 | `5037ac0efc85a02a334965e66c1053d9dc9ed6833eae9739bd85bc33c83167c9` | Last C++98-clean era (1.7.6 jumps to heavy C++11), has OT math APIs and built-in UCDN Unicode functions. | Selected; build pending |
+| ICU | none — shim | n/a | Puma lacks ICU; usage limited to small conversion/break/bidi set (see Finding 3). | Shim design only |
+| graphite2 | none — stub/disable | n/a | Target docs use OpenType/Type1; only optional Graphite paths reference it. | Patch/stub pending |
+| MuPDF, SDL2 | deferred | n/a | Needed only for the current frontend/viewer, not for the headless engine M0. Puma viewer will be native AppKit. | Out of M0 engine scope |
+
+HarfBuzz configure intent (Puma): static build, `--with-ucdn=yes`,
+`--with-glib=no`, `--with-icu=no`, `--with-graphite2=no`, no cairo/freetype/
+fontconfig integration, docs/tests off.
+
+### Why not "newer is better" or "GCC 16"
+
+- Newer HarfBuzz (2.x) would force C++11 and a modern toolchain, while the
+  engine itself does not need C++11.
+- Building a modern GCC on a 1-CPU QEMU 10.1 PPC VM would be a separate,
+  large porting project with uncertain payoff. Measurements show stock GCC
+  2.95 already handles the C++ engine; patching the C99 constructs is the
+  smaller risk.
+- Using modern Homebrew libraries on Puma is impossible (ABI/OS mismatch);
+  they were only parse-probe scaffolding, as noted above.
+
+---
+
+## 2026-12-18 — Step 4: expat built on Puma
+
+Command run on Puma (via `sh` over SSH):
+
+```sh
+mkdir -p /tmp/aqx-prefix
+cd /tmp/aqx-deps-src/expat-2.0.1
+./configure --prefix=/tmp/aqx-prefix --disable-shared --enable-static \
+  > /tmp/aqx-build.log 2>&1 \
+  && make >> /tmp/aqx-build.log 2>&1 \
+  && make install >> /tmp/aqx-build.log 2>&1
+```
+
+Result: exit 0. Installed:
+
+```
+/tmp/aqx-prefix/include: expat.h expat_external.h
+/tmp/aqx-prefix/lib:     libexpat.a libexpat.la
+```
+
+No patches were needed for expat 2.0.1 with GCC 2.95 on 10.1.
+
+---
+
+## Current M0 state / next steps
+
+Done:
+
+- [x] Puma environment inventory documented.
+- [x] TeXpresso engine C++95/C dialect probed on Puma; modern-GCC requirement disproved.
+- [x] ICU, Graphite2, HarfBuzz usage mapped.
+- [x] Dependency versions chosen with rationale; archives checksummed.
+- [x] expat 2.0.1 built.
+
+Next (ordered):
+
+- [ ] Build FreeType 2.6.5, libpng 1.2.59, fontconfig 2.8.0 (with expat/freetype), HarfBuzz 1.6.0 on Puma with GCC 2.95. Record failures/patches here.
+- [ ] Probe `src/engine/dpx/*.c` with GCC 2.95 and record C99 fixups.
+- [ ] Implement the minimal ICU shim headers/sources and HarfBuzz default-Unicode patch.
+- [ ] Disable/stub Graphite2 paths.
+- [ ] Apply engine C99 + `teckit-Engine.cpp` cast fixes (keep as patches in this repo, don't silently edit `~/Development/texpresso`).
+- [ ] Configure/link `texpresso-xetex` on Puma and run headless `test/simple.tex`; record timings and output.
+- [ ] Write the M0 "Puma backend feasibility report" and update `DESIGN.md` / `AGENTS.md` tasks accordingly.
+
+Open questions:
+
+- `dpx` C sources / libpng API compatibility may force an older libpng
+  (e.g., 1.2.5x) or small source patch; confirm during probe.
+- fontconfig 2.8.0 configure on Puma has no `pkg-config`; may need to pass
+  `FREETYPE_CFLAGS`/`FREETYPE_LIBS` or similar env overrides. Record exact
+  command once it succeeds.
+- Need to verify actual engine run does not require ICU line-breaking/bidi
+  beyond simple fallback behavior for Latin documents.
