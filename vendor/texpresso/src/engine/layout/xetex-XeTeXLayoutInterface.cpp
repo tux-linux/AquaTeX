@@ -749,7 +749,7 @@ _decompose_compat(hb_unicode_funcs_t* ufuncs,
 static hb_unicode_funcs_t*
 _get_unicode_funcs(void)
 {
-    static hb_unicode_funcs_t* ufuncs = hb_unicode_funcs_create(hb_icu_get_unicode_funcs());
+    static hb_unicode_funcs_t* ufuncs = hb_unicode_funcs_create(hb_unicode_funcs_get_default());
     hb_unicode_funcs_set_decompose_compatibility_func(ufuncs, _decompose_compat, NULL, NULL);
     return ufuncs;
 }

@@ -780,6 +780,39 @@ Patches needed so far for GCC 3.3:
 - `src/call_machine.cpp`: `reinterpret_cast<ip_t>(*++ip)` → C-style cast;
   GCC 3.3 forbids cast between pointer-to-object and pointer-to-function.
 
+### Step 21 — engine build with GCC 3.3; ICU and Graphite2 integration
+
+The vendored engine was built on Puma with GCC 3.3, HarfBuzz, FreeType,
+fontconfig, libpng, expat and the ICU shim. Command summary (from
+`src/engine`):
+
+```
+make SHELL=<bash> UNAME=Darwin_CoreText_Disabled PKG= \
+  _CC=gcc _CXX=g++ _LD=g++ \
+  CFLAGS="-O2 -D__APPLE_CC__=1 -Iinclude -Ilayout -Idpx -I<icu-shim> \
+          -I<prefix>/include/freetype2 -I<prefix>/include" \
+  CXXFLAGS="-O2 -std=c++98 -D__APPLE_CC__=1 ..." \
+  LDFLAGS="-L<prefix>/lib -lharfbuzz -lgraphite2 -lfreetype \
+           -lfontconfig -lpng -lexpat -lz -lm"
+```
+
+Findings and patches:
+
+- `TargetConditionals.h` on 10.1 only recognizes Apple compilers. Adding
+  `-D__APPLE_CC__=1` satisfies it for our GCC 3.3 build.
+- `graphite2/Font.h`, `Segment.h` are needed by the engine. Graphite2 1.2.4
+  was built (Step 20) and installed into the local prefix.
+- Engine patch: `xetex-XeTeXLayoutInterface.cpp` used
+  `hb_icu_get_unicode_funcs()` (the `!HB_VERSION_ATLEAST(2,5,0)` path). Since
+  our HarfBuzz is built without ICU, this was changed to
+  `hb_unicode_funcs_get_default()` (UCDN in our build). This is a real
+  AquaTeX fork change and is recorded in the vendored tree.
+- `hb_graphite2_face_get_gr_face` is undeclared when HarfBuzz is built
+  without Graphite2. HarfBuzz is therefore being rebuilt with
+  `--with-graphite2=yes`; Puma has no pkg-config, so a tiny shell
+  `pkg-config` stand-in (answering only for graphite2) was installed in the
+  local prefix.
+
 ---
 
 ## Current M0 state / next steps
