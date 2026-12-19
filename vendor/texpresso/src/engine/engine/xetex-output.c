@@ -33,12 +33,13 @@ diagnostic_print_file_line(ttbc_diagnostic_t *diagnostic)
     if (level == 0) {
         ttbc_diag_append(diagnostic, "!");
     } else {
+             char* filename = gettexstring(full_source_filename_stack[level]);
         int32_t source_line = line;
         if (level != in_open) {
             source_line = line_stack[level + 1];
         }
 
-        char* filename = gettexstring(full_source_filename_stack[level]);
+
         ttstub_diag_printf(diagnostic, "%s:%d: ", filename, source_line);
         free(filename);
     }
@@ -247,6 +248,8 @@ print_char(int32_t s)
 void
 print(int32_t s)
 {
+  pool_pointer i;
+  int32_t pool_idx = s - 0x10000;
     int32_t nl;
 
     if (s >= str_ptr)
@@ -275,9 +278,9 @@ print(int32_t s)
         }
     }
 
-    int32_t pool_idx = s - 0x10000;
 
-    for (pool_pointer i = str_start[pool_idx]; i < str_start[pool_idx + 1]; i++) {
+
+    for (i = str_start[pool_idx]; i < str_start[pool_idx + 1]; i++) {
         if (
             (str_pool[i] >= 0xD800) &&
             (str_pool[i] < 0xDC00) &&
@@ -301,7 +304,8 @@ print(int32_t s)
 void
 print_cstr(const char* str)
 {
-    for (unsigned int i = 0; i < strlen(str); i++) {
+  unsigned int i;
+    for (i = 0; i < strlen(str); i++) {
         print_char(str[i]);
     }
 }

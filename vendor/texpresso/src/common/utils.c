@@ -16,6 +16,53 @@ static char **backtrace_symbols(void *const *b, int s) { (void)b; (void)s; retur
 #endif
 
 int logging = 0;
+
+void do_abortf_(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "\n");
+    print_backtrace();
+    abort();
+}
+
+void log_proc(int kind, const char *fmt, ...)
+{
+    va_list ap;
+    if (!kind)
+        return;
+    va_start(ap, fmt);
+    fprintf(stderr, "(");
+    vfprintf(stderr, fmt, ap);
+    fprintf(stderr, ")\n");
+    va_end(ap);
+}
+
+void log_func(int kind, const char *fmt, ...)
+{
+    va_list ap;
+    if (!kind)
+        return;
+    va_start(ap, fmt);
+    fprintf(stderr, "(");
+    vfprintf(stderr, fmt, ap);
+    fprintf(stderr, ")");
+    va_end(ap);
+}
+
+void log_result(int kind, const char *fmt, ...)
+{
+    va_list ap;
+    if (!kind)
+        return;
+    va_start(ap, fmt);
+    fprintf(stderr, " = ");
+    vfprintf(stderr, fmt, ap);
+    fprintf(stderr, "\n");
+    va_end(ap);
+}
 #define BT_BUF_SIZE 100
 
 /**
@@ -26,6 +73,7 @@ int logging = 0;
  */
 void print_backtrace(void)
 {
+  int j;
     int nptrs;
     void *buffer[BT_BUF_SIZE];
     char **strings;
@@ -43,7 +91,7 @@ void print_backtrace(void)
         exit(EXIT_FAILURE);
     }
 
-    for (int j = 0; j < nptrs; j++)
+    for (j = 0; j < nptrs; j++)
         fprintf(stderr, "%s\n", strings[j]);
 
     free(strings);
@@ -85,9 +133,11 @@ static void normalize_path(char *path0)
  */
 static bool mkdir_path(char *path, char *base)
 {
+  char * p;
   // Iterate over base characters, starting from the second one
-  for (char *p = base + 1; *p; p++)
+  for (p = base + 1; *p; p++)
   {
+    bool ok = mkdir(path, S_IRWXU) == 0 || errno == EEXIST;
     // Skip characters that are not slashes
     if (*p != '/')
       continue;
@@ -96,7 +146,7 @@ static bool mkdir_path(char *path, char *base)
     *p = '\0';
 
     // Attempt to create the directory and check if it exists or succeeds
-    bool ok = mkdir(path, S_IRWXU) == 0 || errno == EEXIST;
+
 
     // Restore the slash character
     *p = '/';
@@ -187,6 +237,7 @@ const char *cache_path_(const char *folder, const char *name[])
   //
   // Other components, if provided, are added after base path
   static int baselen = 0;
+  int len = baselen;
 
   // Initialize if necessary
   if (baselen == 0)
@@ -196,7 +247,7 @@ const char *cache_path_(const char *folder, const char *name[])
       return NULL;
 
   // Start appending after the base
-  int len = baselen;
+
 
   // Append folder
   if (folder && *folder && len < sizeof(cache_path_buffer))

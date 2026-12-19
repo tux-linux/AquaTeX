@@ -38,6 +38,7 @@ const char **format_extensions(ttbc_file_format format)
 // Format to string for debugging purposes
 const char *ttbc_file_format_to_string(ttbc_file_format format)
 {
+  static char buf[80];
     switch (format)
     {
         CASE(AFM);
@@ -64,7 +65,7 @@ const char *ttbc_file_format_to_string(ttbc_file_format format)
         CASE(TYPE1);
         CASE(VF);
     }
-    static char buf[80];
+
     sprintf(buf, "unknown format %d", format);
     return buf;
 }

@@ -2173,7 +2173,7 @@ TECkit_GetMappingName(
 						status = kStatus_InvalidMapping;
 					}
 
-					fh = static_cast<const FileHeader*>(buf);
+					fh = reinterpret_cast<const FileHeader*>(buf);
 				}
 			}
 		}

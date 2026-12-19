@@ -639,6 +639,52 @@ Commit convention update: the author identity is per-model (this session:
 `SubQ Savant 1.4 Free <subq@users.noreply.github.com>`), committer
 `Nicolas Mailloux <nicolecrivain@gmail.com>`.
 
+### Step 17 — C99-to-C89 cleanup of the engine and common library
+
+Goal: make the vendored TeXpresso sources compile with stock GCC 2.95 as well
+as with newer compilers. Work was done on a copy of the same base commit and
+then applied to `vendor/texpresso`; the AquaTeX repo is now the source of
+truth.
+
+Method:
+
+- `scripts/fix_c99.py`: drives clang's `-Wdeclaration-after-statement` one
+  warning at a time and moves the offending declaration (with initializer) to
+  the top of its enclosing block. It refuses to move declarations out of
+  `switch` bodies (would change control flow).
+- `scripts/fix_forint.py`: rewrites `for (TYPE name = init; ...)` into a C89
+  declaration at block top plus `for (name = init; ...)`.
+- Every automated move was then re-checked by hand for ordering bugs: a
+  hoisted declaration must not move above a declaration or assignment it
+  depends on. Several such cases were corrected by hand (e.g. `cached`
+  before `fopen`, `strm` before `inflate`, `build_date` before
+  `tt_run_engine`).
+- Final check: all **93** engine C files and all **3** common C files pass
+  clang `-std=gnu89 -Wdeclaration-after-statement` with no diagnostics, and
+  the touched files compile with GCC 2.95 on Puma.
+
+Main classes of changes:
+
+- mixed declarations/statements hoisted;
+- C99 `for` declarations hoisted;
+- C11 `_Noreturn` removed from `texpresso_protocol.c`;
+- designated initializers in `main/fork.c` replaced with assignments;
+- anonymous union/struct members flattened (`txp_input` in `main/main.c`,
+  `picohash_ctx_t` in `main/picohash.h`) keeping member names unchanged;
+- `#include <sys/uio.h>` added for `struct iovec`;
+- `static_cast<void*>` to `FileHeader*` replaced by `reinterpret_cast`
+  (`teckit-Engine.cpp`);
+- variadic macros in `src/include/common.h` replaced by functions
+  (`do_abortf_`, `log_proc`, `log_func`, `log_result`) implemented in
+  `src/common/utils.c` (no caller function name in log output);
+- `cache_path(...)` and `tectonic_user_cache_path(...)` variadic macros with
+  compound literals removed; call sites build explicit NULL-terminated
+  arrays.
+
+Result on Puma: `main.c`, `fork.c`, `picohash.h` users, `texlive_provider.c`,
+`utils.c`, `tectonic_provider.c` and all previously fixed engine files compile
+with stock GCC 2.95 (`-no-cpp-precomp`).
+
 ---
 
 ## Current M0 state / next steps

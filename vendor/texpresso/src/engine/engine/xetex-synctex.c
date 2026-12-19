@@ -366,11 +366,13 @@ void synctex_start_input(void)
 
 void synctex_end_file_reading(void)
 {
+  int tag = cur_input.synctex_tag;
+  int len = 0;
     if (!synctex_texpresso_extension)
         return;
 
-    int len = 0;
-    int tag = cur_input.synctex_tag;
+
+
 
     if (synctex_ctxt.file && tag > 0)
         len = ttstub_fprintf(synctex_ctxt.file, "/%i\n", tag);

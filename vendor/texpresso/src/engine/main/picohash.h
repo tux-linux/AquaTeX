@@ -87,12 +87,9 @@ static void _picohash_sha224_final(_picohash_sha256_ctx_t *ctx, void *digest);
 
 typedef struct
 {
-  union
-  {
-    _picohash_md5_ctx_t _md5;
-    _picohash_sha1_ctx_t _sha1;
-    _picohash_sha256_ctx_t _sha256;
-  };
+  _picohash_md5_ctx_t _md5;
+  _picohash_sha1_ctx_t _sha1;
+  _picohash_sha256_ctx_t _sha256;
   size_t block_length;
   size_t digest_length;
   void (*_reset)(void *ctx);

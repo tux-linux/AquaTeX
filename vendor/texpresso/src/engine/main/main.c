@@ -56,8 +56,9 @@ char format_buf[FORMAT_BUF_SIZE];
 
 NORETURN PRINTF_FUNC(1, 2) int _tt_abort(const char *format, ...)
 {
-  fprintf(stderr, "Fatal error, aborting: ");
   va_list ap;
+  fprintf(stderr, "Fatal error, aborting: ");
+
   va_start(ap, format);
   vfprintf(stderr, format, ap);
   va_end(ap);
@@ -91,9 +92,11 @@ uint64_t allocated[16];
 
 static txp_file_id next_id(void)
 {
-  for (int i = 0; i < 16; i++)
+  int j;
+  int i;
+  for (i = 0; i < 16; i++)
     if (allocated[i] != UINT64_MAX)
-      for (int j = 0; j < 64; ++j)
+      for (j = 0; j < 64; ++j)
         if ((allocated[i] & ((uint64_t)1 << j)) == 0)
           return (i << 6) | j;
   fprintf(stderr, "All ids have been allocated\n");
@@ -102,10 +105,11 @@ static txp_file_id next_id(void)
 
 static void alloc_id(txp_file_id id)
 {
+  int offset = id & 63;
   int cell = id >> 6;
   if (cell < 0 || cell >= 16)
     abort();
-  int offset = id & 63;
+
   if ((allocated[cell] & ((uint64_t)1 << offset)) != 0)
     abort();
   allocated[cell] |= (uint64_t)1 << offset;
@@ -113,10 +117,11 @@ static void alloc_id(txp_file_id id)
 
 static void release_id(txp_file_id id)
 {
+  int offset = id & 63;
   int cell = id >> 6;
   if (cell < 0 || cell >= 16)
     abort();
-  int offset = id & 63;
+
   if ((allocated[cell] & (1 << offset)) == 0)
     abort();
   allocated[cell] &= ~((uint64_t)1 << offset);
@@ -125,18 +130,12 @@ static void release_id(txp_file_id id)
 typedef struct
 {
   txp_file_id id;
-  union
-  {
-    FILE *file;
-    struct
-    {
-      int file_size;
-      int file_pos;
-      int generation;
-      int buf_pos, buf_len;
-      uint8_t buffer[1024];
-    };
-  };
+  FILE *file;
+  int file_size;
+  int file_pos;
+  int generation;
+  int buf_pos, buf_len;
+  uint8_t buffer[1024];
 } txp_input;
 
 typedef struct {
@@ -196,6 +195,10 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
                                        ttbc_file_format format,
                                        int is_gz)
 {
+  char tmp[PATH_MAX + 1];
+  size_t len = 0;
+  const void *buffer = NULL;
+  FILE *f = fopen(path, "rb");
   log_proc(logging, "path:%s, format:%s, is_gz:%d", path,
            ttbc_file_format_to_string(format), is_gz);
 
@@ -205,16 +208,18 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
   if (texpresso && format == TTBC_FILE_FORMAT_FORMAT)
   {
     const char *cached = format_path(".fmt");
+    txp_input_file *input = calloc(1, sizeof(txp_input_file));
+    FILE *f = fopen(cached, "rb");
     if (!cached)
       return NULL;
 
-    FILE *f = fopen(cached, "rb");
+
     if (!f)
       return NULL;
 
     strcpy(last_open, cached);
 
-    txp_input_file *input = calloc(1, sizeof(txp_input_file));
+
     if (!input)
       abort();
     input->id = -1;
@@ -232,10 +237,11 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
 
     if (ipath)
     {
+      txp_input *input = calloc(1, sizeof(txp_input));
       strcpy(last_open, ipath);
       free(ipath);
 
-      txp_input *input = calloc(1, sizeof(txp_input));
+
       if (!input)
         abort();
 
@@ -248,10 +254,10 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
     }
   }
 
-  FILE *f = fopen(path, "rb");
-  const void *buffer = NULL;
-  size_t len = 0;
-  char tmp[PATH_MAX + 1];
+
+
+
+
 
   if (!f && format == TTBC_FILE_FORMAT_FORMAT)
   {
@@ -265,7 +271,8 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
 
   if (!f)
   {
-    for (const char **exts = format_extensions(format); !f && *exts; exts++)
+    const char **exts;
+    for (exts = format_extensions(format); !f && *exts; exts++)
     {
       strcpy(tmp, path);
       strcat(tmp, *exts);
@@ -282,8 +289,10 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
 
     if (use_texlive)
     {
-      const char *tlpath = texlive_file_path(path, dependency_tape);
-      for (const char **exts = format_extensions(format); !tlpath && *exts;
+      const char *tlpath;
+      const char **exts;
+      tlpath = texlive_file_path(path, dependency_tape);
+      for (exts = format_extensions(format); !tlpath && *exts;
            exts++)
       {
         strcpy(tmp, path);
@@ -305,7 +314,8 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
         strcpy(last_open, path);
       else
       {
-        for (const char **exts = format_extensions(format); !f && *exts; exts++)
+        const char **exts;
+        for (exts = format_extensions(format); !f && *exts; exts++)
         {
           strcpy(tmp, path);
           strcat(tmp, *exts);
@@ -321,10 +331,11 @@ ttbc_input_handle_t *ttstub_input_open(const char *path,
 
   if (texpresso)
   {
+    txp_input_file *input = calloc(1, sizeof(txp_input_file));
     if (!f)
       return NULL;
 
-    txp_input_file *input = calloc(1, sizeof(txp_input_file));
+
     if (!input)
       abort();
     input->id = -1;
@@ -372,6 +383,7 @@ int ttstub_input_getc(ttbc_input_handle_t *handle)
   if (texpresso)
   {
     txp_input *input = input_as_txp(handle);
+    int result = input->buffer[input->buf_pos++];
     if (input->id == -1)
       return getc(input->file);
 
@@ -392,7 +404,7 @@ int ttstub_input_getc(ttbc_input_handle_t *handle)
         return EOF;
     }
 
-    int result = input->buffer[input->buf_pos++];
+
     txp_seen(texpresso, input->id, input->file_pos + input->buf_pos);
     return result;
   }
@@ -455,10 +467,12 @@ size_t ttstub_input_seek(ttbc_input_handle_t *handle,
   if (texpresso)
   {
     txp_input *input = input_as_txp(handle);
+    int ofs = offset;
+    int buf_pos = ofs - input->file_pos;
     if (input->id == -1)
       return fseek(input->file, offset, whence);
 
-    int ofs = offset;
+
     if (whence == SEEK_CUR)
       ofs += input->file_pos + input->buf_pos;
     else if (whence == SEEK_END)
@@ -467,7 +481,7 @@ size_t ttstub_input_seek(ttbc_input_handle_t *handle,
     if (ofs < 0)
       return -1;
 
-    int buf_pos = ofs - input->file_pos;
+
     if (buf_pos > 0 && buf_pos <= input->buf_len)
       input->buf_pos = buf_pos;
     else
@@ -703,8 +717,9 @@ PRINTF_FUNC(2, 3)
 int ttstub_fprintf(ttbc_output_handle_t *handle, const char *format, ...)
 {
   va_list ap;
+  int len;
   va_start(ap, format);
-  int len = vsnprintf(format_buf, FORMAT_BUF_SIZE, format, ap);
+  len = vsnprintf(format_buf, FORMAT_BUF_SIZE, format, ap);
   va_end(ap);
   return ttstub_output_write(handle, format_buf, len);
 }
@@ -788,8 +803,9 @@ static void diag_vprintf(ttbc_diagnostic_t *diag,
 PRINTF_FUNC(2, 3)
 void ttstub_diag_printf(ttbc_diagnostic_t *diag, const char *format, ...)
 {
-  log_proc(logging, "\"%s\", ...", format);
   va_list ap;
+  log_proc(logging, "\"%s\", ...", format);
+
   va_start(ap, format);
   diag_vprintf(diag, format, ap);
   va_end(ap);
@@ -858,18 +874,30 @@ static void usage(char *argv0)
 static const char *format_path(const char *ext)
 {
   const char *prefix = use_texlive ? "texlive-" : "tectonic-";
+  const char *names[5];
+  names[0] = prefix;
+  names[1] = format_name;
   if (!ext || (*ext == '.' || *ext == '-'))
-    return cache_path("format", prefix, format_name, ext);
+  {
+    names[2] = ext;
+    names[3] = NULL;
+  }
   else
-    return cache_path("format", prefix, format_name, "-", ext);
+  {
+    names[2] = "-";
+    names[3] = ext;
+    names[4] = NULL;
+  }
+  return cache_path_("format", names);
 }
 
 static bool validate_format(void)
 {
+  bool result;
+  FILE *tape;
+  const char *path;
   if (regenerate_format)
     return 0;
-
-  const char *path;
 
   path = format_path(".fmt");
   if (!path || access(path, R_OK) != 0)
@@ -879,11 +907,11 @@ static bool validate_format(void)
   if (!path)
     return 0;
 
-  FILE *tape = fopen(path, "rb");
+  tape = fopen(path, "rb");
   if (!tape)
     return 0;
 
-  bool result;
+
   if (use_texlive)
     result = texlive_check_dependencies(tape);
   else
@@ -896,6 +924,8 @@ static bool validate_format(void)
 
 static bool bootstrap_format(void)
 {
+  tt_history_t result =
+      tt_run_engine("texpresso.fmt", format_name, 0);
   const char *path = format_path(".deps");
   if (!path)
     return 0;
@@ -913,8 +943,7 @@ static bool bootstrap_format(void)
 
   in_initex_mode = true;
   primary_document = format_name;
-  tt_history_t result =
-      tt_run_engine("texpresso.fmt", format_name, 0);
+
   in_initex_mode = false;
   primary_document = NULL;
 
@@ -949,10 +978,14 @@ static bool bootstrap_format(void)
 
 int main(int argc, char **argv)
 {
+  int i;
+  time_t build_date;
+  tt_history_t result;
+  char *epoch_env;
   const char *doc_path = NULL;
   bool dashdash = 0;
 
-  for (int i = 1; i < argc; i++)
+  for (i = 1; i < argc; i++)
   {
     if (!dashdash && argv[i][0] == '-')
     {
@@ -1079,18 +1112,18 @@ int main(int argc, char **argv)
   // Determine build date.
   // Use SOURCE_DATE_EPOCH if it set.
   // Default to current timestamp otherwise.
-  time_t build_date;
 
-  char *epoch_env = getenv("SOURCE_DATE_EPOCH");
 
+
+
+  epoch_env = getenv("SOURCE_DATE_EPOCH");
   if (epoch_env != NULL)
     build_date = (time_t)strtoll(epoch_env, NULL, 10);
   else
     build_date = time(NULL);
 
   // Run engine.
-  tt_history_t result =
-      tt_run_engine("texpresso.fmt", primary_document, build_date);
+  result = tt_run_engine("texpresso.fmt", primary_document, build_date);
 
   fprintf(stderr, "Document generation: ");
   switch (result)

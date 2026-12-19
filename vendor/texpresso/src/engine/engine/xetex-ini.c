@@ -454,9 +454,10 @@ swap_items (char *p, size_t nitems, size_t size)
 static void
 do_dump (char *p, size_t item_size, size_t nitems, rust_output_handle_t out_file)
 {
+  ssize_t r = ttstub_output_write (out_file, p, item_size * nitems);
     swap_items (p, nitems, item_size);
 
-    ssize_t r = ttstub_output_write (out_file, p, item_size * nitems);
+
     if (r < 0 || (size_t) r != item_size * nitems)
         _tt_abort ("could not write %"PRIuZ" %"PRIuZ"-byte item(s) to %s",
                    nitems, item_size, name_of_file);
@@ -601,12 +602,13 @@ primitive(const char* ident, uint16_t c, int32_t o)
     int32_t prim_val;
     int len = strlen(ident);
     if (len > 1) {
+                   int i;
         str_number s = maketexstring(ident);
 
         if (first + len > buf_size + 1)
             overflow("buffer size", buf_size);
 
-        for (int i = 0; i < len; i++)
+        for (i = 0; i < len; i++)
             buffer[first + i] = ident[i];
 
         cur_val = id_lookup(first, len);
@@ -3465,6 +3467,8 @@ get_strings_started(void)
 
 void
 tt_cleanup(void) {
+                   int i;
+                   int font_k;
     /*
         Cleanup of all intermediate buffers.
         Conceptually, final_cleanup() and close_files_and_terminate() also
@@ -3479,7 +3483,7 @@ tt_cleanup(void) {
 
     destroy_font_manager();
 
-    for (int font_k = 0; font_k < font_max; font_k++) {
+    for (font_k = 0; font_k < font_max; font_k++) {
         if (font_layout_engine[font_k] != NULL) {
             release_font_engine(font_layout_engine[font_k], font_area[font_k]);
             font_layout_engine[font_k] = NULL;
@@ -3491,7 +3495,7 @@ tt_cleanup(void) {
         }
     }
 
-    for (int i = 1; i <= in_open; i++) {
+    for (i = 1; i <= in_open; i++) {
         if (input_file[i] != NULL) {
             u_close(input_file[i]);
         }
@@ -3561,6 +3565,7 @@ tt_cleanup(void) {
 tt_history_t
 tt_run_engine(const char *dump_name, const char *input_file_name, time_t build_date)
 {
+  size_t len = strlen (dump_name);
     int32_t font_k;
 
     /* Miscellaneous initializations that were mostly originally done in the
@@ -3570,7 +3575,7 @@ tt_run_engine(const char *dump_name, const char *input_file_name, time_t build_d
 
     rust_stdout = ttstub_output_open_stdout ();
 
-    size_t len = strlen (dump_name);
+
     TEX_format_default = xmalloc (len + 1);
     strcpy (TEX_format_default, dump_name);
     format_default_length = len;

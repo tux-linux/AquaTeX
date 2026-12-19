@@ -42,10 +42,11 @@ struct table
 /// @return Calculated hash value.
 static unsigned long sdbm_hash(const void *p)
 {
+  const unsigned char * str;
   unsigned long hash = 0;
   int c;
 
-  for (const unsigned char *str = p; (c = *str); str++)
+  for (str = p; (c = *str); str++)
     hash = c + (hash << 6) + (hash << 16) - hash;
 
   return hash * 2654435761;
@@ -120,10 +121,13 @@ static struct cell *lookup(struct table *table, const char *key)
 /// @param table Pointer to the table structure.
 static void grow(struct table *table)
 {
+  int i;
+  int count = cell_count(table);
+  struct cell *ocells = table->hash.cells;
   if (LOG)
     if (LOG) fprintf(stderr, "growing table\n");
-  struct cell *ocells = table->hash.cells;
-  int count = cell_count(table);
+
+
 
   table->hash.pow += 1;
   table->hash.cells = calloc(sizeof(struct cell), cell_count(table));
@@ -132,7 +136,7 @@ static void grow(struct table *table)
     perror("calloc for growing table");
     abort();
   }
-  for (int i = 0; i < count; i++)
+  for (i = 0; i < count; i++)
   {
     struct cell *ocell = &ocells[i];
     if (ocell->offset != 0)
@@ -153,13 +157,14 @@ static void grow(struct table *table)
 static const char *find(struct table *table, const char *key)
 {
   struct cell *c = lookup(table, key);
+  const char *p = &table->entries.buffer[c->offset];
   if (c->offset == 0)
   {
     if (LOG)
       fprintf(stderr, "find: %s not found\n", key);
     return NULL;
   }
-  const char *p = &table->entries.buffer[c->offset];
+
   while (p[-1] != '\0')
     p--;
   if (LOG)
@@ -188,12 +193,13 @@ static bool has_component(const char *path, const char *component)
 // priority. Returns true if 'dir' has higher or equal priority.
 static bool rank_component(const char *existing, const char *dir)
 {
+  const char ** component;
   // Hardcoded lookup rules: xelatex > latex > xetex > generic.
   static const char *components[] = {
       "xelatex", "latex", "xetex", "generic", NULL,
   };
 
-  for (const char **component = components; *component; component++)
+  for (component = components; *component; component++)
   {
     if (has_component(dir, *component))
       return 1;
@@ -207,6 +213,7 @@ static bool rank_component(const char *existing, const char *dir)
 // Returns true if 'dir' should be preferred over 'existing'.
 static bool rank(const char *existing, const char *root, const char *dir)
 {
+  const char *eslash = existing, *dslash = dir;
   // Ensure that 'root' is a prefix of 'existing'
   while (*root && *existing && *existing == *root)
   {
@@ -222,7 +229,7 @@ static bool rank(const char *existing, const char *root, const char *dir)
   existing++; // Skip the '/' after common root
 
   // Track the last '/' positions in 'existing' and 'dir'
-  const char *eslash = existing, *dslash = dir;
+
   while (*existing && *dir == *existing)
   {
     if (*dir == '/')
@@ -262,8 +269,15 @@ static void add(struct table *table,
                 const char *dir,
                 const char *name)
 {
+  const char * p;
+  int nlen = strlen(name);
+  int dlen = strlen(dir);
+  int rlen = strlen(root);
+  char *data = table->entries.buffer + table->entries.len;
+  int tlen = table->entries.len + rlen + 1 + dlen + 1 + nlen + 1;
+  struct cell *c = lookup(table, name);
   bool has_dot = 0;
-  for (const char *p = name; *p; p++)
+  for (p = name; *p; p++)
   {
     if (*p == '.')
     {
@@ -281,7 +295,7 @@ static void add(struct table *table,
     return;
   }
 
-  struct cell *c = lookup(table, name);
+
   if (c->offset != 0)
   {
     char *p = &table->entries.buffer[c->offset];
@@ -310,11 +324,11 @@ static void add(struct table *table,
         fprintf(stderr, "add: adding %s\n", name);
   }
 
-  int rlen = strlen(root);
-  int dlen = strlen(dir);
-  int nlen = strlen(name);
 
-  int tlen = table->entries.len + rlen + 1 + dlen + 1 + nlen + 1;
+
+
+
+
 
   if (table->entries.cap < tlen)
   {
@@ -330,7 +344,7 @@ static void add(struct table *table,
     }
   }
 
-  char *data = table->entries.buffer + table->entries.len;
+
   memmove(data, root, rlen);
   data += rlen;
   *data++ = '/';
@@ -353,6 +367,12 @@ static void add(struct table *table,
 /// @param path Path to the file to process.
 static void process_line(struct table *table, char *path)
 {
+  char * p;
+  ssize_t len;
+  size_t cap = 0;
+  char *line = NULL;
+  char *sub = NULL;
+  char *slash = NULL;
   FILE *f = fopen(path, "rb");
 
   if (!f)
@@ -363,19 +383,19 @@ static void process_line(struct table *table, char *path)
   }
 
   // Convert file path to directory path by replacing last '/' with '\0'
-  char *slash = NULL;
-  for (char *p = path; *p; p++)
+
+  for (p = path; *p; p++)
     if (*p == '/')
       slash = p;
 
   if (slash)
     *slash = 0;
 
-  char *sub = NULL;
-  char *line = NULL;
 
-  size_t cap = 0;
-  ssize_t len;
+
+
+
+
 
   // Read each line from the file
   while ((len = getline(&line, &cap, f)) != -1)
@@ -431,6 +451,11 @@ struct table table;
 /// @return `true` if successful, `false` otherwise.
 static bool list_texlive_files(void)
 {
+  FILE *p = popen("kpsewhich --all -engine=xetex ls-R", "r");
+  int ret = 0;
+  ssize_t len;
+  size_t cap = 0;
+  char *line = NULL;
   static int loaded = 0;
 
   if (loaded)
@@ -440,12 +465,12 @@ static bool list_texlive_files(void)
 
   init(&table);
 
-  char *line = NULL;
-  size_t cap = 0;
-  ssize_t len;
-  int ret = 0;
 
-  FILE *p = popen("kpsewhich --all -engine=xetex ls-R", "r");
+
+
+
+
+
   if (!p)
   {
     perror("popen");
@@ -510,13 +535,14 @@ static void stat_path(const char *path, int *size, int *mtime)
 /// @return The path to the file.
 const char *texlive_file_path(const char *name, FILE *record_dependency)
 {
+  const char *path = find(&table, name);
   if (!list_texlive_files())
   {
     fprintf(stderr, "TeXlive is not available\n");
     return NULL;
   }
 
-  const char *path = find(&table, name);
+
 
   if (record_dependency)
   {

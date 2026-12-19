@@ -95,6 +95,6 @@ bool texlive_check_dependencies(FILE *record);
  *         next call.
  */
 const char *cache_path_(const char *folder, const char *name[]);
-#define cache_path(folder, ...) cache_path_(folder, (const char*[]){__VA_ARGS__, NULL})
+/* C89: call cache_path_() with an explicit NULL-terminated array. */
 
 #endif  // TECTONIC_PROVIDER_H_

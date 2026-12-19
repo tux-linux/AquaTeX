@@ -6517,6 +6517,8 @@ scan_optional_equals(void)
 
 bool scan_keyword(const char* s)
 {
+  size_t i = 0;
+  size_t slen = strlen(s);
     int32_t p = BACKUP_HEAD;
     int32_t q;
     int32_t save_cur_cs;
@@ -6548,8 +6550,8 @@ bool scan_keyword(const char* s)
         }
     }
 
-    size_t slen = strlen(s);
-    size_t i = 0;
+
+
     while (i < slen) {
 
         get_x_token();
@@ -10715,20 +10717,23 @@ end_name(void)
 void
 pack_file_name(str_number n, str_number a, str_number e)
 {
+  char* e_utf8 = gettexstring(e);
+  char* n_utf8 = gettexstring(n);
+  char* a_utf8 = gettexstring(a);
     // Note that we populate the buffer in an order different than how the
     // arguments are passed to this function!
     char* work_buffer = xmalloc_array(UTF8_code, (length(a) + length(n) + length(e)) * 3 + 1);
     work_buffer[0] = '\0';
 
-    char* a_utf8 = gettexstring(a);
+
     strcat(work_buffer, a_utf8);
     free(a_utf8);
 
-    char* n_utf8 = gettexstring(n);
+
     strcat(work_buffer, n_utf8);
     free(n_utf8);
 
-    char* e_utf8 = gettexstring(e);
+
     strcat(work_buffer, e_utf8);
     free(e_utf8);
 
@@ -10744,6 +10749,7 @@ pack_file_name(str_number n, str_number a, str_number e)
 str_number
 make_name_string(void)
 {
+  str_number Result = make_string();
     int32_t k;
     pool_pointer save_area_delimiter, save_ext_delimiter;
     bool save_name_in_progress, save_stop_at_space;
@@ -10757,7 +10763,7 @@ make_name_string(void)
         str_pool[pool_ptr++] = name_of_file16[k];
 
 
-    str_number Result = make_string();
+
 
     save_area_delimiter = area_delimiter;
     save_ext_delimiter = ext_delimiter;
@@ -10909,10 +10915,13 @@ open_log_file(void)
 void
 start_input(const char *primary_input_name)
 {
+    int k;
     ttbc_file_format format = TTBC_FILE_FORMAT_TEX;
     str_number temp_str;
 
     if (primary_input_name != NULL) {
+                                      UInt32 rval;
+                                      const unsigned char *cp = (const unsigned char *) primary_input_name;
         /* If this is the case, we're opening the primary input file, and the
          * name that we should use to refer to it has been handed directly to
          * us. We emulate the hacks used below to fill in cur_name, etc., from
@@ -10925,12 +10934,12 @@ start_input(const char *primary_input_name)
         begin_name();
         stop_at_space = false;
 
-        const unsigned char *cp = (const unsigned char *) primary_input_name;
+
 
         if (pool_ptr + strlen(primary_input_name) * 2 >= pool_size)
             _tt_abort ("string pool overflow [%i bytes]", (int) pool_size);
 
-        UInt32 rval;
+
         while ((rval = *(cp++)) != 0) {
             UInt16 extraBytes = bytesFromUTF8[rval];
             switch (extraBytes) { /* note: code falls through cases! */
@@ -10986,7 +10995,7 @@ start_input(const char *primary_input_name)
     name_in_progress = true;
     begin_name();
     stop_at_space = false;
-    int k = 0;
+    k = 0;
     while (k < name_length16 && more_name(name_of_file16[k]))
         k++;
     stop_at_space = true;
@@ -11271,6 +11280,7 @@ new_native_character(internal_font_number f, UnicodeScalar c)
 
 void font_feature_warning(const void *featureNameP, int32_t featLen, const void *settingNameP, int32_t setLen)
 {
+  int32_t i;
     begin_diagnostic();
     diagnostic_begin_capture_warning_here();
     print_nl_cstr("Unknown ");
@@ -11282,7 +11292,7 @@ void font_feature_warning(const void *featureNameP, int32_t featLen, const void 
     print_cstr("feature `");
     print_utf8_str(featureNameP, featLen);
     print_cstr("' in font `");
-    for (int32_t i = 0; name_of_file[i] != 0; i++)
+    for (i = 0; name_of_file[i] != 0; i++)
         print_raw_char(name_of_file[i], true);
     print_cstr("'.");
     capture_to_diagnostic(NULL);
@@ -11291,6 +11301,7 @@ void font_feature_warning(const void *featureNameP, int32_t featLen, const void 
 
 void font_mapping_warning(const void *mappingNameP, int32_t mappingNameLen, int32_t warningType)
 {
+  int32_t i;
     begin_diagnostic();
     diagnostic_begin_capture_warning_here();
     if (warningType == 0)
@@ -11300,7 +11311,7 @@ void font_mapping_warning(const void *mappingNameP, int32_t mappingNameLen, int3
     print_utf8_str(mappingNameP, mappingNameLen);
     print_cstr("' for font `");
 
-    for (int32_t i = 0; name_of_file[i] != 0; i++)
+    for (i = 0; name_of_file[i] != 0; i++)
         print_raw_char(name_of_file[i], true);
 
     switch (warningType) {
@@ -11323,11 +11334,12 @@ void font_mapping_warning(const void *mappingNameP, int32_t mappingNameLen, int3
 
 void graphite_warning(void)
 {
+  int32_t i;
     begin_diagnostic();
     diagnostic_begin_capture_warning_here();
     print_nl_cstr("Font `");
 
-    for (int32_t i = 0; name_of_file[i] != 0; i++)
+    for (i = 0; name_of_file[i] != 0; i++)
         print_raw_char(name_of_file[i], true);
 
     print_cstr("' does not support Graphite. Trying OpenType layout instead.");

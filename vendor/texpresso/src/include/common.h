@@ -25,9 +25,9 @@ void print_backtrace(void);
 #define do_abort() \
     do { print_backtrace(); abort(); } while(0)
 
-#define do_abortf(...) do_abortf_(__VA_ARGS__)
-#define do_abortf_(fmt, ...) \
-    do { fprintf(stderr, fmt "\n", ##__VA_ARGS__); print_backtrace(); abort(); } while(0)
+/* C89: GCC 2.95 has no variadic macros; these are functions instead. */
+void do_abortf_(const char *fmt, ...);
+#define do_abortf do_abortf_
 
 /**
  * @brief Stringification macro.
@@ -44,9 +44,9 @@ void print_backtrace(void);
  * @param fmt   Format string for the function arguments.
  * @param ...   Arguments to be logged.
  */
-#define log_proc(kind, ...) log_proc_(kind, __VA_ARGS__)
-#define log_proc_(kind, fmt, ...) \
-    do { if (kind) fprintf(stderr, "%s(" fmt ")\n", __func__, ##__VA_ARGS__); } while (0)
+/* C89: variadic macros are unavailable on GCC 2.95.  The function name
+ * (__func__) is not reproduced by these function versions. */
+void log_proc(int kind, const char *fmt, ...);
 
 /**
  * @brief Logs entry to a leaf function
@@ -55,9 +55,7 @@ void print_backtrace(void);
  * @param fmt   Format string for the function arguments.
  * @param ...   Arguments to be logged.
  */
-#define log_func(kind, ...) log_func_(kind, __VA_ARGS__)
-#define log_func_(kind, fmt, ...) \
-    do { if (kind) fprintf(stderr, "%s(" fmt ")", __func__, ##__VA_ARGS__); } while(0)
+void log_func(int kind, const char *fmt, ...);
 
 /**
  * @brief Logs function result with a format string.
@@ -66,8 +64,6 @@ void print_backtrace(void);
  * @param fmt   Format string for the result.
  * @param ...   Result to be logged.
  */
-#define log_result(kind, ...) log_result_(kind, __VA_ARGS__)
-#define log_result_(kind, fmt, ...) \
-    do { if (kind) fprintf(stderr, " = " fmt "\n", ##__VA_ARGS__); } while(0)
+void log_result(int kind, const char *fmt, ...);
 
 #endif // COMMON_H

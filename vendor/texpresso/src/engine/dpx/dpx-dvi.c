@@ -2495,17 +2495,19 @@ scan_special_config (const char **start, const char *end, int *opt_flags,
                      int *compression_level,
                      double *annot_grow_x, double *annot_grow_y)
 {
+  char *arg = NULL;
+  char *option = parse_ident(start, end);
   /* This section of code mirrors read_config_special() in `dvipdfm-x/dvipdfmx.c`. */
 
   skip_white(start, end);
   if (*start >= end)
     return;
 
-  char *option = parse_ident(start, end);
+
   if (!option)
     return;
 
-  char *arg = NULL;
+
   skip_white(start, end);
   if (*start < end) {
     if (**start == '"')

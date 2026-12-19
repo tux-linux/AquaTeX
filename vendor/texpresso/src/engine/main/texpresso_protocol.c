@@ -39,7 +39,6 @@ enum tag
   T_MTIM = FOURCC('M', 'T', 'I', 'M'),
 };
 
-_Noreturn
 static void ppanic(const char *txt)
 {
     perror(txt);
@@ -76,17 +75,19 @@ static void read_exact(FILE *file, void *data, int len)
 
 txp_client *txp_connect(FILE *file)
 {
+  txp_client *client = calloc(sizeof(txp_client), 1);
+  char buf[12];
   write_or_panic(file, "TEXPRESSOC01", 12);
   if (fflush(file) != 0)
     ppanic("Cannot flush");
 
-  char buf[12];
+
   read_exact(file, buf, 12);
   if (memcmp (buf, "TEXPRESSOS01", 12) != 0)
     ppanic("Invalid handshake");
   fprintf(stderr, "texpresso: handshake success\n");
 
-  txp_client *client = calloc(sizeof(txp_client), 1);
+
   if (client == NULL)
     ppanic("Cannot allocate client");
 
@@ -152,8 +153,9 @@ extern int xetex_tokens;
 
 static void txp_io_send_tag_raw(txp_client *io, enum tag t)
 {
-  txp_io_send_u32(io, t);
   uint32_t time = xetex_tokens;
+  txp_io_send_u32(io, t);
+
   txp_io_send_u32(io, time);
 }
 
@@ -176,7 +178,6 @@ static enum tag txp_io_recv_tag(txp_client *io)
   }
 }
 
-_Noreturn
 static void panic_tag(enum tag t)
 {
   fprintf(stderr, "TeXpresso: unexpected tag %c%c%c%c", DECOMPOSE4(t));
@@ -246,11 +247,12 @@ char *txp_open(txp_client *io,
                enum txp_file_kind kind,
                enum txp_open_mode mode)
 {
+  enum tag t = txp_io_recv_tag(io);
   txp_io_send_tag(io, (mode == TXP_READ) ? T_OPRD : T_OPWR);
   txp_io_send_u32(io, file);
   txp_io_send_str(io, path);
   txp_io_send_u32(io, kind);
-  enum tag t = txp_io_recv_tag(io);
+
   // fprintf(stderr, "txp_open(\"%s\", %s) = ", path, mode == TXP_READ ? "READ" : "WRITE");
   switch (t)
   {
@@ -284,11 +286,12 @@ size_t txp_read(txp_client *io,
 {
   while (1)
   {
+    enum tag t = txp_io_recv_tag(io);
     txp_io_send_tag(io, T_READ);
     txp_io_send_u32(io, file);
     txp_io_send_u32(io, pos);
     txp_io_send_u32(io, len);
-    enum tag t = txp_io_recv_tag(io);
+
     switch (t)
     {
       case T_FORK:
@@ -364,13 +367,16 @@ void txp_close(txp_client *io, txp_file_id file)
 
 pid_t txp_fork(txp_client *io)
 {
+  pid_t result;
+  int fd;
   io->generation += 1;
   txp_flush(io);
 
-  int fd = fileno(io->file);
+  fd = fileno(io->file);
   if (fd == -1)
     ppanic("fork_with_channel: fileno");
-  pid_t result = texpresso_fork_with_channel(fd, xetex_tokens);
+
+  result = texpresso_fork_with_channel(fd, xetex_tokens);
   return result;
 }
 
@@ -380,11 +386,12 @@ bool txp_gpic(txp_client *io,
               int32_t page,
               float bounds[4])
 {
+  enum tag t = txp_io_recv_tag(io);
   txp_io_send_tag(io, T_GPIC);
   txp_io_send_str(io, path);
   txp_io_send_u32(io, typ);
   txp_io_send_u32(io, page);
-  enum tag t = txp_io_recv_tag(io);
+
   switch (t)
   {
     case T_PASS:
@@ -440,9 +447,10 @@ void txp_flush(txp_client *io)
 // File mtime
 uint32_t txp_mtime(txp_client *io, txp_file_id file)
 {
+  enum tag t = txp_io_recv_tag(io);
   txp_io_send_tag(io, T_MTIM);
   txp_io_send_u32(io, file);
-  enum tag t = txp_io_recv_tag(io);
+
   if (t != T_MTIM)
     panic_tag(t);
   return txp_io_recv_u32(io);
@@ -451,9 +459,10 @@ uint32_t txp_mtime(txp_client *io, txp_file_id file)
 // File size
 uint32_t txp_size(txp_client *io, txp_file_id file)
 {
+  enum tag t = txp_io_recv_tag(io);
   txp_io_send_tag(io, T_SIZE);
   txp_io_send_u32(io, file);
-  enum tag t = txp_io_recv_tag(io);
+
   if (t != T_SIZE)
     panic_tag(t);
   return txp_io_recv_u32(io);

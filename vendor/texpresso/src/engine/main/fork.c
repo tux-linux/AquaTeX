@@ -2,10 +2,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <signal.h>
+#include <string.h>
 
 #define NO_EINTR(command) \
   do {} while ((command) == -1 && errno == EINTR)
@@ -39,23 +41,30 @@ static void send_child_fd(int chan_fd, int32_t pid, uint32_t time, int child_fd)
   uint8_t pid_le[4] = {
     (uint8_t)upid, (uint8_t)(upid >> 8), (uint8_t)(upid >> 16), (uint8_t)(upid >> 24)
   };
-  struct iovec iov[3] = {
-    { .iov_base = "CHLD", .iov_len = 4 },
-    { .iov_base = time_le, .iov_len = 4 },
-    { .iov_base = pid_le, .iov_len = 4 },
-  };
-  struct msghdr msg = {
-    .msg_iov = iov, .msg_iovlen = 3,
-    .msg_controllen = CMSG_SPACE(1 * sizeof(int)),
-  };
+  struct iovec iov[3];
+  struct msghdr msg;
+  struct cmsghdr *cm;
+  int *fds0;
+
+  iov[0].iov_base = "CHLD";
+  iov[0].iov_len = 4;
+  iov[1].iov_base = time_le;
+  iov[1].iov_len = 4;
+  iov[2].iov_base = pid_le;
+  iov[2].iov_len = 4;
+  memset(&msg, 0, sizeof(msg));
+  msg.msg_iov = iov;
+  msg.msg_iovlen = 3;
+  msg.msg_controllen = CMSG_SPACE(1 * sizeof(int));
   msg.msg_control = &msg_control;
 
-  struct cmsghdr *cm = CMSG_FIRSTHDR(&msg);
+  cm = CMSG_FIRSTHDR(&msg);
   cm->cmsg_level = SOL_SOCKET;
   cm->cmsg_type = SCM_RIGHTS;
   cm->cmsg_len = CMSG_LEN(1 * sizeof(int));
 
-  int *fds0 = (int*)CMSG_DATA(cm);
+
+  fds0 = (int*)CMSG_DATA(cm);
   fds0[0] = child_fd;
 
   NO_EINTR(sent = sendmsg(chan_fd, &msg, 0));
@@ -65,13 +74,14 @@ static void send_child_fd(int chan_fd, int32_t pid, uint32_t time, int child_fd)
 
 pid_t texpresso_fork_with_channel(int fd, uint32_t time)
 {
+  pid_t child;
   int sockets[2];
 
   // Create socket
   PERROR(socketpair(PF_UNIX, SOCK_STREAM, 0, sockets));
 
   // Fork
-  pid_t child;
+
   PERROR((child = fork()));
 
   if (child == 0)
@@ -81,11 +91,14 @@ pid_t texpresso_fork_with_channel(int fd, uint32_t time)
   }
   else
   {
+    int recvd;
+    char answer[4];
+    int status;
     // In parent: send other end of new socket to driver
     send_child_fd(fd, child, time, sockets[0]);
 
     // Wait for process to end
-    int status;
+
     while (waitpid(child, &status, 0) == -1)
     {
       if (errno == EINTR)
@@ -95,8 +108,8 @@ pid_t texpresso_fork_with_channel(int fd, uint32_t time)
     }
 
     // Resume handling
-    char answer[4];
-    int recvd;
+
+
     do {
       NO_EINTR(recvd = read(fd, answer, 4));
 

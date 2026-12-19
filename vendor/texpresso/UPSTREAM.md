@@ -44,6 +44,15 @@ keeps the fork self-contained for reproducible Puma builds and AI handoff.
 
 ## Known local modifications
 
-None applied to this tree yet at vendoring time. Pending work is tracked in
-`../../docs/PORTING-LOG.md` and `../../AGENTS.md` (C89 fixes, ICU shim
-integration, Graphite2 stub, Puma build configuration).
+Applied so far (details in `../../docs/PORTING-LOG.md` and in git history):
+
+- C99-to-C89 cleanup across `src/engine` and `src/common` (mixed
+  declarations, `for` declarations, `_Noreturn`, designated initializers,
+  anonymous unions/structs, missing `sys/uio.h`, one C++ cast).
+- `src/include/common.h` + `src/common/utils.c`: variadic logging/abort
+  macros replaced with C89 functions.
+- `src/include/providers.h` and call sites: variadic `cache_path` /
+  `tectonic_user_cache_path` macros replaced with explicit arrays.
+
+Pending: ICU shim integration, Graphite2 stub/disable, Puma build
+configuration and native-viewer protocol.

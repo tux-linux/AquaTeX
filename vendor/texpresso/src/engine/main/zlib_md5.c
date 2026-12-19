@@ -43,9 +43,11 @@ int tectonic_flate_decompress_chunk(void *handle,
                                     uint64_t *output_len)
 {
   z_stream *strm = handle;
+  int ret;
   strm->avail_out = *output_len;
   strm->next_out = output_ptr;
-  int ret = inflate(strm, Z_NO_FLUSH);
+  ret = inflate(strm, Z_NO_FLUSH);
+
   *output_len -= strm->avail_out;
   return (ret != Z_OK && ret != Z_STREAM_END);
 }
@@ -73,15 +75,18 @@ int ttbc_get_data_md5(const uint8_t *data,
 int ttstub_get_file_md5(const char *path,
                         char *digest)
 {
+  size_t r;
+  char buf [4096];
+  _picohash_md5_ctx_t ctx;
   ttbc_input_handle_t *input = ttstub_input_open(path, TTBC_FILE_FORMAT_PROGRAM_DATA, 0);
 
   if (!input)
     return 1;
-  _picohash_md5_ctx_t ctx;
+
   _picohash_md5_init(&ctx);
 
-  char buf [4096];
-  size_t r;
+
+
 
   while ((r = ttstub_input_read(input, buf, 4096)) > 0)
     _picohash_md5_update(&ctx, buf, r);
