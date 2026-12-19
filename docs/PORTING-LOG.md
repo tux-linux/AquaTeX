@@ -1287,3 +1287,75 @@ Validation on Puma:
 - The rendered page visually matches the `xdvipdfmx -V 4` reference:
   text, math symbols, fractions, integral, equation numbering and page
   number all correct at 2x zoom.
+
+### Step 30 — Native editor + live preview shell on Puma
+
+The XDV renderer was factored into a reusable C core
+(`src/aqx_xdv.[ch]`) and `tools/xdv-render.c` was reduced to a thin headless
+driver around it.  On top of that, the first integrated AquaTeX app now
+builds and runs on Mac OS X 10.1:
+
+- `src/aqx_compile.[ch]`: compact engine-protocol client that forks
+  `texpresso-xetex -texlive -texpresso <file>`, serves its file requests,
+  collects outputs in memory, and returns XDV bytes plus the TeX stdout log.
+  An in-memory source override lets the editor compile unsaved `NSTextView`
+  contents without writing the user's `.tex` file.
+- `src/AQX*`: Objective-C 1.0 AppKit shell with:
+  - editable `NSTextView` in a scroll view;
+  - native split view (`NSSplitView`) with editor on the left and
+    `AQXPreviewView` on the right;
+  - `AQXPreviewView` drawing pages from an `aqx_xdv` document via
+    `CGImageCreate` + `CGContextDrawImage`;
+  - menus for New/Open/Save/Save As, Edit, page navigation, zoom and Compile;
+  - debounced background compile (350 ms) on a detached `NSThread`, with
+    main-thread completion delivery, automatic recompile if edits arrive
+    while a compile is running;
+  - status bar showing `Compiling...`, `Preview ready - page 1 of N`, or the
+    first TeX error line.
+- `build.sh` builds the bundle for Puma: C99 core objects with GCC 3.3.6,
+  Objective-C shell/app and final link with stock Puma `cc`, FreeType 2.6.5,
+  Cocoa/ApplicationServices/CoreFoundation.
+
+Key findings:
+
+- **Fresh-document `.aux` reads.** A new document initially has no `.aux`.
+  `article.cls` writes `simple.aux` during the run and then reads it back.
+  The first protocol client freed write buffers on `CLOS`, so the read fell
+  through to `PASS` and XeTeX aborted with `failed to open input file
+  "simple.aux"`. Keeping written files readable by path for the duration of
+  the compile run (in-memory VFS cache) fixed fresh documents. This was
+  tested with no `simple.aux` on disk.
+- **Puma Foundation selector gap.** `-[NSString initWithBytes:length:encoding:]`
+  does not exist in the 10.1 headers (using it compiled with an implicit-id
+  warning). Use `initWithUTF8String:` for the engine transcript instead.
+- Puma's 10.1 `NSSplitView` supports `setVertical:`, `setIsPaneSplitter:` and
+  `adjustSubviews`, but not `setDividerStyle:`.
+- `performSelectorOnMainThread:withObject:waitUntilDone:` is not available in
+  10.1 Foundation, so `src/AQXCompat.m` carries the same CFRunLoop work-queue
+  shim pattern proven in AquaTerm.
+- Launching the raw executable from an SSH shell left the process running but
+  no visible AquaTeX window/Dock icon in this test. Launching through
+  LaunchServices (`open -a .../AquaTeX.app file.tex`) produced a visible
+  window; `application:openFile:` was added so Finder/LaunchServices file
+  opens load the document. LaunchServices passes `-psn_...`, which `main.m`
+  ignores.
+- Fresh compile of `simple.tex` on Puma takes about 4 s wall time
+  (~0.6 s user, ~2 s system, mostly engine/process startup) in this
+  spawn-per-compile prototype. This is acceptable for the first integrated
+  milestone but should later move to a persistent/incremental TeXpresso
+  driver path.
+
+Validation on Puma:
+
+- `sh build.sh 10.1` in the synced source tree produced `AquaTeX.app` with no
+  warnings. C core objects used GCC 3.3.6; AppKit objects and link used stock
+  `cc`; bundle contains no SDL2 or MuPDF.
+- `open -a .../AquaTeX.app ~/Development/aqx/runs/simple.tex` showed the
+  editor loaded with `simple.tex` and the right-hand preview rendered from the
+  live XDV: page 1, all equations and numbering, status
+  `Preview ready - page 1 of 1`.
+- A live unsaved edit was injected with synthetic keys (`cmd+a`, then a new
+  document containing `LIVE EDIT TEST` and `x^2 + y^2 = z^2`). After debounce
+  + compile the preview updated to the new content while the file on disk
+  remained untouched. Screenshots were captured with `tools/puma-capture.c`
+  (framebuffer PPM helper) and inspected.

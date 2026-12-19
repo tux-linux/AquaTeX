@@ -1,0 +1,116 @@
+#!/bin/sh
+# build.sh -- build AquaTeX for Mac OS X 10.1 Puma.
+#
+# Run on the Puma VM.  The overlay/core C sources use GCC 3.3.6 (because the
+# TeXpresso DVI interpreter needs C99), while the Cocoa/Objective-C shell and
+# final link use Puma's stock Apple compiler and frameworks.
+set -e
+
+cd "$(dirname "$0")"
+ROOT=$(pwd)
+TARGET=${1:-10.1}
+case "$TARGET" in
+    10.1|10.1.5|puma) TARGET=10.1 ;;
+    10.4|10.4u|tiger)
+        echo "Tiger build is not wired yet; build/validate on Puma 10.1 first." >&2
+        exit 2
+        ;;
+    *)
+        echo "usage: $0 [10.1]" >&2
+        exit 2
+        ;;
+esac
+
+APP=build/AquaTeX.app
+OBJ=build/obj
+TC=${AQX_TOOLCHAIN:-$HOME/Development/aqx/toolchain}
+GCC=${AQX_GCC:-$TC/bin/gcc}
+FT=${AQX_GNUPREFIX:-/tmp/aqx-prefix}
+FTINC=$FT/include/freetype2
+FTLIB=$FT/lib/libfreetype.a
+FW=${AQX_FRAMEWORKS_DIR:-/tmp/aqx-frameworks}
+CC=${CC:-cc}
+
+if [ ! -x "$GCC" ]; then
+    echo "error: GCC 3.3.6 not found at $GCC (set AQX_GCC)" >&2
+    exit 1
+fi
+if [ ! -f "$FTLIB" ]; then
+    echo "error: FreeType archive not found at $FTLIB" >&2
+    exit 1
+fi
+
+# Framework header symlink tree for GCC 3.3's include search.
+mkdir -p "$FW"
+for h in /System/Library/Frameworks/*.framework/Headers \
+         /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/*.framework/Headers \
+         /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/*.framework/Headers
+do
+    [ -d "$h" ] || continue
+    name=$(basename "$(dirname "$h")" .framework)
+    ln -sfn "$h" "$FW/$name"
+done
+
+rm -rf "$APP" "$OBJ"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
+
+cp Info.plist "$APP/Contents/Info.plist"
+printf 'APPL????' > "$APP/Contents/PkgInfo"
+
+CORE_CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -O2 -g -I$FW \
+    -I$ROOT/compat/mupdf-shim/include \
+    -I$ROOT/vendor/texpresso/src/include \
+    -I$ROOT/vendor/texpresso/src/dvi \
+    -I$ROOT/vendor/texpresso/src/frontend \
+    -I$ROOT/src -I$FTINC -D_DARWIN_C_SOURCE"
+
+CORE_SRCS="
+    vendor/texpresso/src/dvi/dvi_context.c
+    vendor/texpresso/src/dvi/dvi_interp.c
+    vendor/texpresso/src/dvi/dvi_prim.c
+    vendor/texpresso/src/dvi/dvi_special.c
+    vendor/texpresso/src/dvi/dvi_scratch.c
+    vendor/texpresso/src/dvi/dvi_fonttable.c
+    vendor/texpresso/src/dvi/dvi_resmanager.c
+    vendor/texpresso/src/dvi/tex_tfm.c
+    vendor/texpresso/src/dvi/tex_fontmap.c
+    vendor/texpresso/src/dvi/tex_vf.c
+    vendor/texpresso/src/dvi/tex_enc.c
+    vendor/texpresso/src/dvi/vstack.c
+    vendor/texpresso/src/dvi/pdf_lexer.c
+    vendor/texpresso/src/frontend/incdvi.c
+    compat/mupdf-shim/src/shim.c
+    compat/puma-libc/compat.c
+    src/aqx_xdv.c
+    src/aqx_compile.c
+"
+
+OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$FW -Icompat/mupdf-shim/include"
+OBJC_SRCS="
+    src/main.m
+    src/AQXCompat.m
+    src/AQXAppDelegate.m
+    src/AQXMainWindowController.m
+    src/AQXPreviewView.m
+"
+
+CORE_OBJS=""
+for f in $CORE_SRCS; do
+    o="$OBJ/core_$(basename "$f" .c).o"
+    echo "CC(core) $f"
+    "$GCC" $CORE_CFLAGS -c "$ROOT/$f" -o "$o"
+    CORE_OBJS="$CORE_OBJS $o"
+done
+
+OBJC_OBJS=""
+for f in $OBJC_SRCS; do
+    o="$OBJ/objc_$(basename "$f" .m).o"
+    echo "CC(objc) $f"
+    "$CC" $OBJ_CFLAGS -c "$ROOT/$f" -o "$o"
+    OBJC_OBJS="$OBJC_OBJS $o"
+done
+
+echo "LD $APP/Contents/MacOS/AquaTeX"
+"$CC" -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS "$FTLIB" \
+    -framework Cocoa -framework ApplicationServices -framework CoreFoundation -lm
+echo "Built $APP"

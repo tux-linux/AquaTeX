@@ -46,7 +46,7 @@ CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -O2 -g \
     -I$FW -I$ROOT/compat/mupdf-shim/include \
     -I$ROOT/vendor/texpresso/src/include \
     -I$ROOT/vendor/texpresso/src/dvi \
-    -I$ROOT/vendor/texpresso/src/frontend \
+    -I$ROOT/vendor/texpresso/src/frontend -I$ROOT/src \
     -I$FTINC -D_DARWIN_C_SOURCE"
 
 SRCS="
@@ -66,6 +66,7 @@ SRCS="
     vendor/texpresso/src/frontend/incdvi.c
     compat/mupdf-shim/src/shim.c
     compat/puma-libc/compat.c
+    src/aqx_xdv.c
     tools/xdv-render.c
 "
 

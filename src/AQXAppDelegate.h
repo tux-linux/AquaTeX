@@ -1,0 +1,16 @@
+#ifndef AQX_APP_DELEGATE_H
+#define AQX_APP_DELEGATE_H
+
+#import <Cocoa/Cocoa.h>
+
+@class AQXMainWindowController;
+
+@interface AQXAppDelegate : NSObject
+{
+    AQXMainWindowController *controller;
+    NSString *initialPath;
+}
+- (void)setInitialPath:(NSString *)path;
+@end
+
+#endif /* AQX_APP_DELEGATE_H */

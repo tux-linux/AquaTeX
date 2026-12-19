@@ -1,0 +1,280 @@
+/*
+ * aqx_xdv.c -- Puma-native XDV renderer backed by FreeType + CoreGraphics.
+ *
+ * Reuses TeXpresso's DVI interpreter and incdvi incremental parser through
+ * AquaTeX's minimal MuPDF compatibility layer (compat/mupdf-shim).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <mupdf/fitz.h>
+#include "mydvi.h"
+#include "incdvi.h"
+#include "aqx_xdv.h"
+
+#include <CoreGraphics/CGContext.h>
+#include <CoreFoundation/CFBase.h>
+
+
+/*
+ * dvi_resmanager references TeXpresso's engine-side path providers even when
+ * a custom open_file hook is used. They are unused here; provide stubs.
+ */
+const char *tectonic_get_file_path(const char *name)
+{
+  (void)name;
+  return NULL;
+}
+
+const char *texlive_file_path(const char *name, FILE *record_dependency)
+{
+  (void)name;
+  (void)record_dependency;
+  return NULL;
+}
+
+typedef struct
+{
+  char root[1024];
+} texmf_env;
+
+struct aqx_xdv
+{
+  fz_context *ctx;
+  fz_buffer *buf;
+  incdvi_t *dvi;
+};
+
+static int has_suffix(const char *s, const char *suffix)
+{
+  size_t ls = strlen(s), lf = strlen(suffix);
+  return ls >= lf && strcmp(s + ls - lf, suffix) == 0;
+}
+
+static int lookup_in_lsr(const char *root, const char *candidate,
+                         char *out, size_t outsz)
+{
+  char path[1200];
+  char line[2048];
+  char dir[1024];
+  FILE *f;
+
+  snprintf(path, sizeof(path), "%s/ls-R", root);
+  f = fopen(path, "rb");
+  if (!f) return 0;
+  dir[0] = 0;
+  while (fgets(line, sizeof(line), f))
+  {
+    size_t n = strlen(line);
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+      line[--n] = 0;
+    if (n == 0) continue;
+    if (line[n - 1] == ':')
+    {
+      line[n - 1] = 0;
+      strncpy(dir, line, sizeof(dir) - 1);
+      dir[sizeof(dir) - 1] = 0;
+      continue;
+    }
+    if (strcmp(line, candidate) == 0)
+    {
+      if (dir[0] && strcmp(dir, ".") != 0)
+        snprintf(out, outsz, "%s/%s/%s", root, dir, candidate);
+      else
+        snprintf(out, outsz, "%s/%s", root, candidate);
+      fclose(f);
+      return 1;
+    }
+  }
+  fclose(f);
+  return 0;
+}
+
+static fz_stream *open_texmf(fz_context *ctx, const char *root,
+                             dvi_reskind kind, const char *name)
+{
+  const char *exts[4];
+  int next = 0, i;
+  char candidate[1024];
+  char full[1600];
+  fz_stream *stm;
+
+  if (name[0] == '/' || (name[0] == '.' && (name[1] == '/' || name[1] == '.')))
+    return fz_open_file(ctx, name);
+
+  exts[next++] = "";
+  if (!strchr(name, '.'))
+  {
+    switch (kind)
+    {
+      case RES_TFM: exts[next++] = ".tfm"; break;
+      case RES_VF:  exts[next++] = ".vf"; break;
+      case RES_ENC: exts[next++] = ".enc"; break;
+      case RES_MAP: exts[next++] = ".map"; break;
+      case RES_FONT:
+        exts[next++] = ".otf";
+        exts[next++] = ".pfb";
+        exts[next++] = ".ttf";
+        break;
+      default: break;
+    }
+  }
+
+  for (i = 0; i < next; ++i)
+  {
+    snprintf(candidate, sizeof(candidate), "%s%s", name, exts[i]);
+    if (lookup_in_lsr(root, candidate, full, sizeof(full)))
+    {
+      stm = fz_open_file(ctx, full);
+      if (stm) return stm;
+    }
+    snprintf(full, sizeof(full), "%s/%s", root, candidate);
+    stm = fz_open_file(ctx, full);
+    if (stm) return stm;
+  }
+  return NULL;
+}
+
+static fz_stream *texmf_open_hook(fz_context *ctx, void *env,
+                                  dvi_reskind kind, const char *name)
+{
+  return open_texmf(ctx, ((texmf_env *)env)->root, kind, name);
+}
+
+static void texmf_free_hook(fz_context *ctx, void *env)
+{
+  (void)ctx;
+  free(env);
+}
+
+static dvi_reshooks make_hooks(const char *root)
+{
+  texmf_env *env = (texmf_env *)malloc(sizeof(texmf_env));
+  dvi_reshooks hooks;
+  if (!env) abort();
+  strncpy(env->root, root && *root ? root : ".", sizeof(env->root) - 1);
+  env->root[sizeof(env->root) - 1] = 0;
+  hooks.env = env;
+  hooks.open_file = texmf_open_hook;
+  hooks.free_env = texmf_free_hook;
+  return hooks;
+}
+
+aqx_xdv *aqx_xdv_open(const unsigned char *xdv, size_t len,
+                      const char *texmf_root)
+{
+  aqx_xdv *doc;
+  size_t i;
+
+  if (!xdv || len == 0) return NULL;
+  doc = (aqx_xdv *)calloc(1, sizeof(aqx_xdv));
+  if (!doc) return NULL;
+
+  doc->ctx = fz_new_context();
+  if (!doc->ctx) { free(doc); return NULL; }
+
+  doc->buf = fz_new_buffer(doc->ctx, len);
+  if (!doc->buf) { fz_drop_context(doc->ctx); free(doc); return NULL; }
+  fz_resize_buffer(doc->ctx, doc->buf, len);
+  for (i = 0; i < len; ++i)
+    doc->buf->data[i] = xdv[i];
+
+  doc->dvi = incdvi_new(doc->ctx, make_hooks(texmf_root));
+  if (!doc->dvi)
+  {
+    fz_drop_buffer(doc->ctx, doc->buf);
+    fz_drop_context(doc->ctx);
+    free(doc);
+    return NULL;
+  }
+  incdvi_update(doc->ctx, doc->dvi, doc->buf);
+  return doc;
+}
+
+void aqx_xdv_close(aqx_xdv *doc)
+{
+  if (!doc) return;
+  if (doc->dvi) incdvi_free(doc->ctx, doc->dvi);
+  if (doc->buf) fz_drop_buffer(doc->ctx, doc->buf);
+  if (doc->ctx) fz_drop_context(doc->ctx);
+  free(doc);
+}
+
+int aqx_xdv_page_count(aqx_xdv *doc)
+{
+  return doc && doc->dvi ? incdvi_page_count(doc->dvi) : 0;
+}
+
+int aqx_xdv_page_size(aqx_xdv *doc, int page, float *width, float *height,
+                      int *landscape)
+{
+  bool land;
+  if (!doc || !doc->dvi || page < 0 || page >= aqx_xdv_page_count(doc))
+    return 0;
+  incdvi_page_dim(doc->dvi, doc->buf, page, width, height, &land);
+  if (landscape) *landscape = land ? 1 : 0;
+  return 1;
+}
+
+int aqx_xdv_render_page(aqx_xdv *doc, int page, float zoom,
+                        aqx_page_bitmap *bmp)
+{
+  float pw, ph, z;
+  int nw, nh;
+  unsigned char *data;
+  CGColorSpaceRef cs;
+  CGContextRef cg;
+  fz_device *dev;
+
+  if (!doc || !doc->dvi || !bmp) return 0;
+  memset(bmp, 0, sizeof(*bmp));
+  if (!aqx_xdv_page_size(doc, page, &pw, &ph, NULL)) return 0;
+  if (zoom <= 0.01f) zoom = 1.0f;
+
+  nw = (int)(pw * zoom + 0.5f);
+  nh = (int)(ph * zoom + 0.5f);
+  if (nw <= 0 || nh <= 0 || nw > 8000 || nh > 8000) return 0;
+
+  data = (unsigned char *)calloc((size_t)nw * (size_t)nh, 4);
+  if (!data) return 0;
+
+  cs = CGColorSpaceCreateDeviceRGB();
+  if (!cs) { free(data); return 0; }
+  cg = CGBitmapContextCreate(data, (size_t)nw, (size_t)nh, 8,
+                             (size_t)nw * 4, cs, kCGImageAlphaNoneSkipLast);
+  if (!cg)
+  {
+    CGColorSpaceRelease(cs);
+    free(data);
+    return 0;
+  }
+
+  CGContextSetRGBFillColor(cg, 1, 1, 1, 1);
+  CGContextFillRect(cg, CGRectMake(0, 0, (float)nw, (float)nh));
+  /* Render in page points with y growing downward into the y-up bitmap. */
+  CGContextConcatCTM(cg, CGAffineTransformMake(zoom, 0, 0, -zoom,
+                                               0, (float)ph * zoom));
+  CGContextSetShouldAntialias(cg, 1);
+  CGContextSaveGState(cg);
+  dev = fz_new_cg_device(doc->ctx, cg);
+  incdvi_render_page(doc->ctx, doc->dvi, doc->buf, page, dev);
+  fz_drop_device(doc->ctx, dev);
+  CGContextRestoreGState(cg);
+
+  CGContextRelease(cg);
+  CGColorSpaceRelease(cs);
+  (void)z;
+  bmp->width = nw;
+  bmp->height = nh;
+  bmp->pixels = data;
+  return 1;
+}
+
+void aqx_page_bitmap_free(aqx_page_bitmap *bmp)
+{
+  if (!bmp) return;
+  if (bmp->pixels) free(bmp->pixels);
+  bmp->pixels = NULL;
+  bmp->width = bmp->height = 0;
+}

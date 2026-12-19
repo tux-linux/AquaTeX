@@ -1,0 +1,51 @@
+/* Headless test for the AquaTeX compile client. */
+#include <stdio.h>
+#include <stdlib.h>
+#include "aqx_compile.h"
+
+int main(int argc, char **argv)
+{
+  aqx_compile_result r;
+  const char *engine, *doc, *texmf;
+  unsigned char *override = 0;
+  size_t override_len = 0;
+  FILE *f;
+  if (argc < 3)
+  {
+    fprintf(stderr, "usage: %s engine doc.tex [texmf] [override.tex]\n", argv[0]);
+    return 2;
+  }
+  engine = argv[1];
+  doc = argv[2];
+  texmf = argc > 3 ? argv[3] : getenv("AQ_TEXMF");
+  if (argc > 4)
+  {
+    long sz;
+    f = fopen(argv[4], "rb");
+    if (!f) { perror(argv[4]); return 1; }
+    fseek(f, 0, SEEK_END); sz = ftell(f); rewind(f);
+    override = (unsigned char *)malloc((size_t)sz);
+    if (!override || fread(override, 1, (size_t)sz, f) != (size_t)sz)
+    { fprintf(stderr, "read failed\n"); return 1; }
+    fclose(f);
+    override_len = (size_t)sz;
+  }
+  if (aqx_compile(engine, doc, argc > 4 ? doc : NULL, override, override_len,
+                  texmf, &r) != 0)
+  {
+    fprintf(stderr, "compile setup failed: %s\n", r.error ? r.error : "?");
+    return 1;
+  }
+  fprintf(stderr, "ok=%d exit=%d xdv=%lu log=%lu error=%s\n",
+          r.ok, r.exit_code, (unsigned long)r.xdv_len,
+          (unsigned long)r.log_len, r.error ? r.error : "(none)");
+  if (r.xdv)
+  {
+    f = fopen("/tmp/aqx-compile-test.xdv", "wb");
+    if (f) { fwrite(r.xdv, 1, r.xdv_len, f); fclose(f); }
+  }
+  if (r.log) fwrite(r.log, 1, r.log_len, stderr);
+  if (override) free(override);
+  aqx_compile_result_free(&r);
+  return 0;
+}
