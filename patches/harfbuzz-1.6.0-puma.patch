@@ -1,0 +1,634 @@
+diff -ru hb-pristine/src/hb-blob.cc hb-rel/src/hb-blob.cc
+--- hb-pristine/src/hb-blob.cc	2017-10-13 06:58:06
++++ hb-rel/src/hb-blob.cc	2026-12-18 22:13:57
+@@ -405,27 +405,23 @@
+ #endif
+ 
+   if ((uintptr_t) -1L == pagesize) {
+-    DEBUG_MSG_FUNC (BLOB, blob, "failed to get pagesize: %s", strerror (errno));
++
+     return false;
+   }
+-  DEBUG_MSG_FUNC (BLOB, blob, "pagesize is %lu", (unsigned long) pagesize);
+ 
++
+   mask = ~(pagesize-1);
+   addr = (const char *) (((uintptr_t) blob->data) & mask);
+   length = (const char *) (((uintptr_t) blob->data + blob->length + pagesize-1) & mask)  - addr;
+-  DEBUG_MSG_FUNC (BLOB, blob,
+-		  "calling mprotect on [%p..%p] (%lu bytes)",
+-		  addr, addr+length, (unsigned long) length);
++
+   if (-1 == mprotect ((void *) addr, length, PROT_READ | PROT_WRITE)) {
+-    DEBUG_MSG_FUNC (BLOB, blob, "mprotect failed: %s", strerror (errno));
++
+     return false;
+   }
+ 
+   blob->mode = HB_MEMORY_MODE_WRITABLE;
+ 
+-  DEBUG_MSG_FUNC (BLOB, blob,
+-		  "successfully made [%p..%p] (%lu bytes) writable\n",
+-		  addr, addr+length, (unsigned long) length);
++
+   return true;
+ #else
+   return false;
+@@ -435,13 +431,13 @@
+ static bool
+ _try_writable_inplace (hb_blob_t *blob)
+ {
+-  DEBUG_MSG_FUNC (BLOB, blob, "making writable inplace\n");
+ 
++
+   if (_try_make_writable_inplace_unix (blob))
+     return true;
+ 
+-  DEBUG_MSG_FUNC (BLOB, blob, "making writable -> FAILED\n");
+ 
++
+   /* Failed to make writable inplace, mark that */
+   blob->mode = HB_MEMORY_MODE_READONLY;
+   return false;
+@@ -463,15 +459,15 @@
+     return true;
+ 
+ 
+-  DEBUG_MSG_FUNC (BLOB, blob, "current data is -> %p\n", blob->data);
+ 
++
+   char *new_data;
+ 
+   new_data = (char *) malloc (blob->length);
+   if (unlikely (!new_data))
+     return false;
+ 
+-  DEBUG_MSG_FUNC (BLOB, blob, "dupped successfully -> %p\n", blob->data);
++
+ 
+   memcpy (new_data, blob->data, blob->length);
+   _hb_blob_destroy_user_data (blob);
+diff -ru hb-pristine/src/hb-coretext.cc hb-rel/src/hb-coretext.cc
+--- hb-pristine/src/hb-coretext.cc	2017-10-13 06:58:06
++++ hb-rel/src/hb-coretext.cc	2026-12-18 22:13:57
+@@ -144,14 +144,14 @@
+     unsigned int blob_length;
+     const char *blob_data = hb_blob_get_data (blob, &blob_length);
+     if (unlikely (!blob_length))
+-      DEBUG_MSG (CORETEXT, face, "Face has empty blob");
+ 
++
+     CGDataProviderRef provider = CGDataProviderCreateWithData (blob, blob_data, blob_length, &release_data);
+     if (likely (provider))
+     {
+       cg_font = CGFontCreateWithDataProvider (provider);
+       if (unlikely (!cg_font))
+-	DEBUG_MSG (CORETEXT, face, "Face CGFontCreateWithDataProvider() failed");
++
+       CGDataProviderRelease (provider);
+     }
+   }
+@@ -189,7 +189,7 @@
+     ct_font = CTFontCreateWithGraphicsFont (cg_font, font_size, NULL, NULL);
+ 
+   if (unlikely (!ct_font)) {
+-    DEBUG_MSG (CORETEXT, cg_font, "Font CTFontCreateWithGraphicsFont() failed");
++
+     return NULL;
+   }
+ 
+@@ -235,13 +235,13 @@
+         ct_font = new_ct_font;
+       } else {
+         CFRelease (new_ct_font);
+-        DEBUG_MSG (CORETEXT, ct_font, "Discarding reconfigured CTFont, location changed.");
++
+       }
+       if (new_url)
+         CFRelease (new_url);
+     }
+     else
+-      DEBUG_MSG (CORETEXT, ct_font, "Font copy with empty cascade list failed");
++
+   }
+ 
+   if (original_url)
+@@ -256,7 +256,7 @@
+ 
+   if (unlikely (!cg_font))
+   {
+-    DEBUG_MSG (CORETEXT, face, "CGFont creation failed..");
++
+     return NULL;
+   }
+ 
+@@ -295,7 +295,7 @@
+ 
+   if (unlikely (!ct_font))
+   {
+-    DEBUG_MSG (CORETEXT, font, "CGFont creation failed..");
++
+     return NULL;
+   }
+ 
+@@ -779,7 +779,7 @@
+ 
+ #define FAIL(...) \
+   HB_STMT_START { \
+-    DEBUG_MSG (CORETEXT, NULL, __VA_ARGS__); \
++ \
+     ret = false; \
+     goto fail; \
+   } HB_STMT_END;
+@@ -791,7 +791,7 @@
+   if (0)
+   {
+ resize_and_retry:
+-    DEBUG_MSG (CORETEXT, buffer, "Buffer resize");
++
+     /* string_ref uses the scratch-buffer for backing store, and line references
+      * string_ref (via attr_string).  We must release those before resizing buffer. */
+     assert (string_ref);
+@@ -937,8 +937,8 @@
+ 
+     CFArrayRef glyph_runs = CTLineGetGlyphRuns (line);
+     unsigned int num_runs = CFArrayGetCount (glyph_runs);
+-    DEBUG_MSG (CORETEXT, NULL, "Num runs: %d", num_runs);
+ 
++
+     buffer->len = 0;
+     uint32_t status_and = ~0, status_or = 0;
+     double advances_so_far = 0;
+@@ -962,12 +962,12 @@
+       CTRunStatus run_status = CTRunGetStatus (run);
+       status_or  |= run_status;
+       status_and &= run_status;
+-      DEBUG_MSG (CORETEXT, run, "CTRunStatus: %x", run_status);
++
+       double run_advance = CTRunGetTypographicBounds (run, range_all, NULL, NULL, NULL);
+       if (HB_DIRECTION_IS_VERTICAL (buffer->props.direction))
+ 	  run_advance = -run_advance;
+-      DEBUG_MSG (CORETEXT, run, "Run advance: %g", run_advance);
+ 
++
+       /* CoreText does automatic font fallback (AKA "cascading") for  characters
+        * not supported by the requested font, and provides no way to turn it off,
+        * so we must detect if the returned run uses a font other than the requested
+@@ -1031,8 +1031,7 @@
+ 	if (!matched)
+ 	{
+ 	  CFRange range = CTRunGetStringRange (run);
+-          DEBUG_MSG (CORETEXT, run, "Run used fallback font: %ld..%ld",
+-		     range.location, range.location + range.length);
++
+ 	  if (!buffer->ensure_inplace (buffer->len + range.length))
+ 	    goto resize_and_retry;
+ 	  hb_glyph_info_t *info = buffer->info + buffer->len;
+diff -ru hb-pristine/src/hb-directwrite.cc hb-rel/src/hb-directwrite.cc
+--- hb-pristine/src/hb-directwrite.cc	2017-10-13 06:58:06
++++ hb-rel/src/hb-directwrite.cc	2026-12-18 22:13:57
+@@ -165,7 +165,7 @@
+ 
+ #define FAIL(...) \
+   HB_STMT_START { \
+-    DEBUG_MSG (DIRECTWRITE, NULL, __VA_ARGS__); \
++ \
+     return false; \
+   } HB_STMT_END;
+ 
+@@ -624,7 +624,7 @@
+ 
+ #define FAIL(...) \
+   HB_STMT_START { \
+-    DEBUG_MSG (DIRECTWRITE, NULL, __VA_ARGS__); \
++ \
+     return false; \
+   } HB_STMT_END;
+ 
+diff -ru hb-pristine/src/hb-ft.cc hb-rel/src/hb-ft.cc
+--- hb-pristine/src/hb-ft.cc	2017-10-13 06:58:06
++++ hb-rel/src/hb-ft.cc	2026-12-18 22:13:57
+@@ -722,8 +722,8 @@
+   unsigned int blob_length;
+   const char *blob_data = hb_blob_get_data (blob, &blob_length);
+   if (unlikely (!blob_length))
+-    DEBUG_MSG (FT, font, "Font face has empty blob");
+ 
++
+   FT_Face ft_face = NULL;
+   FT_Error err = FT_New_Memory_Face (get_ft_library (),
+ 				     (const FT_Byte *) blob_data,
+@@ -733,7 +733,7 @@
+ 
+   if (unlikely (err)) {
+     hb_blob_destroy (blob);
+-    DEBUG_MSG (FT, font, "Font face FT_New_Memory_Face() failed");
++
+     return;
+   }
+ 
+diff -ru hb-pristine/src/hb-object-private.hh hb-rel/src/hb-object-private.hh
+--- hb-pristine/src/hb-object-private.hh	2017-10-13 06:58:06
++++ hb-rel/src/hb-object-private.hh	2026-12-18 22:13:57
+@@ -117,10 +117,7 @@
+ template <typename Type>
+ static inline void hb_object_trace (const Type *obj, const char *function)
+ {
+-  DEBUG_MSG (OBJECT, (void *) obj,
+-	     "%s refcount=%d",
+-	     function,
+-	     obj ? obj->header.ref_count.get_unsafe () : 0);
++
+ }
+ 
+ template <typename Type>
+diff -ru hb-pristine/src/hb-open-type-private.hh hb-rel/src/hb-open-type-private.hh
+--- hb-pristine/src/hb-open-type-private.hh	2017-10-13 06:58:06
++++ hb-rel/src/hb-open-type-private.hh	2026-12-18 22:13:57
+@@ -220,18 +220,13 @@
+     this->edit_count = 0;
+     this->debug_depth = 0;
+ 
+-    DEBUG_MSG_LEVEL (SANITIZE, start, 0, +1,
+-		     "start [%p..%p] (%lu bytes)",
+-		     this->start, this->end,
+-		     (unsigned long) (this->end - this->start));
++
+   }
+ 
+   inline void end_processing (void)
+   {
+-    DEBUG_MSG_LEVEL (SANITIZE, this->start, 0, -1,
+-		     "end [%p..%p] %u edit requests",
+-		     this->start, this->end, this->edit_count);
+ 
++
+     hb_blob_destroy (this->blob);
+     this->blob = NULL;
+     this->start = this->end = NULL;
+@@ -242,12 +237,8 @@
+     const char *p = (const char *) base;
+     bool ok = this->start <= p && p <= this->end && (unsigned int) (this->end - p) >= len;
+ 
+-    DEBUG_MSG_LEVEL (SANITIZE, p, this->debug_depth+1, 0,
+-       "check_range [%p..%p] (%d bytes) in [%p..%p] -> %s",
+-       p, p + len, len,
+-       this->start, this->end,
+-       ok ? "OK" : "OUT-OF-RANGE");
+ 
++
+     return likely (ok);
+   }
+ 
+@@ -258,12 +249,8 @@
+     unsigned int array_size = record_size * len;
+     bool ok = !overflows && this->check_range (base, array_size);
+ 
+-    DEBUG_MSG_LEVEL (SANITIZE, p, this->debug_depth+1, 0,
+-       "check_array [%p..%p] (%d*%d=%d bytes) in [%p..%p] -> %s",
+-       p, p + (record_size * len), record_size, len, (unsigned int) array_size,
+-       this->start, this->end,
+-       overflows ? "OVERFLOWS" : ok ? "OK" : "OUT-OF-RANGE");
+ 
++
+     return likely (ok);
+   }
+ 
+@@ -281,13 +268,8 @@
+     const char *p = (const char *) base;
+     this->edit_count++;
+ 
+-    DEBUG_MSG_LEVEL (SANITIZE, p, this->debug_depth+1, 0,
+-       "may_edit(%u) [%p..%p] (%d bytes) in [%p..%p] -> %s",
+-       this->edit_count,
+-       p, p + len, len,
+-       this->start, this->end,
+-       this->writable ? "GRANTED" : "DENIED");
+ 
++
+     return this->writable;
+   }
+ 
+@@ -322,8 +304,8 @@
+     c->init (blob);
+ 
+   retry:
+-    DEBUG_MSG_FUNC (SANITIZE, c->start, "start");
+ 
++
+     c->start_processing ();
+ 
+     if (unlikely (!c->start)) {
+@@ -336,13 +318,13 @@
+     sane = t->sanitize (c);
+     if (sane) {
+       if (c->edit_count) {
+-	DEBUG_MSG_FUNC (SANITIZE, c->start, "passed first round with %d edits; going for second round", c->edit_count);
+ 
++
+         /* sanitize again to ensure no toe-stepping */
+         c->edit_count = 0;
+ 	sane = t->sanitize (c);
+ 	if (c->edit_count) {
+-	  DEBUG_MSG_FUNC (SANITIZE, c->start, "requested %d edits in second round; FAILLING", c->edit_count);
++
+ 	  sane = false;
+ 	}
+       }
+@@ -355,7 +337,7 @@
+ 	if (c->start) {
+ 	  c->writable = true;
+ 	  /* ok, we made it writable by relocating.  try again */
+-	  DEBUG_MSG_FUNC (SANITIZE, c->start, "retry");
++
+ 	  goto retry;
+ 	}
+       }
+@@ -363,7 +345,7 @@
+ 
+     c->end_processing ();
+ 
+-    DEBUG_MSG_FUNC (SANITIZE, c->start, sane ? "PASSED" : "FAILED");
++
+     if (sane)
+       return blob;
+     else {
+@@ -411,21 +393,14 @@
+   template <typename Type>
+   inline Type *start_serialize (void)
+   {
+-    DEBUG_MSG_LEVEL (SERIALIZE, this->start, 0, +1,
+-		     "start [%p..%p] (%lu bytes)",
+-		     this->start, this->end,
+-		     (unsigned long) (this->end - this->start));
+ 
++
+     return start_embed<Type> ();
+   }
+ 
+   inline void end_serialize (void)
+   {
+-    DEBUG_MSG_LEVEL (SERIALIZE, this->start, 0, -1,
+-		     "end [%p..%p] serialized %d bytes; %s",
+-		     this->start, this->end,
+-		     (int) (this->head - this->start),
+-		     this->ran_out_of_room ? "RAN OUT OF ROOM" : "did not ran out of room");
++
+ 
+   }
+ 
+diff -ru hb-pristine/src/hb-ot-shape-complex-arabic-win1256.hh hb-rel/src/hb-ot-shape-complex-arabic-win1256.hh
+--- hb-pristine/src/hb-ot-shape-complex-arabic-win1256.hh	2017-10-13 06:58:06
++++ hb-rel/src/hb-ot-shape-complex-arabic-win1256.hh	2026-12-18 22:13:57
+@@ -72,7 +72,7 @@
+  * commas will throw off the preprocessor.  The solution is to wrap
+  * the passed-in argument in OT_LIST() before passing to the next macro.
+  * Unfortunately this trick requires vararg macros. */
+-#define OT_LIST(...) __VA_ARGS__
++#define OT_LIST(a) a
+ 
+ 
+ /*
+diff -ru hb-pristine/src/hb-ot-shape-complex-arabic.cc hb-rel/src/hb-ot-shape-complex-arabic.cc
+--- hb-pristine/src/hb-ot-shape-complex-arabic.cc	2017-10-13 06:58:06
++++ hb-rel/src/hb-ot-shape-complex-arabic.cc	2026-12-18 22:13:57
+@@ -532,12 +532,11 @@
+       }
+       i++; // Don't touch i again.
+ 
+-      DEBUG_MSG (ARABIC, NULL, "%s stretch at (%d,%d,%d)",
+-		 step == MEASURE ? "measuring" : "cutting", context, start, end);
+-      DEBUG_MSG (ARABIC, NULL, "rest of word:    count=%d width %d", start - context, w_total);
+-      DEBUG_MSG (ARABIC, NULL, "fixed tiles:     count=%d width=%d", n_fixed, w_fixed);
+-      DEBUG_MSG (ARABIC, NULL, "repeating tiles: count=%d width=%d", n_repeating, w_repeating);
+ 
++
++
++
++
+       /* Number of additional times to repeat each repeating tile. */
+       int n_copies = 0;
+ 
+@@ -559,7 +558,7 @@
+       if (step == MEASURE)
+       {
+ 	extra_glyphs_needed += n_copies * n_repeating;
+-	DEBUG_MSG (ARABIC, NULL, "will add extra %d copies of repeating tiles", n_copies);
++
+       }
+       else
+       {
+@@ -572,8 +571,7 @@
+ 	  if (info[k - 1].arabic_shaping_action() == STCH_REPEATING)
+ 	    repeat += n_copies;
+ 
+-	  DEBUG_MSG (ARABIC, NULL, "appending %d copies of glyph %d; j=%d",
+-		     repeat, info[k - 1].codepoint, j);
++
+ 	  for (unsigned int n = 0; n < repeat; n++)
+ 	  {
+ 	    x_offset -= width;
+@@ -649,11 +647,11 @@
+   unsigned int i = start;
+   for (unsigned int cc = 220; cc <= 230; cc += 10)
+   {
+-    DEBUG_MSG (ARABIC, buffer, "Looking for %d's starting at %d\n", cc, i);
++
+     while (i < end && info_cc(info[i]) < cc)
+       i++;
+-    DEBUG_MSG (ARABIC, buffer, "Looking for %d's stopped at %d\n", cc, i);
+ 
++
+     if (i == end)
+       break;
+ 
+@@ -667,13 +665,13 @@
+     unsigned int j = i;
+     while (j < end && info_is_mcm (info[j]))
+       j++;
+-    DEBUG_MSG (ARABIC, buffer, "Found %d's from %d to %d\n", cc, i, j);
+ 
++
+     if (i == j)
+       continue;
+ 
+     /* Shift it! */
+-    DEBUG_MSG (ARABIC, buffer, "Shifting %d's: %d %d\n", cc, i, j);
++
+     hb_glyph_info_t temp[HB_OT_SHAPE_COMPLEX_MAX_COMBINING_MARKS];
+     assert (j - i <= ARRAY_LENGTH (temp));
+     buffer->merge_clusters (start, j);
+diff -ru hb-pristine/src/hb-private.hh hb-rel/src/hb-private.hh
+--- hb-pristine/src/hb-private.hh	2017-10-13 06:58:06
++++ hb-rel/src/hb-private.hh	2026-12-18 22:18:29
+@@ -74,7 +74,7 @@
+ /* Compiler attributes */
+ 
+ 
+-#if (defined(__GNUC__) || defined(__clang__)) && defined(__OPTIMIZE__)
++#if (defined(__GNUC__) && (__GNUC__ >= 3)) && defined(__OPTIMIZE__)
+ #define likely(expr) (__builtin_expect (!!(expr), 1))
+ #define unlikely(expr) (__builtin_expect (!!(expr), 0))
+ #else
+@@ -227,8 +227,7 @@
+ 
+ 
+ #undef  ARRAY_LENGTH
+-template <typename Type, unsigned int n>
+-static inline unsigned int ARRAY_LENGTH (const Type (&)[n]) { return n; }
++#define ARRAY_LENGTH(__array) ((unsigned int) (sizeof (__array) / sizeof (__array[0])))
+ /* A const version, but does not detect erratically being called on pointers. */
+ #define ARRAY_LENGTH_CONST(__array) ((signed int) (sizeof (__array) / sizeof (__array[0])))
+ 
+@@ -765,9 +764,6 @@
+ 		  const char *message HB_UNUSED,
+ 		  ...) {}
+ 
+-#define DEBUG_MSG_LEVEL(WHAT, OBJ, LEVEL, LEVEL_DIR, ...)	_hb_debug_msg<HB_DEBUG_##WHAT> (#WHAT, (OBJ), NULL,    true, (LEVEL), (LEVEL_DIR), __VA_ARGS__)
+-#define DEBUG_MSG(WHAT, OBJ, ...) 				_hb_debug_msg<HB_DEBUG_##WHAT> (#WHAT, (OBJ), NULL,    false, 0, 0, __VA_ARGS__)
+-#define DEBUG_MSG_FUNC(WHAT, OBJ, ...)				_hb_debug_msg<HB_DEBUG_##WHAT> (#WHAT, (OBJ), HB_FUNC, false, 0, 0, __VA_ARGS__)
+ 
+ 
+ /*
+diff -ru hb-pristine/src/hb-shape-plan.cc hb-rel/src/hb-shape-plan.cc
+--- hb-pristine/src/hb-shape-plan.cc	2017-10-13 06:58:06
++++ hb-rel/src/hb-shape-plan.cc	2026-12-18 22:13:57
+@@ -43,12 +43,8 @@
+ 		    unsigned int        num_coords,
+ 		    const char * const *shaper_list)
+ {
+-  DEBUG_MSG_FUNC (SHAPE_PLAN, shape_plan,
+-		  "num_features=%d num_coords=%d shaper_list=%p",
+-		  num_user_features,
+-		  num_coords,
+-		  shaper_list);
+ 
++
+   const hb_shaper_pair_t *shapers = _hb_shapers_get ();
+ 
+ #define HB_SHAPER_PLAN(shaper) \
+@@ -128,13 +124,8 @@
+ 		       unsigned int                   num_coords,
+ 		       const char * const            *shaper_list)
+ {
+-  DEBUG_MSG_FUNC (SHAPE_PLAN, NULL,
+-		  "face=%p num_features=%d num_coords=%d shaper_list=%p",
+-		  face,
+-		  num_user_features,
+-		  num_coords,
+-		  shaper_list);
+ 
++
+   hb_shape_plan_t *shape_plan;
+   hb_feature_t *features = NULL;
+   int *coords = NULL;
+@@ -321,12 +312,8 @@
+ 		       const hb_feature_t *features,
+ 		       unsigned int        num_features)
+ {
+-  DEBUG_MSG_FUNC (SHAPE_PLAN, shape_plan,
+-		  "num_features=%d shaper_func=%p, shaper_name=%s",
+-		  num_features,
+-		  shape_plan->shaper_func,
+-		  shape_plan->shaper_name);
+ 
++
+   if (unlikely (!buffer->len))
+     return true;
+ 
+@@ -483,12 +470,8 @@
+ 			      unsigned int                   num_coords,
+ 			      const char * const            *shaper_list)
+ {
+-  DEBUG_MSG_FUNC (SHAPE_PLAN, NULL,
+-		  "face=%p num_features=%d shaper_list=%p",
+-		  face,
+-		  num_user_features,
+-		  shaper_list);
+ 
++
+   hb_shape_plan_proposal_t proposal = {
+     *props,
+     shaper_list,
+@@ -526,7 +509,7 @@
+     for (hb_face_t::plan_node_t *node = cached_plan_nodes; node; node = node->next)
+       if (hb_shape_plan_matches (node->shape_plan, &proposal))
+       {
+-        DEBUG_MSG_FUNC (SHAPE_PLAN, node->shape_plan, "fulfilled from cache");
++
+         return hb_shape_plan_reference (node->shape_plan);
+       }
+ 
+@@ -559,7 +542,7 @@
+     free (node);
+     goto retry;
+   }
+-  DEBUG_MSG_FUNC (SHAPE_PLAN, shape_plan, "inserted into cache");
++
+ 
+   return hb_shape_plan_reference (shape_plan);
+ }
+diff -ru hb-pristine/src/hb-uniscribe.cc hb-rel/src/hb-uniscribe.cc
+--- hb-pristine/src/hb-uniscribe.cc	2017-10-13 06:58:06
++++ hb-rel/src/hb-uniscribe.cc	2026-12-18 22:13:57
+@@ -217,7 +217,7 @@
+ 	!this->ScriptShapeOpenType   ||
+ 	!this->ScriptPlaceOpenType)
+     {
+-      DEBUG_MSG (UNISCRIBE, NULL, "OpenType versions of functions not found; falling back.");
++
+       this->ScriptItemizeOpenType = hb_ScriptItemizeOpenType;
+       this->ScriptShapeOpenType   = hb_ScriptShapeOpenType;
+       this->ScriptPlaceOpenType   = hb_ScriptPlaceOpenType;
+@@ -446,8 +446,8 @@
+ 
+   hb_blob_t *blob = hb_face_reference_blob (face);
+   if (unlikely (!hb_blob_get_length (blob)))
+-    DEBUG_MSG (UNISCRIBE, face, "Face has empty blob");
+ 
++
+   blob = _hb_rename_font (blob, data->face_name);
+   if (unlikely (!blob))
+   {
+@@ -461,7 +461,7 @@
+ 				   0, &num_fonts_installed);
+   if (unlikely (!data->fh))
+   {
+-    DEBUG_MSG (UNISCRIBE, face, "Face AddFontMemResourceEx() failed");
++
+     free (data);
+     return NULL;
+   }
+@@ -528,20 +528,20 @@
+   data->hdc = GetDC (NULL);
+ 
+   if (unlikely (!populate_log_font (&data->log_font, font, font_size))) {
+-    DEBUG_MSG (UNISCRIBE, font, "Font populate_log_font() failed");
++
+     _hb_uniscribe_shaper_font_data_destroy (data);
+     return NULL;
+   }
+ 
+   data->hfont = CreateFontIndirectW (&data->log_font);
+   if (unlikely (!data->hfont)) {
+-    DEBUG_MSG (UNISCRIBE, font, "Font CreateFontIndirectW() failed");
++
+     _hb_uniscribe_shaper_font_data_destroy (data);
+      return NULL;
+   }
+ 
+   if (!SelectObject (data->hdc, data->hfont)) {
+-    DEBUG_MSG (UNISCRIBE, font, "Font SelectObject() failed");
++
+     _hb_uniscribe_shaper_font_data_destroy (data);
+      return NULL;
+   }
+@@ -738,7 +738,7 @@
+ 
+ #define FAIL(...) \
+   HB_STMT_START { \
+-    DEBUG_MSG (UNISCRIBE, NULL, __VA_ARGS__); \
++ \
+     return false; \
+   } HB_STMT_END;
+ 

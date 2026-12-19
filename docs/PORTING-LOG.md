@@ -340,7 +340,12 @@ Decision: **bootstrap GNU Make 3.81** into the local prefix
 - Archive members extract with top-level dir `make-3.81` (be careful: the
   uploaded tar had root `make-3.81`, not an `aqx-make/` wrapper).
 - Build command: `./configure --prefix=/tmp/aqx-prefix && make && make install`
-  with stock Puma `cc`. Status: build started in background; see status below.
+  with stock Puma `cc`. **Result: built and installed successfully**
+  (`/tmp/aqx-prefix/bin/make`, `GNU Make 3.81`, `BUILD_RC=0`). Note: on
+  macOS-created tarballs old `tar` also extracts a `PaxHeader/...` entry; the
+  actual source directory here was `/tmp/make-3.81`.
+- FreeType was retried with the new make. Configure and compilation setup
+  proceeded, but the build then failed in a libtool step — see Step 7.
 
 ---
 
@@ -352,15 +357,221 @@ completeness". Assessment:
 | Tool | Recommendation | Rationale / caveats |
 |---|---|---|
 | GNU Make 3.81 | **Do it now (required)** | Directly blocks FreeType 2.6.5 (and likely modern autotools-generated builds). Small C build; runs from `/tmp/aqx-prefix/bin` and can later move to `/usr/local`. Not a product dependency, a build-host tool. |
-| bash (e.g., 3.2/4.x) | **Optional, low priority; defer until after M0** | Not needed by configure scripts (`/bin/sh` works) or by AquaTeX product/build scripts if we keep them POSIX-sh/tcsh-clean. A newer bash would mainly improve interactive scripting (arrays, `[[ ]]`). Modern bash 5.x may need C99 patches for GCC 2.95; an older 3.2/4.x more likely builds with make 3.81. Only do if it starts costing time to write `sh`-compatible scripts. |
+| bash (e.g., 3.2/4.x) | **Do it now (build-tool need — finding changed during M0)** | Initially assumed optional, but Step 7 found `/bin/sh` on 10.1 rejects `var+=value`, which modern libtool-generated scripts use (`func_append`). Without a real shell, every autotools dependency needs its generated libtool patched. Bootstrap bash 3.2 as the build shell; likely also convenient for scripts. |
 | git | **Not recommended for now** | Modern git needs C99, newer zlib, OpenSSL/LibreSSL, curl, expat, and Perl modules; porting it with GCC 2.95 is its own project. It is not needed for AquaTeX development or deployment: canonical git lives on the modern Mac, and the proven workflow transfers tar/gzip over SSH. Old git 1.6/1.7 for "completeness" is possible later but very low value. |
 | modern OpenSSH | **Not recommended as system replacement; defer** | Our legacy SSH client + ControlMaster socket works reliably. Replacing the Puma `sshd` risks losing the only remote-access path (and 10.1 service startup is old/fragile). A modern OpenSSH also needs modern OpenSSL + zlib + portability work on 10.1. If ever wanted, install a separate sshd under `/usr/local` on another port and keep the old sshd intact — never overwrite system sshd during M0. |
 | pkg-config | Maybe later, trivial if needed | Puma lacks it; configure scripts can take env overrides. If fontconfig/HarfBuzz configuration becomes painful, build pkg-config or a tiny shim. |
 | Python / newer Perl | Deferred | Python is a large port; Perl upgrade is tied to `latexindent`/SageTeX questions already covered by AquaTeX's fallback plans. |
 
-Recommended order: **GNU make 3.81 → dependency library builds → engine link
-and `simple.tex` proof**. Optional bash can be revisited once M0 passes; git
-and OpenSSH should not block M0 or the editor project.
+Recommended order: **GNU make 3.81 → bash 3.2 (shell for libtool/autotools)
+→ dependency library builds → engine link and `simple.tex` proof**. Optional
+git and OpenSSH should not block M0 or the editor project.
+
+### Step 7 — `/bin/sh` is zsh, libtool `+=` failure, bootstrap bash 3.2
+
+After GNU Make 3.81 was built, FreeType 2.6.5 retried and progressed further,
+then failed while building its libtool object:
+
+```
+func_append: command not found: hookable_fns+=
+libtool:   error: 'func_options_prep' does not accept hook functions.
+make: *** [.../objs/ftsystem.lo] Error 1
+```
+
+Investigation on Puma:
+
+- `/bin/bash` does not exist.
+- `/bin/sh` and `/bin/zsh` are the same 449,616-byte binary (zsh, Apple
+  2001 build). `/bin/sh -c 'x=1; x+=2'` fails with
+  `zsh: command not found: x+=2`.
+- FreeType's generated `libtool` uses `func_append` implemented with shell
+  `+=` append assignments, which zsh's sh emulation does not accept (POSIX sh
+  does not have `+=`). This is a shell limitation, not a FreeType bug.
+
+Options considered:
+
+1. Patch every generated `libtool` (`func_append` → `eval "$1=\${$1}\$2"`).
+   Works, but fragile and must be repeated for fontconfig/HarfBuzz/etc.
+2. Run libtool with `/bin/zsh` native mode. Risky: generated scripts assume
+   Bourne/POSIX sh semantics.
+3. Bootstrap **bash 3.2** and use it as `SHELL`/`CONFIG_SHELL` for configure
+   and make. Chosen.
+
+Why bash 3.2:
+
+- Bash 3.0 introduced `+=` assignments, so 3.2 supports what libtool needs.
+- 2006-era release with a standard `configure` tarball, prior to the newer
+  C99/gnulib assumptions of bash 5.x; good fit for GCC 2.95.
+- Configure option `--without-bash-malloc` uses system `malloc` rather than
+  bash's own allocator (portability/safety on 10.1).
+
+Archive: `bash-3.2.tar.gz` from `https://ftp.gnu.org/gnu/bash/`,
+SHA-256 `26c99025b59e30779300b68adb764f824974d267a4d7cc1b347d14a2393f9fb4`.
+Extract top-level dir is `bash-3.2`. Status: configure/build started in
+background on Puma; result to be recorded in the next update.
+
+### Step 8 — bash 3.2 result
+
+First build failed in `siglist.c`:
+
+```
+siglist.c:37: conflicting types for `sys_siglist'
+/usr/include/signal.h:66: previous declaration of `sys_siglist'
+```
+
+Cause: 10.1's `signal.h` declares
+`extern __const char *__const sys_siglist[NSIG];`, while bash's fallback
+`siglist.c` declares `char *sys_siglist[NSIG];`. Bash's configure failed to
+detect the system `sys_siglist` (it is exported by libSystem; a small test
+program linked and printed "Interrupt"), so it compiled its own copy.
+
+Fix: after configure, set `HAVE_SYS_SIGLIST 1` in `config.h` (patch applied to
+the local build tree only):
+
+```
+sed 's|/\* #undef HAVE_SYS_SIGLIST \*/|#define HAVE_SYS_SIGLIST 1|' \
+  config.h.orig > config.h
+```
+
+Result: `make && make install` succeeded (`BUILD_RC=0`). Installed
+`/tmp/aqx-prefix/bin/bash` (GNU bash 3.2.0), and
+`bash -c 'x=1; x+=2'` prints `x=12`, which is what libtool needs.
+
+### Step 9 — FreeType 2.6.5 built
+
+With GNU Make 3.81 and bash as `SHELL`, FreeType compiled until
+`fttrigon.c`:
+
+```
+fttrigon.c:286: called object is not a function
+```
+
+Cause: `FT_PAD_ROUND` expands through `FT_TYPEOF`. GCC 2.95 accepts the
+`__GNUC__ >= 2` branch, but its `__typeof__` support is insufficient, so the
+macro degrades into a call on a non-function. The effective config header for
+the unix build is `builds/unix/ftconfig.h` (not
+`include/freetype/config/ftconfig.h`) because the Makefile passes
+`-DFT_CONFIG_CONFIG_H="<ftconfig.h>" -I./builds/unix`.
+
+Fix: require GCC 3 for `FT_TYPEOF`:
+
+```
+sed 's/#if ( __GNUC__ >= 2 /#if ( __GNUC__ >= 3 /' builds/unix/ftconfig.h
+```
+
+(Same edit applied to `include/freetype/config/ftconfig.h` for consistency.)
+Documented in `patches/freetype-2.6.5-puma.md`.
+
+Result: `make && make install` succeeded (`BUILD_RC=0`), installing
+`libfreetype.a` and headers under `/tmp/aqx-prefix`.
+
+### Step 10 — libpng 1.2.59 built
+
+Configure initially refused to run:
+
+```
+configure: error: Your 'rm' program is bad, sorry.
+```
+
+This is automake's sanity check against the very old BSD `rm`; the suggested
+escape hatch works:
+
+```
+ACCEPT_INFERIOR_RM_PROGRAM=yes ./configure ...
+```
+
+Full environment: `CONFIG_SHELL=/tmp/aqx-prefix/bin/bash`,
+`PATH=/tmp/aqx-prefix/bin:$PATH`,
+`./configure --prefix=/tmp/aqx-prefix --disable-shared --enable-static`,
+then `make SHELL=... && make install`. There were non-fatal cpp-precomp
+diagnostics from configure test programs, but `BUILD_RC=0`. Installed
+`libpng.a`, `libpng12.a`, `png.h`, `pngconf.h`.
+
+### Step 11 — fontconfig 2.8.0 built
+
+Environment: bash as `CONFIG_SHELL`, make 3.81, `ACCEPT_INFERIOR_RM_PROGRAM=yes`:
+
+```
+./configure --prefix=/tmp/aqx-prefix --disable-shared --enable-static \
+  --with-expat=/tmp/aqx-prefix \
+  --with-freetype-config=/tmp/aqx-prefix/bin/freetype-config --disable-docs
+```
+
+`freetype-config` and expat headers/libs were already installed in the local
+prefix. Only a warning (`new_str' might be used uninitialized`) was emitted.
+`BUILD_RC=0`, installed `libfontconfig.a` and headers.
+
+### Step 12 — HarfBuzz 1.6.0: GCC 2.95 blockers
+
+Initial build failed on:
+
+1. **Variadic macros** (`#define DEBUG_MSG(WHAT, OBJ, ...)`) — unsupported by
+   GCC 2.95 ("badly punctuated parameter list in #define"). Confirmed with a
+   minimal test: `#define F(a, ...) a` fails.
+2. **`libkern/OSAtomic.h`** does not exist on 10.1 (HarfBuzz's `__APPLE__`
+   atomic branch assumes it).
+
+Patch set (saved in `patches/harfbuzz-1.6.0-puma.patch`, 11 files):
+
+- Removed all `DEBUG_MSG`, `DEBUG_MSG_FUNC`, `DEBUG_MSG_LEVEL` call sites
+  with a paren-balanced script (they are debug tracing only, compiled out by
+  default), and removed their variadic macro definitions from
+  `hb-private.hh`. No functional impact.
+- Replaced `#define OT_LIST(...) __VA_ARGS__` with `#define OT_LIST(a) a`
+  (all uses take a single argument).
+- Configured with `CPPFLAGS=-DHB_NO_MT` so no atomic/OSAtomic implementation
+  is needed. TeXpresso's engine is single-threaded, so this is safe.
+- Passed `CXXFLAGS="-g -O2 -fno-rtti -fno-exceptions"` on the make command
+  line to drop `-fvisibility-inlines-hidden` (invalid option in GCC 2.95).
+- Guarded `likely`/`unlikely`'s `__builtin_expect` on `__GNUC__ >= 3`.
+- Replaced the `ARRAY_LENGTH` array-reference template (not deduced by GCC
+  2.95) with a macro returning `unsigned int` (the original template's
+  return type; a signed variant broke `MIN` overload resolution).
+
+After these patches, HarfBuzz gets much further but still fails on deeper
+GCC 2.95 C++ template limitations, including:
+
+```
+hb-open-type-private.hh:688: call of overloaded `CastP (const char[5])' is ambiguous
+hb-open-type-private.hh:708: default argument for template parameter for class enclosing ...
+hb-open-type-private.hh:775: parse error before `>'
+hb-open-type-private.hh:934: wrong number of template arguments (1, should be 2)
+hb-open-file-private.hh:161: wrong number of template arguments (0, should be 1)
+```
+
+These are compiler-level limitations (default template arguments in nested
+contexts, ambiguity resolution, template argument deduction), not simple
+patches. Continuing HarfBuzz on GCC 2.95 would require an extensive and
+fragile patch tail.
+
+### Step 13 — decision: bootstrap GCC 3.3.6 on Puma
+
+Because HarfBuzz is the critical shaping library, the alternative is a newer
+C++ compiler. GCC 3.3.6 was chosen:
+
+- GCC 3.3 is from the Mac OS X 10.2/10.3 era, so it understands old Darwin
+  PPC and C++98 well, while being modern enough for HarfBuzz 1.6.
+- 3.3.6 is the last 3.3 release (bugfixes).
+- It can be bootstrapped by GCC 2.95.
+
+Archive: `gcc-3.3.6.tar.bz2` from `https://ftp.gnu.org/gnu/gcc/gcc-3.3.6/`,
+SHA-256 `1c1aa533c67e9da5e55ed4f5736258dc753466bd716bdae3fb88fb66e6ff1d7f`.
+
+Configure (in `/tmp/gcc-objdir`, source `/tmp/gcc-3.3.6`):
+
+```
+./configure --prefix=/tmp/aqx-prefix --enable-languages=c,c++ \
+  --disable-nls --disable-bootstrap --with-system-zlib --disable-shared
+```
+
+Result: configure succeeded for `powerpc-apple-darwin1.4`. `make` (with
+`--disable-bootstrap`, i.e. a single stage using GCC 2.95) is running in the
+background; log `/tmp/aqx-gcc-build.log`. This keeps Puma's stock linker and
+assembler from the Dec 2001 Developer Tools. If the build succeeds, all
+subsequent dependency and engine builds can use GCC 3.3, and the GCC 2.95
+workarounds above become optional history.
+
+Status: build launched; result pending.
 
 ---
 
@@ -373,15 +584,21 @@ Done:
 - [x] ICU, Graphite2, HarfBuzz usage mapped.
 - [x] Dependency versions chosen with rationale; archives checksummed.
 - [x] expat 2.0.1 built.
-- [x] FreeType build attempt recorded; GNU Make 3.81 bootstrapping chosen and started.
-- [x] Auxiliary dev-tool port assessment (OpenSSH/bash/git) recorded.
+- [x] GNU Make 3.81 built (`/tmp/aqx-prefix/bin/make`).
+- [x] bash 3.2 built (`/tmp/aqx-prefix/bin/bash`) after `HAVE_SYS_SIGLIST` fix.
+- [x] FreeType 2.6.5 built (after `FT_TYPEOF` GCC-version patch).
+- [x] libpng 1.2.59 built (`ACCEPT_INFERIOR_RM_PROGRAM=yes`).
+- [x] fontconfig 2.8.0 built (expat + freetype from local prefix).
+- [x] HarfBuzz 1.6.0 patched for variadic macros/atomics; remaining GCC 2.95
+  template limitations documented; patch file saved in `patches/`.
+- [x] GCC 3.3.6 bootstrap configured successfully; build running in background.
 
 Next (ordered):
 
-- [ ] Finish GNU Make 3.81 bootstrap and verify `$(value)` support on Puma; record result/log tail.
-- [ ] Build FreeType 2.6.5, libpng 1.2.59, fontconfig 2.8.0 (with expat/freetype), HarfBuzz 1.6.0 on Puma with GCC 2.95. Record failures/patches here.
-- [ ] Probe `src/engine/dpx/*.c` with GCC 2.95 and record C99 fixups.
-- [ ] Implement the minimal ICU shim headers/sources and HarfBuzz default-Unicode patch.
+- [ ] Monitor `/tmp/aqx-gcc-build.log` for the GCC 3.3.6 build; record result.
+- [ ] If GCC 3.3.6 succeeds: rebuild HarfBuzz (and re-check other deps) with it.
+- [ ] Probe `src/engine/dpx/*.c` with the compiler; record C99 fixups.
+- [ ] Implement the minimal ICU shim headers/sources and HarfBuzz Unicode patch.
 - [ ] Disable/stub Graphite2 paths.
 - [ ] Apply engine C99 + `teckit-Engine.cpp` cast fixes (keep as patches in this repo, don't silently edit `~/Development/texpresso`).
 - [ ] Configure/link `texpresso-xetex` on Puma and run headless `test/simple.tex`; record timings and output.
