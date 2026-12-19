@@ -617,6 +617,28 @@ iterator, and an LTR-only bidi stub. Host-side verification:
 `clang -std=c89 -pedantic -Wall -Wextra` compiles it with no warnings. It has
 not yet been linked into the engine.
 
+### Step 16 — vendoring TeXpresso
+
+Decision (user-approved): TeXpresso is now a **vendored hard fork** at
+`vendor/texpresso` instead of an external checkout plus patches.
+
+- Base: local `~/Development/texpresso`, branch `tiger`, commit
+  `213d3aa8fd6d8d3ee34bd2a327b211df87d7089f` (2026-12-07, "Make it work with
+  nvim"), copied with `git archive` (tracked files only).
+- Provenance and working rules: `vendor/texpresso/UPSTREAM.md`.
+- Rationale: the port touches engine C sources, ICU replacement, Graphite2,
+  HarfBuzz, build flags and later the viewer protocol. A patch stack rebased
+  on fast-moving upstream is fragile; a pinned self-contained tree is
+  reproducible for Puma builds and AI handoff.
+- Third-party patches (HarfBuzz, FreeType) remain under `patches/`; our
+  compatibility sources remain under `compat/`.
+- The experimental work copy used for C89 checking (`/tmp/texp-work`) came
+  from the same commit, so its diffs apply to the vendor tree.
+
+Commit convention update: the author identity is per-model (this session:
+`SubQ Savant 1.4 Free <subq@users.noreply.github.com>`), committer
+`Nicolas Mailloux <nicolecrivain@gmail.com>`.
+
 ---
 
 ## Current M0 state / next steps

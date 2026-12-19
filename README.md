@@ -37,13 +37,14 @@ using the same source tree, in the same spirit as sibling project
 - `~/Development/AquaTerm` — existing Tiger/Puma native terminal. Its
   `DEVELOPMENT.md` contains the Puma/Tiger compatibility, build, debugging and
   SSH workflow lessons this project should reuse.
-- `~/Development/texpresso` — TeXpresso source; local branch `tiger` contains
-  the already-tested Tiger/PPC port and the PPC protocol fixes.
+- `vendor/texpresso` — vendored TeXpresso hard fork (base commit `213d3aa`
+  on branch `tiger`; provenance in `vendor/texpresso/UPSTREAM.md`). The
+  original working repo remains at `~/Development/texpresso` for history.
 - `~/Development/latex-docs` — sample LaTeX documents and the target
   `sagetex-functions/_preamble.tex`.
-- `~/Development/texpresso/EDITOR-PROTOCOL.md` — authoritative editor
-  protocol description.
-- `~/Development/texpresso/SERVER-PROTOCOL.md` — engine/server protocol.
+- `vendor/texpresso/EDITOR-PROTOCOL.md` — authoritative editor protocol
+  description.
+- `vendor/texpresso/SERVER-PROTOCOL.md` — engine/server protocol.
 
 ## Documentation map
 

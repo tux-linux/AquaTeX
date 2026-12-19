@@ -28,9 +28,11 @@ every command, result, version rationale and open item.
    dependency choices and exact Puma state.
 4. `~/Development/AquaTerm/DEVELOPMENT.md` — proven Puma/Tiger AppKit,
    build/debug/SSH workflow and caveats. Reuse its patterns and lessons.
-5. `~/Development/texpresso/EDITOR-PROTOCOL.md` — exact editor protocol.
-6. `~/Development/texpresso` branch `tiger` — tested Tiger/PPC TeXpresso
-   branch and its local modifications.
+5. `vendor/texpresso/EDITOR-PROTOCOL.md` — exact editor protocol.
+6. `vendor/texpresso` — vendored TeXpresso hard fork at base commit
+   `213d3aa8fd6d8d3ee34bd2a327b211df87d7089f` (branch `tiger`), already
+   containing the user's Tiger/PPC work. Provenance in
+   `vendor/texpresso/UPSTREAM.md`. This is the working source tree now.
 7. `~/Development/latex-docs/sagetex-functions/_preamble.tex` — target
    package set.
 
@@ -52,12 +54,16 @@ every command, result, version rationale and open item.
 - Keep the UI responsive on G3 hardware: no blocking compiles on the main
   thread; debounce TeXpresso edits (~150–300 ms); background project scanning.
 - Do not overwrite unknown user changes in `~/Development/texpresso` or
-  `~/Development/latex-docs`; these are existing working repos. Prefer a fork
-  or clearly documented branch/patch for backend changes.
-- Commit author/committer convention used in sibling repos:
-  author `DeepSeek v4.1 Flash 1214 <deepseek@users.noreply.github.com>`,
-  committer `Nicolas Mailloux <nicolecrivain@gmail.com>` (or current user
-  convention if told otherwise).
+  `~/Development/latex-docs`; these are existing working repos. TeXpresso is
+  now vendored at `vendor/texpresso` (base `213d3aa`): make fork changes there
+  and keep `vendor/texpresso/UPSTREAM.md` accurate. `~/Development/texpresso`
+  stays as historical reference.
+- Commit author/committer convention: the **author is the current model's
+  own authoring identity**, one per model, as
+  `<Model Name> <model@users.noreply.github.com>`; for this session:
+  `SubQ Savant 1.4 Free <subq@users.noreply.github.com>`. The committer is
+  `Nicolas Mailloux <nicolecrivain@gmail.com>`. Never reuse another model's
+  authoring name.
 
 ## Ordered next tasks
 
