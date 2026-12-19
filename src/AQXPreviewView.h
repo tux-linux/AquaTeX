@@ -2,7 +2,9 @@
  * AQXPreviewView.h -- native AppKit page preview.
  *
  * The view owns an aqx_xdv document rendered by the FreeType + CoreGraphics
- * shim and presents the current page inside the editor split view.
+ * shim and presents the current page inside the editor split view.  Pages are
+ * rasterized at the exact display scale and cropped to the visible rectangle,
+ * so zoomed text stays sharp instead of being stretched from a fixed bitmap.
  */
 #ifndef AQX_PREVIEW_VIEW_H
 #define AQX_PREVIEW_VIEW_H
@@ -20,6 +22,17 @@
     float pageHeight;
     float zoom;
     BOOL fitToWindow;
+    float panX;
+    float panY;
+    NSRect imageRect;
+    NSRect pageRect;
+    BOOL renderValid;
+    NSSize renderedBounds;
+    int renderedPage;
+    float renderedZoom;
+    BOOL renderedFit;
+    NSPoint dragPoint;
+    BOOL dragging;
 }
 
 - (void)setDocument:(aqx_xdv *)newDoc;

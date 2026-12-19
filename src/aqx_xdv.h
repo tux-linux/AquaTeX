@@ -36,6 +36,14 @@ int aqx_xdv_page_size(aqx_xdv *doc, int page, float *width, float *height,
    aqx_page_bitmap_free. Returns 0 on failure. */
 int aqx_xdv_render_page(aqx_xdv *doc, int page, float zoom,
                         aqx_page_bitmap *bmp);
+
+/* Render a rectangular region of a page.  Coordinates are in page points,
+   with (0,0) at the top-left corner.  The bitmap is rasterized at exactly
+   `zoom` pixels per point, so drawing it 1:1 gives sharp text even when the
+   page is zoomed in and only a crop is visible. */
+int aqx_xdv_render_page_region(aqx_xdv *doc, int page, float zoom,
+                               float x0, float y0, float x1, float y1,
+                               aqx_page_bitmap *bmp);
 void aqx_page_bitmap_free(aqx_page_bitmap *bmp);
 
 #endif /* AQX_XDV_H */

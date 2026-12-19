@@ -28,6 +28,7 @@
 
 - (id)initWithEnginePath:(NSString *)engine texmfRoot:(NSString *)texmf;
 - (void)showWindow;
+- (void)shutdown;
 - (void)openPath:(NSString *)path;
 - (void)newDocument:(id)sender;
 - (void)openDocument:(id)sender;

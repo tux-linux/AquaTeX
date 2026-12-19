@@ -235,9 +235,19 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     [self layoutViews];
 }
 
+- (void)shutdown
+{
+    if (debounceTimer) {
+        [debounceTimer invalidate];
+        debounceTimer = nil;
+    }
+    aqx_compile_shutdown();
+}
+
 - (void)windowWillClose:(NSNotification *)notification
 {
     (void)notification;
+    [self shutdown];
 }
 
 - (void)showWindow

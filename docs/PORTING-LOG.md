@@ -1359,3 +1359,47 @@ Validation on Puma:
   + compile the preview updated to the new content while the file on disk
   remained untouched. Screenshots were captured with `tools/puma-capture.c`
   (framebuffer PPM helper) and inspected.
+
+### Step 31 — Warm engine snapshot compiles and sharp zoom/crop preview
+
+Compile latency and preview sharpness were addressed together:
+
+- **Warm snapshot compiler (`src/aqx_compile.c`).** The engine process is
+  started once and its protocol is served by `aqx_compiler_open`.  When the
+  engine asks (via `READ`) for byte 0 of the absolute root document, that
+  request is left pending; the compiler has recorded a snapshot of all files
+  opened/read so far.  Each compile sends `FORK` on the parent channel, reads
+  the engine's `CHLD` answer (pid + passed socket fd) with `recvmsg` so the
+  `SCM_RIGHTS` control message is preserved, replies `DONE`, clones the saved
+  file table, substitutes the editor's in-memory source for the root path,
+  and serves the child until it closes the channel.  Generated `.xdv`/`.log`
+  bytes are collected exactly as before.  The next compile forks another
+  fresh child from the same paused parent.
+- The response format is `tag + payload` (no token) while engine queries are
+  `tag + uint32 token`; the server code was written against the engine
+  `texpresso_protocol.c`.  Plain `read()` silently discards `SCM_RIGHTS`, so
+  every engine read goes through `recvmsg`.
+- `tools/compile-test.c` and `tools/compile-vary-test.c` exercise repeated
+  compiles and verify that changing the in-memory source changes the XDV
+  (`cksum /tmp/aqx-vary-*.xdv` yields distinct CRCs).  First compile
+  (spawn + format warm-up) measured ~4.45 s wall on Puma; subsequent warm
+  forked compiles measured ~2.1–2.5 s wall, versus ~4.2 s for the old
+  spawn-per-compile path.  The paused engine parent stays alive with the
+  parsed format resident, and `-shutdown`/window close terminates/reaps it.
+- **Preview rendering at exact display scale (`src/aqx_xdv.c`,
+  `src/AQXPreviewView.m`).** The renderer gained
+  `aqx_xdv_render_page_region`, which rasterizes only the requested page
+  point rectangle (`x0,y0,x1,y1`) at the current display zoom instead of
+  rasterizing the whole page once at a fixed 2x and stretching/scaling it.
+  The preview now computes the visible pixel rectangle, snaps the page origin
+  to integer pixels, converts that rectangle back to page points, renders a
+  bitmap whose dimensions match the destination 1:1, and draws it with
+  `kCGInterpolationNone`.  Fit-to-window and zoom changes trigger a fresh
+  crop; mouse drag/scroll wheel pan the page; zooming in no longer produces
+  blurry upscaled glyphs.
+- Puma verification: rebuilt `AquaTeX.app` (C core GCC 3.3.6 + ObjC/link
+  stock `cc`), launched `simple.tex` through LaunchServices, captured the
+  framebuffer at fit (0.8005 px/pt) and after two Cmd+= zooms (1.2508
+  px/pt).  Zoomed screenshots show crop rendered from page points
+  (~72,133–540,659 at 1.25x) with crisp text; unsaved live edits update the
+  preview while the on-disk document remains untouched.

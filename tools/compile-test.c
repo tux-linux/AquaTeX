@@ -1,6 +1,7 @@
 /* Headless test for the AquaTeX compile client. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include "aqx_compile.h"
 
 int main(int argc, char **argv)
@@ -10,9 +11,14 @@ int main(int argc, char **argv)
   unsigned char *override = 0;
   size_t override_len = 0;
   FILE *f;
+  int repeat = 1;
+  int run;
+
   if (argc < 3)
   {
-    fprintf(stderr, "usage: %s engine doc.tex [texmf] [override.tex]\n", argv[0]);
+    fprintf(stderr,
+            "usage: %s engine doc.tex [texmf] [override.tex] [repeat]\n",
+            argv[0]);
     return 2;
   }
   engine = argv[1];
@@ -30,22 +36,38 @@ int main(int argc, char **argv)
     fclose(f);
     override_len = (size_t)sz;
   }
-  if (aqx_compile(engine, doc, argc > 4 ? doc : NULL, override, override_len,
-                  texmf, &r) != 0)
+  if (argc > 5)
   {
-    fprintf(stderr, "compile setup failed: %s\n", r.error ? r.error : "?");
-    return 1;
+    repeat = atoi(argv[5]);
+    if (repeat < 1) repeat = 1;
   }
-  fprintf(stderr, "ok=%d exit=%d xdv=%lu log=%lu error=%s\n",
-          r.ok, r.exit_code, (unsigned long)r.xdv_len,
-          (unsigned long)r.log_len, r.error ? r.error : "(none)");
-  if (r.xdv)
+
+  for (run = 1; run <= repeat; run++)
   {
-    f = fopen("/tmp/aqx-compile-test.xdv", "wb");
-    if (f) { fwrite(r.xdv, 1, r.xdv_len, f); fclose(f); }
+    clock_t t0 = clock();
+    int rc = aqx_compile(engine, doc, argc > 4 ? doc : NULL,
+                         override, override_len, texmf, &r);
+    double elapsed = (double)(clock() - t0) / (double)CLOCKS_PER_SEC;
+    if (rc != 0)
+    {
+      fprintf(stderr, "run %d compile setup failed: %s\n", run,
+              r.error ? r.error : "?");
+      return 1;
+    }
+    fprintf(stderr,
+            "run %d ok=%d exit=%d xdv=%lu log=%lu error=%s time=%.2fs\n",
+            run, r.ok, r.exit_code, (unsigned long)r.xdv_len,
+            (unsigned long)r.log_len, r.error ? r.error : "(none)",
+            elapsed);
+    if (r.xdv)
+    {
+      f = fopen("/tmp/aqx-compile-test.xdv", "wb");
+      if (f) { fwrite(r.xdv, 1, r.xdv_len, f); fclose(f); }
+    }
+    if (r.log) fwrite(r.log, 1, r.log_len, stderr);
+    aqx_compile_result_free(&r);
   }
-  if (r.log) fwrite(r.log, 1, r.log_len, stderr);
+  aqx_compile_shutdown();
   if (override) free(override);
-  aqx_compile_result_free(&r);
   return 0;
 }

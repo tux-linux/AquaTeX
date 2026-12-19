@@ -217,10 +217,11 @@ int aqx_xdv_page_size(aqx_xdv *doc, int page, float *width, float *height,
   return 1;
 }
 
-int aqx_xdv_render_page(aqx_xdv *doc, int page, float zoom,
-                        aqx_page_bitmap *bmp)
+int aqx_xdv_render_page_region(aqx_xdv *doc, int page, float zoom,
+                               float x0, float y0, float x1, float y1,
+                               aqx_page_bitmap *bmp)
 {
-  float pw, ph, z;
+  float pw, ph;
   int nw, nh;
   unsigned char *data;
   CGColorSpaceRef cs;
@@ -232,8 +233,14 @@ int aqx_xdv_render_page(aqx_xdv *doc, int page, float zoom,
   if (!aqx_xdv_page_size(doc, page, &pw, &ph, NULL)) return 0;
   if (zoom <= 0.01f) zoom = 1.0f;
 
-  nw = (int)(pw * zoom + 0.5f);
-  nh = (int)(ph * zoom + 0.5f);
+  if (x0 < 0.0f) x0 = 0.0f;
+  if (y0 < 0.0f) y0 = 0.0f;
+  if (x1 > pw) x1 = pw;
+  if (y1 > ph) y1 = ph;
+  if (x1 <= x0 || y1 <= y0) return 0;
+
+  nw = (int)((x1 - x0) * zoom + 0.5f);
+  nh = (int)((y1 - y0) * zoom + 0.5f);
   if (nw <= 0 || nh <= 0 || nw > 8000 || nh > 8000) return 0;
 
   data = (unsigned char *)calloc((size_t)nw * (size_t)nh, 4);
@@ -252,9 +259,11 @@ int aqx_xdv_render_page(aqx_xdv *doc, int page, float zoom,
 
   CGContextSetRGBFillColor(cg, 1, 1, 1, 1);
   CGContextFillRect(cg, CGRectMake(0, 0, (float)nw, (float)nh));
-  /* Render in page points with y growing downward into the y-up bitmap. */
+  /* Render page points with y growing downward into the y-up bitmap.  The
+     translation selects the requested crop and keeps the full-page pixel
+     grid aligned with the output grid. */
   CGContextConcatCTM(cg, CGAffineTransformMake(zoom, 0, 0, -zoom,
-                                               0, (float)ph * zoom));
+                                               -x0 * zoom, y1 * zoom));
   CGContextSetShouldAntialias(cg, 1);
   CGContextSaveGState(cg);
   dev = fz_new_cg_device(doc->ctx, cg);
@@ -264,11 +273,20 @@ int aqx_xdv_render_page(aqx_xdv *doc, int page, float zoom,
 
   CGContextRelease(cg);
   CGColorSpaceRelease(cs);
-  (void)z;
   bmp->width = nw;
   bmp->height = nh;
   bmp->pixels = data;
   return 1;
+}
+
+int aqx_xdv_render_page(aqx_xdv *doc, int page, float zoom,
+                        aqx_page_bitmap *bmp)
+{
+  float pw, ph;
+  if (!doc || !doc->dvi || !bmp) return 0;
+  if (!aqx_xdv_page_size(doc, page, &pw, &ph, NULL)) return 0;
+  return aqx_xdv_render_page_region(doc, page, zoom, 0.0f, 0.0f, pw, ph,
+                                    bmp);
 }
 
 void aqx_page_bitmap_free(aqx_page_bitmap *bmp)

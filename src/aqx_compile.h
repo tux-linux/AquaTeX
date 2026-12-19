@@ -5,16 +5,22 @@
  * protocol in-process, and returns the generated XDV bytes.  The document
  * source can be supplied as an in-memory override so unsaved editor contents
  * are previewed without writing to disk.
+ *
+ * The protocol client keeps a warm snapshot of the engine paused before the
+ * root document is read.  Later compiles fork fresh document runs from that
+ * snapshot, avoiding the 22 MB XeTeX format reload on every edit.
  */
 #ifndef AQX_COMPILE_H
 #define AQX_COMPILE_H
 
 #include <stddef.h>
 
+typedef struct aqx_compiler aqx_compiler;
+
 typedef struct
 {
-  int ok;                 /* 1 when engine exited 0 and XDV was produced */
-  int exit_code;          /* engine exit status, or -signal when signalled */
+  int ok;                 /* 1 when the run produced XDV */
+  int exit_code;          /* 0 when XDV was produced, 1 on failed run */
   unsigned char *xdv;     /* owned; XDV bytes */
   size_t xdv_len;
   char *log;              /* owned; TeX stdout transcript, NUL-terminated */
@@ -22,15 +28,33 @@ typedef struct
   char *error;            /* owned; setup/protocol error, or NULL */
 } aqx_compile_result;
 
-/* Compile doc_path.  If override_data is non-NULL, reads of override_path
-   are served from that memory buffer instead of the local filesystem.
-   texmf_root (may be NULL) is exported as AQ_TEXMF and its bin/ directory is
-   prepended to PATH for the engine's kpsewhich helper.
-   Returns 0 on success (result->ok set), -1 on setup failure. */
+/* Open a persistent engine session for doc_path.  The engine is started once
+   and kept paused at a warm snapshot before reading the root document. */
+aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
+                                const char *override_path,
+                                const char *texmf_root);
+
+/* Run one compile from the warm snapshot (or bootstrap it on the first run).
+   override_data/override_len, when non-NULL, serve reads of override_path
+   from memory.  Returns 0 when the engine run completed (check result->ok),
+   -1 on a protocol/setup error (the session must be discarded). */
+int aqx_compiler_compile(aqx_compiler *compiler,
+                         const unsigned char *override_data,
+                         size_t override_len,
+                         aqx_compile_result *result);
+
+void aqx_compiler_close(aqx_compiler *compiler);
+
+/* Convenience wrapper used by the app and test tools.  It caches the last
+   compiler session keyed by (engine, document, override path, texmf) so
+   repeated compiles of the same document reuse the warm snapshot. */
 int aqx_compile(const char *engine_path, const char *doc_path,
                 const char *override_path,
                 const unsigned char *override_data, size_t override_len,
                 const char *texmf_root, aqx_compile_result *result);
+
+/* Release the cached session used by aqx_compile(). */
+void aqx_compile_shutdown(void);
 
 void aqx_compile_result_free(aqx_compile_result *result);
 

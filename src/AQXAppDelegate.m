@@ -4,6 +4,7 @@
 #import "AQXAppDelegate.h"
 #import "AQXMainWindowController.h"
 #import "AQXCompat.h"
+#include "aqx_compile.h"
 #include <stdlib.h>
 
 @interface AQXAppDelegate (Private)
@@ -168,6 +169,13 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     }
 }
 
+
+- (void)applicationWillTerminate:(NSNotification *)notification
+{
+    (void)notification;
+    [controller shutdown];
+    aqx_compile_shutdown();
+}
 
 - (BOOL)application:(NSApplication *)sender openFile:(NSString *)filename
 {
