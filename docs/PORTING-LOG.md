@@ -1160,3 +1160,53 @@ Open questions:
   command once it succeeds.
 - Need to verify actual engine run does not require ICU line-breaking/bidi
   beyond simple fallback behavior for Latin documents.
+
+### Step 28 — Puma-native backend pivot: Cocoa + CoreGraphics (no MuPDF/SDL2)
+
+The original TeXpresso GUI cannot be made to run by replacing SDL2 alone:
+in `-texlive` mode (`engine_tex.c`), TeXpresso renders XDV through its own
+DVI interpreter (`src/dvi`, `incdvi.c`) whose fonts, glyph outlines, paths,
+images and display lists are all MuPDF objects. There is no PDF in that
+path (`engine_pdf.c` is only for opening an existing `.pdf` file). Porting
+the viewer therefore means replacing both MuPDF and SDL2, or building a
+native renderer for the XDV stream.
+
+Puma (10.1) feasibility tests, using only stock system frameworks:
+
+1. **Quartz PDF rendering (`tools/cgpdf-render.c`, host cc GCC 2.95.2).**
+   10.1 CoreGraphics has `CGPDFDocumentCreateWithURL`,
+   `CGPDFDocumentGetMediaBox`, `CGPDFDocumentGetNumberOfPages` and
+   `CGContextDrawPDFDocument` (no `CGPDFPageRef` API). The xdvipdfmx default
+   PDF 1.7 is rejected (`Unrecognized PDF version`), but `xdvipdfmx -V 4`
+   output renders correctly: `simple.tex` page 1 at 2x was written as a PPM
+   and visually matched the reference. 10.1 lacks
+   `CGBitmapContextGetData`/`CGBitmapContextCreateImage`, so the bitmap is
+   allocated by the caller and wrapped with `CGImageCreate` +
+   `CGDataProviderCreateWithData` when a CGImage is needed.
+2. **Native Cocoa window (`tools/puma-viewer-test.m`).** Puma's stock
+   `/usr/bin/cc` is Apple GCC 2.95.2 with Objective-C (`cc1obj`) and links
+   `-framework Cocoa -framework ApplicationServices` directly. A minimal
+   `.app` bundle launched with `open` from the SSH session creates a real
+   window, receives `drawRect:` with a CGContext (`graphicsPort`), and draws
+   the PDF page via `CGContextDrawPDFDocument`. LaunchServices passes
+   `-psn_0_xxxxx` as `argv[1]`; the test skips dashed arguments.
+   `screencapture` does not exist on 10.1 and `cacheDisplayInRect:` /
+   `graphicsContextWithBitmapImageRep:` are absent; the test captures the
+   screen from the framebuffer with `CGGetActiveDisplayList` +
+   `CGDisplayBaseAddress`/`BytesPerRow`/`BitsPerPixel` (1920x1200, 32 bpp
+   ARGB in the VM) and the captured frame shows the AquaTeX test window
+   displaying the rendered page.
+
+Decision: do **not** port MuPDF or SDL2. Build the AquaTeX viewer on
+CoreGraphics + FreeType (already built for Puma) with a Cocoa UI.
+
+- The existing `src/dvi` interpreter is reused through a small
+  `fz_*` compatibility layer (context/alloc/error, buffers/streams,
+  FreeType-backed fonts and text, paths, a CoreGraphics device). PDF
+  specials (`pdf_*`) are stubbed until needed.
+- The XDV subset also needs non-native TeX fonts: `cmmi12`, `cmr12`,
+  `cmsy10`, `cmex10`, ... are classic TFM fonts mapped by `pdftex.map`
+  to Type1 `.pfb` + `.enc` files (the xetex recorder closure only captured
+  the TFM files). These render-time files are being added to the Puma
+  `~/Development/aqx/texmf` subset; `lmroman*-regular` is native OTF and
+  already present.
