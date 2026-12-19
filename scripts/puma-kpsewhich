@@ -11,7 +11,7 @@
 #
 # AQ_TEXMF defaults to $HOME/Development/aqx-texmf.
 
-TEXMF=${AQ_TEXMF:-$HOME/Development/aqx-texmf}
+TEXMF=${AQ_TEXMF:-$HOME/Development/aqx/texmf}
 
 # Last argument is the file being looked up.
 for arg in "$@"; do

@@ -1006,6 +1006,24 @@ Caveat: the protocol ordering fix is verified by compilation and code
 review only. Standalone runs do not exercise `-texpresso` mode; that needs
 the driver/editor and is part of the next milestone.
 
+### Step 26 — unified artifact directory
+
+All AquaTeX build artifacts are consolidated under `~/Development/aqx/`
+(both on Puma and for the host backup), instead of several `aqx-*` siblings:
+
+| Path | Contents |
+|---|---|
+| `~/Development/aqx/toolchain` | GCC 3.3.6 + dependencies + make/bash (`/tmp/aqx-prefix` symlinks here) |
+| `~/Development/aqx/texmf` | the minimal TeX Live subset + `bin/kpsewhich` shim |
+| `~/Development/aqx/builds` | saved engine binaries (`texpresso-xetex-2026-12-19`) |
+| `~/Development/aqx/runs` | smoke/simple document runs, logs and XDV output |
+| `~/Development/aqx/aqx-toolchain-darwin10.1-ppc.tgz` | host backup of the toolchain |
+
+`/tmp/aqx-prefix` remains a symlink to `~/Development/aqx/toolchain` because
+GCC bakes that absolute path into its driver. `scripts/puma-kpsewhich` now
+defaults `AQ_TEXMF` to `$HOME/Development/aqx/texmf`. After the move,
+`simple.tex` still runs spotless (`ENGINE_RC=0`, 1 page, 3276-byte XDV).
+
 ---
 
 ## Current M0 state / next steps
