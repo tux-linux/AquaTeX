@@ -54,5 +54,16 @@ Applied so far (details in `../../docs/PORTING-LOG.md` and in git history):
 - `src/include/providers.h` and call sites: variadic `cache_path` /
   `tectonic_user_cache_path` macros replaced with explicit arrays.
 
-Pending: ICU shim integration, Graphite2 stub/disable, Puma build
-configuration and native-viewer protocol.
+- Puma GCC 3.3 build configuration (`UNAME=Darwin_CoreText_Disabled`,
+  `-D__APPLE_CC__=1`, ICU shim include path, HarfBuzz/Graphite2 link line).
+- Engine bring-up fixes: upstream `texlive_provider.c` use-after-`realloc`
+  fixed; C89-hoist ordering regressions corrected in `xetex-ini.c`
+  (`swap_items`/format write), `main.c` (`bootstrap_format` itex order and
+  `ttstub_input_getc` local-fallback/refill order), `utils.c`
+  (`cache_path_`/`mkdir_path`), `texpresso_protocol.c` (receives after
+  sends), `xetex-xetex0.c` (`make_string` after name loop) and
+  `dpx-dvi.c` (`parse_ident` after `skip_white`).
+- TeXpresso frontend/editor/viewer (`src/frontend`) is **not** yet ported to
+  Puma; MuPDF and SDL2 are still required for the upstream GUI.
+- Engine `-texpresso` protocol mode is exercised by
+  `../../tools/protocol-smoke.c` (see `docs/PORTING-LOG.md` Step 27).

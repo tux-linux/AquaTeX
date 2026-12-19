@@ -9,7 +9,7 @@
 #   AQ_TEXMF=/path/to/texmf puma-kpsewhich --all -engine=xetex ls-R
 #   AQ_TEXMF=/path/to/texmf puma-kpsewhich article.cls     # simple lookup
 #
-# AQ_TEXMF defaults to $HOME/Development/aqx-texmf.
+# AQ_TEXMF defaults to $HOME/Development/aqx/texmf.
 
 TEXMF=${AQ_TEXMF:-$HOME/Development/aqx/texmf}
 
@@ -19,7 +19,10 @@ for arg in "$@"; do
 done
 
 if [ "$query" = "ls-R" ]; then
-    [ -f "$TEXMF/ls-R" ] && echo "$TEXMF/ls-R"
+    # Use external /bin/echo: shell builtin echo prints "write error: broken
+    # pipe" when TeXpresso closes the pipe early; the external command dies
+    # silently on SIGPIPE.
+    [ -f "$TEXMF/ls-R" ] && /bin/echo "$TEXMF/ls-R"
     exit 0
 fi
 

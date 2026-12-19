@@ -383,7 +383,7 @@ int ttstub_input_getc(ttbc_input_handle_t *handle)
   if (texpresso)
   {
     txp_input *input = input_as_txp(handle);
-    int result = input->buffer[input->buf_pos++];
+    int result;
     if (input->id == -1)
       return getc(input->file);
 
@@ -404,7 +404,7 @@ int ttstub_input_getc(ttbc_input_handle_t *handle)
         return EOF;
     }
 
-
+    result = input->buffer[input->buf_pos++];
     txp_seen(texpresso, input->id, input->file_pos + input->buf_pos);
     return result;
   }

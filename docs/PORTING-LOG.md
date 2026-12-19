@@ -1024,9 +1024,94 @@ GCC bakes that absolute path into its driver. `scripts/puma-kpsewhich` now
 defaults `AQ_TEXMF` to `$HOME/Development/aqx/texmf`. After the move,
 `simple.tex` still runs spotless (`ENGINE_RC=0`, 1 page, 3276-byte XDV).
 
+### Step 27 — Headless protocol-mode test; second C89-hoist regression fixed
+
+Before writing any AquaTeX app shell, the engine's `-texpresso` mode was
+tested on Puma without MuPDF/SDL2. The preliminary AquaTeX app scaffold
+(`Info.plist`, `build.sh`, `src/`) was removed uncommitted: the original
+TeXpresso GUI needs MuPDF and SDL2 (not yet ported to Puma), and testing the
+protocol layer first is the cheaper way to find engine-side failures. The
+host Homebrew route was not taken: `brew install mupdf sdl2` would pull
+MuPDF 41.6 MB plus tesseract/leptonica/glib/openjpeg/SDL3 and upgrades,
+likely over the LTE download limit; the Tiger G4 machines were offline
+during this test.
+
+**Harness.** `tools/protocol-smoke.c` is a portable C89 test server for the
+engine protocol. It creates a socketpair, forks/execs
+`texpresso-xetex -texlive -texpresso <file>`, performs the handshake
+(`TEXPRESSOS01`/`TEXPRESSOC01`), serves read opens from local files when
+present (else `PASS` so the engine falls back to local/kpsewhich lookup),
+collects write outputs (`OPWR`/`APND`/`CLOS`) into files, participates in
+`READ`/`SIZE`/`MTIM`/`SEEN`, answers `GPIC` with `PASS` and `SPIC` with
+`DONE`, and captures stdout (`fid == -1`). Built on Puma with GCC 3.3.6:
+`gcc -O2 -Wall -o protocol-smoke protocol-smoke.c`.
+
+**Puma protocol run** (`simple.tex`, output in `protocol-out/`):
+`Document generation: Spotless execution.`, exit 0; handshake ok;
+OPRD=25, OPWR=4 (`simple.log`, `simple.synctex`, `simple.aux`,
+`simple.xdv`), APND=71, CLOS=9, GPIC=0. The captured `simple.xdv` is 3276
+bytes (same as standalone), `simple.log` 2115, `simple.synctex` 6105,
+`simple.aux` 32, `protocol-stdout.txt` 269.
+
+**Bug found and fixed — `src/engine/main/main.c`, `ttstub_input_getc`.**
+A C89 hoist had moved `int result = input->buffer[input->buf_pos++];` above
+both `if (input->id == -1) return getc(input->file);` and the buffer refill.
+For local-fallback inputs the allocated object is the small
+`txp_input_file` (8 bytes), so touching `buffer` was an out-of-bounds read
+and crashed the engine on the first primary-document `getc`. For protocol
+inputs it also consumed a stale byte before refilling. Restored the original
+order: check `id == -1` first, refill when needed, then read the buffered
+byte. This is the second regression from the automated hoist pass (after the
+ones in Step 25); the rest of the engine should keep being exercised in
+`-texpresso` mode as the native frontend is developed.
+
+**Harness-side observation — output id 0.** When every read open is answered
+`PASS`, the first output gets id 0, and `txp_as_output(0)` returns `NULL`
+because handles are cast to pointers (`(void*)id`), causing "cannot open log
+file output". The real frontend resolves the document over the protocol, so
+id 0 is consumed by the primary input; the harness now does the same. This
+edge case remains in the engine (not hit with a normal frontend) and is
+noted for the native viewer implementation.
+
+**`scripts/puma-kpsewhich`.** The `ls-R` branch now prints with external
+`/bin/echo` so an early pipe close by the engine does not make the shell
+print `write error: broken pipe`; the default comment was also corrected to
+`$HOME/Development/aqx/texmf`. After this, both standalone and protocol
+runs have zero broken-pipe messages.
+
+**Persisted binary.** `~/Development/aqx/builds/texpresso-xetex-2026-12-19`
+updated (11,646,744 bytes) with the `ttstub_input_getc` fix and all earlier
+M1 fixes. Standalone `-texlive simple.tex` still reports `Spotless
+execution.`, exit 0, 1 page, 3276-byte XDV.
+
 ---
 
-## Current M0 state / next steps
+## Current state / next steps
+
+Done on Puma:
+
+- [x] GCC 3.3.6 + dependency toolchain in `~/Development/aqx/toolchain`
+  (`/tmp/aqx-prefix` symlink), host backup in `~/Development/aqx/`.
+- [x] `texpresso-xetex` engine builds with GCC 3.3.6 (saved binary above).
+- [x] TeX Live 2026 subset (411 files, ~21 MB) + `kpsewhich` shim in
+  `~/Development/aqx/texmf`; format generated on Puma.
+- [x] Standalone `-texlive simple.tex` spotless, 1-page XDV → valid PDF on
+  host via `xdvipdfmx`.
+- [x] Engine `-texpresso` protocol mode spotless through
+  `tools/protocol-smoke` on Puma, including handshake, reads/writes, aux,
+  log, synctex and XDV; second hoist regression fixed.
+
+Not done / next:
+
+- [ ] Native AquaTeX frontend: no app scaffold committed yet. First decide
+  how much of `src/frontend` protocol/state logic to reuse versus replacing
+  it; original viewer needs MuPDF+SDL2 (deferred, not ported to Puma).
+- [ ] Verify the official TeXpresso GUI reference path: either when the
+  Tiger G4 is back online (already-working Tiger build) or by installing
+  host MuPDF/SDL2 via Homebrew once a >100 MB LTE download is allowed.
+- [ ] Evaluate the protocol harness / XDV with the user, then grow the TeX
+  subset to cover the full preamble documents.
+
 
 Done:
 
