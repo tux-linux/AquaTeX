@@ -129,3 +129,11 @@ long long strtoll(const char *nptr, char **endptr, int base)
         return neg ? (-9223372036854775807LL - 1) : 9223372036854775807LL;
     return neg ? -(long long) v : (long long) v;
 }
+
+/*
+ * strtof is also missing from Puma's libc; use the double parser.
+ */
+float strtof(const char *nptr, char **endptr)
+{
+    return (float) strtod(nptr, endptr);
+}

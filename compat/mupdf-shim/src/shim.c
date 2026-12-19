@@ -1,0 +1,1018 @@
+/*
+ * AquaTeX minimal MuPDF compatibility layer: memory/errors, streams,
+ * buffers, geometry, FreeType-backed fonts, and a CoreGraphics device.
+ */
+#include <mupdf/fitz.h>
+#include <mupdf/pdf.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <setjmp.h>
+#include <math.h>
+
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include FT_OUTLINE_H
+
+#include <CoreGraphics/CGContext.h>
+#include <CoreFoundation/CFBase.h>
+
+typedef struct
+{
+  jmp_buf buf;
+  int failed;
+  char message[256];
+} aqx_try_frame;
+
+struct fz_context
+{
+  aqx_try_frame try_stack[64];
+  int try_depth;
+  char caught[256];
+  int aa_level;
+};
+
+const fz_matrix fz_identity = {1, 0, 0, 1, 0, 0};
+const fz_rect fz_infinite_rect = {-1e9f, -1e9f, 1e9f, 1e9f};
+const fz_rect fz_empty_rect = {0, 0, 0, 0};
+const fz_stroke_state fz_default_stroke_state = {
+  0, 0, 0, 0, 1.0f, 10.0f, 0.0f, 0, {0}
+};
+const fz_color_params fz_default_color_params = {1, 1, 1, 0};
+
+/* ---------- context and error handling ---------- */
+
+fz_context *fz_new_context(void)
+{
+  fz_context *ctx = (fz_context *)calloc(1, sizeof(fz_context));
+  if (!ctx) { fprintf(stderr, "aquatex: out of memory\n"); abort(); }
+  ctx->aa_level = 8;
+  return ctx;
+}
+
+void fz_drop_context(fz_context *ctx)
+{
+  if (ctx) free(ctx);
+}
+
+void *fz_malloc(fz_context *ctx, size_t size)
+{
+  void *p;
+  (void)ctx;
+  if (size == 0) size = 1;
+  p = malloc(size);
+  if (!p) { fprintf(stderr, "aquatex: out of memory\n"); abort(); }
+  return p;
+}
+
+void *fz_calloc(fz_context *ctx, size_t count, size_t size)
+{
+  void *p;
+  (void)ctx;
+  if (count == 0) count = 1;
+  if (size == 0) size = 1;
+  p = calloc(count, size);
+  if (!p) { fprintf(stderr, "aquatex: out of memory\n"); abort(); }
+  return p;
+}
+
+void *fz_realloc(fz_context *ctx, void *ptr, size_t size)
+{
+  void *p;
+  (void)ctx;
+  if (size == 0) size = 1;
+  p = realloc(ptr, size);
+  if (!p) { fprintf(stderr, "aquatex: out of memory\n"); abort(); }
+  return p;
+}
+
+void fz_free(fz_context *ctx, void *ptr)
+{
+  (void)ctx;
+  free(ptr);
+}
+
+char *fz_strdup(fz_context *ctx, const char *s)
+{
+  size_t n;
+  char *p;
+  (void)ctx;
+  if (!s) s = "";
+  n = strlen(s) + 1;
+  p = (char *)malloc(n);
+  if (!p) { fprintf(stderr, "aquatex: out of memory\n"); abort(); }
+  memcpy(p, s, n);
+  return p;
+}
+
+void *fz_try_push(fz_context *ctx)
+{
+  if (!ctx) { fprintf(stderr, "fz_try: null context\n"); abort(); }
+  if (ctx->try_depth >= 64)
+  {
+    fprintf(stderr, "fz_try: exception stack overflow\n");
+    abort();
+  }
+  ctx->try_stack[ctx->try_depth].failed = 0;
+  ctx->try_stack[ctx->try_depth].message[0] = 0;
+  return (void *)&ctx->try_stack[ctx->try_depth++];
+}
+
+int fz_try_always(fz_context *ctx)
+{
+  (void)ctx;
+  return 1;
+}
+
+int fz_try_catch(fz_context *ctx)
+{
+  aqx_try_frame *f;
+  int failed;
+  if (!ctx || ctx->try_depth <= 0)
+  {
+    fprintf(stderr, "fz_catch: no matching try\n");
+    return 0;
+  }
+  f = &ctx->try_stack[--ctx->try_depth];
+  failed = f->failed;
+  if (failed)
+  {
+    strncpy(ctx->caught, f->message, sizeof(ctx->caught) - 1);
+    ctx->caught[sizeof(ctx->caught) - 1] = 0;
+  }
+  return failed;
+}
+
+void fz_throw(fz_context *ctx, int code, const char *fmt, ...)
+{
+  char buf[256];
+  va_list ap;
+  aqx_try_frame *f;
+  (void)code;
+
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+
+  if (!ctx || ctx->try_depth <= 0)
+  {
+    fprintf(stderr, "aquatex: fatal error: %s\n", buf);
+    abort();
+  }
+  f = &ctx->try_stack[ctx->try_depth - 1];
+  f->failed = 1;
+  strncpy(f->message, buf, sizeof(f->message) - 1);
+  f->message[sizeof(f->message) - 1] = 0;
+  longjmp(f->buf, 1);
+}
+
+void fz_rethrow(fz_context *ctx)
+{
+  char msg[256];
+  if (!ctx || !ctx->caught[0])
+    fz_throw(ctx, 0, "rethrow without caught error");
+  strncpy(msg, ctx->caught, sizeof(msg) - 1);
+  msg[sizeof(msg) - 1] = 0;
+  fz_throw(ctx, 0, "%s", msg);
+}
+
+const char *fz_caught_message(fz_context *ctx)
+{
+  if (ctx && ctx->caught[0])
+    return ctx->caught;
+  return "";
+}
+
+void fz_warn(fz_context *ctx, const char *fmt, ...)
+{
+  va_list ap;
+  char buf[512];
+  (void)ctx;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  fprintf(stderr, "warning: %s\n", buf);
+}
+
+/* ---------- geometry ---------- */
+
+fz_matrix fz_concat(fz_matrix one, fz_matrix two)
+{
+  fz_matrix r;
+  r.a = one.a * two.a + one.b * two.c;
+  r.b = one.a * two.b + one.b * two.d;
+  r.c = one.c * two.a + one.d * two.c;
+  r.d = one.c * two.b + one.d * two.d;
+  r.e = one.e * two.a + one.f * two.c + two.e;
+  r.f = one.e * two.b + one.f * two.d + two.f;
+  return r;
+}
+
+fz_matrix fz_pre_scale(fz_matrix m, float sx, float sy)
+{
+  m.a *= sx;
+  m.b *= sx;
+  m.c *= sy;
+  m.d *= sy;
+  return m;
+}
+
+fz_matrix fz_pre_translate(fz_matrix m, float tx, float ty)
+{
+  m.e += tx * m.a + ty * m.c;
+  m.f += tx * m.b + ty * m.d;
+  return m;
+}
+
+fz_matrix fz_rotate(float degrees)
+{
+  float s = (float)sin((double)degrees * 3.14159265358979323846 / 180.0);
+  float c = (float)cos((double)degrees * 3.14159265358979323846 / 180.0);
+  fz_matrix m;
+  m.a = c;  m.b = s;
+  m.c = -s; m.d = c;
+  m.e = 0;  m.f = 0;
+  return m;
+}
+
+fz_matrix fz_pre_rotate(fz_matrix m, float degrees)
+{
+  return fz_concat(fz_rotate(degrees), m);
+}
+
+fz_matrix fz_scale(float sx, float sy)
+{
+  fz_matrix m;
+  m.a = sx; m.b = 0;
+  m.c = 0;  m.d = sy;
+  m.e = 0;  m.f = 0;
+  return m;
+}
+
+fz_matrix fz_translate(float tx, float ty)
+{
+  fz_matrix m;
+  m.a = 1; m.b = 0;
+  m.c = 0; m.d = 1;
+  m.e = tx; m.f = ty;
+  return m;
+}
+
+fz_matrix fz_flip_vertically(fz_matrix ctm)
+{
+  ctm.b = -ctm.b;
+  ctm.d = -ctm.d;
+  ctm.f = ctm.f;
+  return ctm;
+}
+
+int fz_is_empty_rect(fz_rect r)
+{
+  return r.x0 >= r.x1 || r.y0 >= r.y1;
+}
+
+fz_rect fz_intersect_rect(fz_rect a, fz_rect b)
+{
+  fz_rect r;
+  r.x0 = a.x0 > b.x0 ? a.x0 : b.x0;
+  r.y0 = a.y0 > b.y0 ? a.y0 : b.y0;
+  r.x1 = a.x1 < b.x1 ? a.x1 : b.x1;
+  r.y1 = a.y1 < b.y1 ? a.y1 : b.y1;
+  return r;
+}
+
+/* ---------- buffer ---------- */
+
+fz_buffer *fz_new_buffer(fz_context *ctx, size_t capacity)
+{
+  fz_buffer *b = (fz_buffer *)fz_calloc(ctx, 1, sizeof(fz_buffer));
+  if (capacity < 16) capacity = 16;
+  b->data = (unsigned char *)fz_malloc(ctx, capacity + 1);
+  b->data[0] = 0;
+  b->cap = capacity;
+  b->len = 0;
+  b->refs = 1;
+  return b;
+}
+
+void fz_drop_buffer(fz_context *ctx, fz_buffer *buf)
+{
+  if (!buf) return;
+  if (--buf->refs > 0) return;
+  fz_free(ctx, buf->data);
+  fz_free(ctx, buf);
+}
+
+static void buffer_grow(fz_context *ctx, fz_buffer *buf, size_t need)
+{
+  size_t cap = buf->cap ? buf->cap : 16;
+  while (cap < need) cap = cap * 2;
+  if (cap > buf->cap)
+  {
+    buf->data = (unsigned char *)fz_realloc(ctx, buf->data, cap + 1);
+    buf->cap = cap;
+  }
+}
+
+void fz_append_byte(fz_context *ctx, fz_buffer *buf, int byte)
+{
+  buffer_grow(ctx, buf, buf->len + 2);
+  buf->data[buf->len++] = (unsigned char)byte;
+  buf->data[buf->len] = 0;
+}
+
+void fz_resize_buffer(fz_context *ctx, fz_buffer *buf, size_t size)
+{
+  buffer_grow(ctx, buf, size + 1);
+  if (size > buf->len)
+    memset(buf->data + buf->len, 0, size - buf->len);
+  buf->len = size;
+  buf->data[size] = 0;
+}
+
+void fz_trim_buffer(fz_context *ctx, fz_buffer *buf)
+{
+  if (buf->len < buf->cap)
+  {
+    buf->data = (unsigned char *)fz_realloc(ctx, buf->data, buf->len + 1);
+    buf->cap = buf->len;
+    if (buf->cap > 0)
+      buf->data[buf->cap] = 0;
+  }
+}
+
+/* ---------- streams ---------- */
+
+enum { STREAM_FILE, STREAM_LEECH };
+
+struct fz_stream
+{
+  int kind;
+  FILE *file;
+  fz_stream *source;
+  fz_buffer *buffer;
+};
+
+fz_stream *fz_open_file(fz_context *ctx, const char *filename)
+{
+  FILE *f = fopen(filename, "rb");
+  fz_stream *stm;
+  if (!f) return NULL;
+  stm = (fz_stream *)fz_calloc(ctx, 1, sizeof(fz_stream));
+  stm->kind = STREAM_FILE;
+  stm->file = f;
+  return stm;
+}
+
+fz_stream *fz_open_leecher(fz_context *ctx, fz_stream *stream, fz_buffer *buf)
+{
+  fz_stream *stm = (fz_stream *)fz_calloc(ctx, 1, sizeof(fz_stream));
+  stm->kind = STREAM_LEECH;
+  stm->source = stream;
+  stm->buffer = buf;
+  return stm;
+}
+
+void fz_drop_stream(fz_context *ctx, fz_stream *stm)
+{
+  if (!stm) return;
+  if (stm->kind == STREAM_FILE && stm->file)
+    fclose(stm->file);
+  fz_free(ctx, stm);
+}
+
+static int stream_next(fz_context *ctx, fz_stream *stm)
+{
+  int c;
+  if (stm->kind == STREAM_FILE)
+    return fgetc(stm->file);
+  c = stream_next(ctx, stm->source);
+  if (c != EOF)
+    fz_append_byte(ctx, stm->buffer, c);
+  return c;
+}
+
+size_t fz_read(fz_context *ctx, fz_stream *stm, unsigned char *data, size_t len)
+{
+  size_t n = 0;
+  while (n < len)
+  {
+    int c = stream_next(ctx, stm);
+    if (c == EOF) break;
+    data[n++] = (unsigned char)c;
+  }
+  return n;
+}
+
+fz_buffer *fz_read_all(fz_context *ctx, fz_stream *stm, size_t initial)
+{
+  fz_buffer *buf = fz_new_buffer(ctx, initial);
+  for (;;)
+  {
+    int c = stream_next(ctx, stm);
+    if (c == EOF) break;
+    fz_append_byte(ctx, buf, c);
+  }
+  return buf;
+}
+
+size_t fz_skip(fz_context *ctx, fz_stream *stm, size_t len)
+{
+  size_t n = 0;
+  while (n < len)
+  {
+    int c = stream_next(ctx, stm);
+    if (c == EOF) break;
+    n++;
+  }
+  return n;
+}
+
+/* ---------- paths ---------- */
+
+enum path_op { PATH_MOVE, PATH_LINE, PATH_CURVE, PATH_CLOSE };
+
+typedef struct
+{
+  int op;
+  float x1, y1, x2, y2, x3, y3;
+} path_item;
+
+struct fz_path
+{
+  path_item *items;
+  int len, cap;
+  int refs;
+};
+
+fz_path *fz_new_path(fz_context *ctx)
+{
+  fz_path *p = (fz_path *)fz_calloc(ctx, 1, sizeof(fz_path));
+  p->refs = 1;
+  return p;
+}
+
+void fz_drop_path(fz_context *ctx, fz_path *path)
+{
+  if (!path) return;
+  if (--path->refs > 0) return;
+  fz_free(ctx, path->items);
+  fz_free(ctx, path);
+}
+
+static path_item *path_alloc(fz_context *ctx, fz_path *p)
+{
+  path_item *it;
+  if (p->len == p->cap)
+  {
+    int cap = p->cap ? p->cap * 2 : 32;
+    p->items = (path_item *)fz_realloc(ctx, p->items,
+                                       (size_t)cap * sizeof(path_item));
+    p->cap = cap;
+  }
+  it = &p->items[p->len++];
+  memset(it, 0, sizeof(*it));
+  return it;
+}
+
+void fz_moveto(fz_context *ctx, fz_path *path, float x, float y)
+{
+  path_item *it = path_alloc(ctx, path);
+  it->op = PATH_MOVE; it->x1 = x; it->y1 = y;
+}
+
+void fz_lineto(fz_context *ctx, fz_path *path, float x, float y)
+{
+  path_item *it = path_alloc(ctx, path);
+  it->op = PATH_LINE; it->x1 = x; it->y1 = y;
+}
+
+void fz_curveto(fz_context *ctx, fz_path *path,
+                float x1, float y1, float x2, float y2, float x3, float y3)
+{
+  path_item *it = path_alloc(ctx, path);
+  it->op = PATH_CURVE;
+  it->x1 = x1; it->y1 = y1;
+  it->x2 = x2; it->y2 = y2;
+  it->x3 = x3; it->y3 = y3;
+}
+
+void fz_closepath(fz_context *ctx, fz_path *path)
+{
+  path_item *it = path_alloc(ctx, path);
+  it->op = PATH_CLOSE;
+}
+
+void fz_rectto(fz_context *ctx, fz_path *path, float x0, float y0, float x1, float y1)
+{
+  fz_moveto(ctx, path, x0, y0);
+  fz_lineto(ctx, path, x1, y0);
+  fz_lineto(ctx, path, x1, y1);
+  fz_lineto(ctx, path, x0, y1);
+  fz_closepath(ctx, path);
+}
+
+/* ---------- fonts ---------- */
+
+static FT_Library aqx_ft_library;
+
+struct fz_font
+{
+  int refs;
+  unsigned char *data;
+  size_t len;
+  FT_Face face;
+  int em;
+};
+
+static FT_Library get_ft_library(fz_context *ctx)
+{
+  if (!aqx_ft_library)
+  {
+    if (FT_Init_FreeType(&aqx_ft_library) != 0)
+      fz_throw(ctx, 0, "FreeType initialization failed");
+  }
+  return aqx_ft_library;
+}
+
+fz_font *fz_new_font_from_buffer(fz_context *ctx, const char *name,
+                                 fz_buffer *buf, int index, int use_glyph_bbox)
+{
+  fz_font *font;
+  FT_Face face = NULL;
+  FT_Error err;
+  (void)name;
+  (void)use_glyph_bbox;
+
+  if (!buf || buf->len == 0)
+    fz_throw(ctx, 0, "empty font buffer");
+
+  font = (fz_font *)fz_calloc(ctx, 1, sizeof(fz_font));
+  font->refs = 1;
+  font->len = buf->len;
+  font->data = (unsigned char *)fz_malloc(ctx, buf->len);
+  memcpy(font->data, buf->data, buf->len);
+
+  err = FT_New_Memory_Face(get_ft_library(ctx), font->data,
+                           (FT_Long)font->len, (FT_Long)index, &face);
+  if (err != 0)
+  {
+    fz_free(ctx, font->data);
+    fz_free(ctx, font);
+    fz_throw(ctx, 0, "FreeType cannot load font (error %d)", (int)err);
+  }
+  font->face = face;
+  font->em = face->units_per_EM ? (int)face->units_per_EM : 1000;
+  return font;
+}
+
+fz_font *fz_keep_font(fz_context *ctx, fz_font *font)
+{
+  (void)ctx;
+  if (font) font->refs++;
+  return font;
+}
+
+void fz_drop_font(fz_context *ctx, fz_font *font)
+{
+  if (!font) return;
+  if (--font->refs > 0) return;
+  if (font->face)
+    FT_Done_Face(font->face);
+  fz_free(ctx, font->data);
+  fz_free(ctx, font);
+}
+
+void *fz_font_ft_face(fz_context *ctx, fz_font *font)
+{
+  (void)ctx;
+  return font ? (void *)font->face : NULL;
+}
+
+int fz_encode_character(fz_context *ctx, fz_font *font, int unicode)
+{
+  (void)ctx;
+  if (!font || !font->face) return 0;
+  return (int)FT_Get_Char_Index(font->face, (FT_ULong)unicode);
+}
+
+int fz_encode_character_by_glyph_name(fz_context *ctx, fz_font *font,
+                                      const char *name)
+{
+  (void)ctx;
+  if (!font || !font->face || !name) return 0;
+  return (int)FT_Get_Name_Index(font->face, (FT_String *)name);
+}
+
+/* ---------- text ---------- */
+
+typedef struct
+{
+  fz_font *font;
+  fz_matrix trm;
+  int gid;
+} glyph_item;
+
+struct fz_text
+{
+  glyph_item *glyphs;
+  int len, cap;
+  int refs;
+};
+
+fz_text *fz_new_text(fz_context *ctx)
+{
+  fz_text *t = (fz_text *)fz_calloc(ctx, 1, sizeof(fz_text));
+  t->refs = 1;
+  return t;
+}
+
+void fz_drop_text(fz_context *ctx, fz_text *text)
+{
+  int i;
+  if (!text) return;
+  if (--text->refs > 0) return;
+  for (i = 0; i < text->len; ++i)
+    fz_drop_font(ctx, text->glyphs[i].font);
+  fz_free(ctx, text->glyphs);
+  fz_free(ctx, text);
+}
+
+void fz_show_glyph(fz_context *ctx, fz_text *text, fz_font *font,
+                   fz_matrix trm, int glyph, int unicode, int wmode,
+                   int bidi, int lang, int extra)
+{
+  glyph_item *g;
+  (void)unicode; (void)wmode; (void)bidi; (void)lang; (void)extra;
+  if (text->len == text->cap)
+  {
+    int cap = text->cap ? text->cap * 2 : 32;
+    text->glyphs = (glyph_item *)fz_realloc(ctx, text->glyphs,
+                                            (size_t)cap * sizeof(glyph_item));
+    text->cap = cap;
+  }
+  g = &text->glyphs[text->len++];
+  g->font = fz_keep_font(ctx, font);
+  g->trm = trm;
+  g->gid = glyph;
+}
+
+/* ---------- CoreGraphics device ---------- */
+
+struct fz_device
+{
+  int refs;
+  CGContextRef cg;
+};
+
+fz_colorspace *fz_device_rgb(fz_context *ctx)
+{
+  (void)ctx;
+  return (fz_colorspace *)1;
+}
+
+void fz_set_aa_level(fz_context *ctx, int level)
+{
+  if (ctx) ctx->aa_level = level;
+}
+
+fz_device *fz_new_cg_device(fz_context *ctx, void *cg_context)
+{
+  fz_device *dev = (fz_device *)fz_calloc(ctx, 1, sizeof(fz_device));
+  dev->refs = 1;
+  dev->cg = (CGContextRef)cg_context;
+  return dev;
+}
+
+fz_device *fz_keep_device(fz_context *ctx, fz_device *dev)
+{
+  (void)ctx;
+  if (dev) dev->refs++;
+  return dev;
+}
+
+void fz_drop_device(fz_context *ctx, fz_device *dev)
+{
+  if (!dev) return;
+  if (--dev->refs > 0) return;
+  fz_free(ctx, dev);
+}
+
+static CGAffineTransform cg_affine(fz_matrix m)
+{
+  return CGAffineTransformMake(m.a, m.b, m.c, m.d, m.e, m.f);
+}
+
+static void cg_build_path(CGContextRef cg, fz_path *path)
+{
+  int i;
+  CGContextBeginPath(cg);
+  for (i = 0; i < path->len; ++i)
+  {
+    path_item *it = &path->items[i];
+    switch (it->op)
+    {
+      case PATH_MOVE:
+        CGContextMoveToPoint(cg, it->x1, it->y1);
+        break;
+      case PATH_LINE:
+        CGContextAddLineToPoint(cg, it->x1, it->y1);
+        break;
+      case PATH_CURVE:
+        CGContextAddCurveToPoint(cg, it->x1, it->y1, it->x2, it->y2,
+                                 it->x3, it->y3);
+        break;
+      case PATH_CLOSE:
+        CGContextClosePath(cg);
+        break;
+    }
+  }
+}
+
+static void cg_set_fill_color(CGContextRef cg, const float color[3], float alpha)
+{
+  CGContextSetRGBFillColor(cg, color[0], color[1], color[2], alpha);
+}
+
+static void cg_set_stroke_color(CGContextRef cg, const float color[3], float alpha)
+{
+  CGContextSetRGBStrokeColor(cg, color[0], color[1], color[2], alpha);
+}
+
+static void cg_set_stroke_state(CGContextRef cg, const fz_stroke_state *st)
+{
+  CGLineCap cap = (CGLineCap)st->start_cap;
+  CGLineJoin join = (CGLineJoin)st->linejoin;
+  if ((int)cap < 0 || (int)cap > 2) cap = kCGLineCapButt;
+  if ((int)join < 0 || (int)join > 2) join = kCGLineJoinMiter;
+  CGContextSetLineWidth(cg, st->linewidth);
+  CGContextSetLineCap(cg, cap);
+  CGContextSetLineJoin(cg, join);
+  CGContextSetMiterLimit(cg, st->miterlimit > 0 ? st->miterlimit : 10.0f);
+  if (st->dash_len > 0)
+    CGContextSetLineDash(cg, st->dash_phase, st->dash_list,
+                         (size_t)st->dash_len);
+  else
+    CGContextSetLineDash(cg, 0, NULL, 0);
+}
+
+void fz_fill_path(fz_context *ctx, fz_device *dev, fz_path *path,
+                  int even_odd, fz_matrix ctm, fz_colorspace *cs,
+                  const float color[3], float alpha, fz_color_params params)
+{
+  CGContextRef cg;
+  (void)ctx; (void)cs; (void)params;
+  if (!dev || !dev->cg || !path || path->len == 0) return;
+  cg = dev->cg;
+  CGContextSaveGState(cg);
+  CGContextConcatCTM(cg, cg_affine(ctm));
+  cg_set_fill_color(cg, color, alpha);
+  cg_build_path(cg, path);
+  if (even_odd) CGContextEOFillPath(cg);
+  else CGContextFillPath(cg);
+  CGContextRestoreGState(cg);
+}
+
+void fz_stroke_path(fz_context *ctx, fz_device *dev, fz_path *path,
+                    const fz_stroke_state *stroke, fz_matrix ctm,
+                    fz_colorspace *cs, const float color[3], float alpha,
+                    fz_color_params params)
+{
+  CGContextRef cg;
+  (void)ctx; (void)cs; (void)params;
+  if (!dev || !dev->cg || !path || path->len == 0 || !stroke) return;
+  if (stroke->linewidth <= 0.0f) return;
+  cg = dev->cg;
+  CGContextSaveGState(cg);
+  CGContextConcatCTM(cg, cg_affine(ctm));
+  cg_set_stroke_color(cg, color, alpha);
+  cg_set_stroke_state(cg, stroke);
+  cg_build_path(cg, path);
+  CGContextStrokePath(cg);
+  CGContextRestoreGState(cg);
+}
+
+void fz_clip_path(fz_context *ctx, fz_device *dev, fz_path *path,
+                  int even_odd, fz_matrix ctm, fz_rect scissor)
+{
+  CGContextRef cg;
+  (void)ctx; (void)scissor;
+  if (!dev || !dev->cg || !path) return;
+  cg = dev->cg;
+  CGContextSaveGState(cg);
+  CGContextConcatCTM(cg, cg_affine(ctm));
+  cg_build_path(cg, path);
+  if (even_odd) CGContextEOClip(cg);
+  else CGContextClip(cg);
+}
+
+void fz_pop_clip(fz_context *ctx, fz_device *dev)
+{
+  (void)ctx;
+  if (!dev || !dev->cg) return;
+  CGContextRestoreGState(dev->cg);
+}
+
+typedef struct
+{
+  CGContextRef cg;
+  float scale;
+  float curx, cury;
+  int has_cur;
+} outline_ctx;
+
+static int outline_move_to(const FT_Vector *to, void *user)
+{
+  outline_ctx *o = (outline_ctx *)user;
+  float x = (float)to->x * o->scale;
+  float y = (float)to->y * o->scale;
+  CGContextMoveToPoint(o->cg, x, y);
+  o->curx = x; o->cury = y; o->has_cur = 1;
+  return 0;
+}
+
+static int outline_line_to(const FT_Vector *to, void *user)
+{
+  outline_ctx *o = (outline_ctx *)user;
+  float x = (float)to->x * o->scale;
+  float y = (float)to->y * o->scale;
+  CGContextAddLineToPoint(o->cg, x, y);
+  o->curx = x; o->cury = y; o->has_cur = 1;
+  return 0;
+}
+
+static int outline_conic_to(const FT_Vector *control, const FT_Vector *to,
+                            void *user)
+{
+  outline_ctx *o = (outline_ctx *)user;
+  float cx = (float)control->x * o->scale;
+  float cy = (float)control->y * o->scale;
+  float tx = (float)to->x * o->scale;
+  float ty = (float)to->y * o->scale;
+  float x1 = o->curx + (cx - o->curx) * 2.0f / 3.0f;
+  float y1 = o->cury + (cy - o->cury) * 2.0f / 3.0f;
+  float x2 = tx + (cx - tx) * 2.0f / 3.0f;
+  float y2 = ty + (cy - ty) * 2.0f / 3.0f;
+  CGContextAddCurveToPoint(o->cg, x1, y1, x2, y2, tx, ty);
+  o->curx = tx; o->cury = ty; o->has_cur = 1;
+  return 0;
+}
+
+static int outline_cubic_to(const FT_Vector *c1, const FT_Vector *c2,
+                            const FT_Vector *to, void *user)
+{
+  outline_ctx *o = (outline_ctx *)user;
+  float x1 = (float)c1->x * o->scale;
+  float y1 = (float)c1->y * o->scale;
+  float x2 = (float)c2->x * o->scale;
+  float y2 = (float)c2->y * o->scale;
+  float tx = (float)to->x * o->scale;
+  float ty = (float)to->y * o->scale;
+  CGContextAddCurveToPoint(o->cg, x1, y1, x2, y2, tx, ty);
+  o->curx = tx; o->cury = ty; o->has_cur = 1;
+  return 0;
+}
+
+static int cg_build_glyph(CGContextRef cg, glyph_item *g)
+{
+  FT_Face face;
+  outline_ctx o;
+  FT_Outline_Funcs funcs;
+  FT_Error err;
+  if (!g->font || !g->font->face) return 0;
+  face = g->font->face;
+  err = FT_Load_Glyph(face, (FT_UInt)g->gid,
+                      FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING |
+                      FT_LOAD_NO_BITMAP);
+  if (err != 0) return 0;
+  if (face->glyph->format != FT_GLYPH_FORMAT_OUTLINE)
+    return 0;
+  if (face->glyph->outline.n_contours <= 0 || face->glyph->outline.n_points <= 0)
+    return 0;
+
+  CGContextBeginPath(cg);
+  funcs.move_to = outline_move_to;
+  funcs.line_to = outline_line_to;
+  funcs.conic_to = outline_conic_to;
+  funcs.cubic_to = outline_cubic_to;
+  funcs.shift = 0;
+  funcs.delta = 0;
+  o.cg = cg;
+  o.scale = 1.0f / (float)g->font->em;
+  o.curx = 0; o.cury = 0; o.has_cur = 0;
+  FT_Outline_Decompose(&face->glyph->outline, &funcs, &o);
+  return 1;
+}
+
+static void cg_draw_text(CGContextRef cg, fz_text *text, fz_matrix ctm,
+                         const float color[3], float alpha,
+                         int stroke_mode, const fz_stroke_state *stroke)
+{
+  int i;
+  for (i = 0; i < text->len; ++i)
+  {
+    glyph_item *g = &text->glyphs[i];
+    fz_matrix m = fz_concat(g->trm, ctm);
+    CGContextSaveGState(cg);
+    CGContextConcatCTM(cg, cg_affine(m));
+    if (cg_build_glyph(cg, g))
+    {
+      if (stroke_mode)
+      {
+        cg_set_stroke_color(cg, color, alpha);
+        cg_set_stroke_state(cg, stroke);
+        CGContextStrokePath(cg);
+      }
+      else
+      {
+        cg_set_fill_color(cg, color, alpha);
+        CGContextFillPath(cg);
+      }
+    }
+    CGContextRestoreGState(cg);
+  }
+}
+
+void fz_fill_text(fz_context *ctx, fz_device *dev, fz_text *text,
+                  fz_matrix ctm, fz_colorspace *cs, const float color[3],
+                  float alpha, fz_color_params params)
+{
+  (void)ctx; (void)cs; (void)params;
+  if (!dev || !dev->cg || !text) return;
+  cg_draw_text(dev->cg, text, ctm, color, alpha, 0, NULL);
+}
+
+void fz_stroke_text(fz_context *ctx, fz_device *dev, fz_text *text,
+                    const fz_stroke_state *stroke, fz_matrix ctm,
+                    fz_colorspace *cs, const float color[3], float alpha,
+                    fz_color_params params)
+{
+  (void)ctx; (void)cs; (void)params;
+  if (!dev || !dev->cg || !text || !stroke) return;
+  if (stroke->linewidth <= 0.0f) return;
+  cg_draw_text(dev->cg, text, ctm, color, alpha, 1, stroke);
+}
+
+/* ---------- images (stub) ---------- */
+
+fz_image *fz_new_image_from_file(fz_context *ctx, const char *filename)
+{
+  fz_throw(ctx, 0, "image loading not implemented (%s)", filename);
+  return NULL;
+}
+
+void fz_drop_image(fz_context *ctx, fz_image *image)
+{
+  (void)ctx;
+  if (!image) return;
+  if (image->cg_image) CFRelease((CGImageRef)image->cg_image);
+  fz_free(ctx, image);
+}
+
+void fz_fill_image(fz_context *ctx, fz_device *dev, fz_image *image,
+                   fz_matrix ctm, float alpha, fz_color_params params)
+{
+  CGContextRef cg;
+  (void)ctx; (void)params;
+  if (!dev || !dev->cg || !image || !image->cg_image) return;
+  cg = dev->cg;
+  CGContextSaveGState(cg);
+  CGContextConcatCTM(cg, cg_affine(ctm));
+  if (alpha < 1.0f) CGContextSetAlpha(cg, alpha);
+  CGContextDrawImage(cg, CGRectMake(0, 0, 1, 1), (CGImageRef)image->cg_image);
+  CGContextRestoreGState(cg);
+}
+
+/* ---------- PDF stubs ---------- */
+
+struct pdf_document { int unused; };
+pdf_document *pdf_open_document_with_stream(fz_context *ctx, fz_stream *stm)
+{
+  (void)ctx; (void)stm;
+  return NULL;
+}
+void pdf_drop_document(fz_context *ctx, pdf_document *doc)
+{
+  (void)ctx; (void)doc;
+}
+pdf_page *pdf_load_page(fz_context *ctx, pdf_document *doc, int number)
+{
+  (void)ctx; (void)doc; (void)number;
+  return NULL;
+}
+void pdf_run_page(fz_context *ctx, pdf_page *page, fz_device *dev,
+                  fz_matrix ctm, void *cookie)
+{
+  (void)ctx; (void)page; (void)dev; (void)ctm; (void)cookie;
+}
+pdf_obj *pdf_dict_get_inheritable(fz_context *ctx, pdf_obj *obj, int key)
+{
+  (void)ctx; (void)obj; (void)key;
+  return NULL;
+}
+fz_rect pdf_to_rect(fz_context *ctx, pdf_obj *obj)
+{
+  (void)ctx; (void)obj;
+  return fz_empty_rect;
+}

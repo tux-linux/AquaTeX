@@ -65,5 +65,7 @@ Applied so far (details in `../../docs/PORTING-LOG.md` and in git history):
   `dpx-dvi.c` (`parse_ident` after `skip_white`).
 - TeXpresso frontend/editor/viewer (`src/frontend`) is **not** yet ported to
   Puma; MuPDF and SDL2 are still required for the upstream GUI.
+- `src/dvi/vstack.c`: replaced anonymous-union designated initializers
+  with assignments for GCC 3.3 compatibility (native renderer build).
 - Engine `-texpresso` protocol mode is exercised by
   `../../tools/protocol-smoke.c` (see `docs/PORTING-LOG.md` Step 27).

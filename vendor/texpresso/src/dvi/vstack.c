@@ -364,12 +364,16 @@ static val decode(const uint8_t* data, uint32_t *offset)
       return (val){.kind = VAL_NULL};
 
     case TAG_TRUE:
-      *offset += 1;
-      return (val){.kind = VAL_BOOL, .b = 1};
-
     case TAG_FALSE:
-      *offset += 1;
-      return (val){.kind = VAL_BOOL, .b = 0};
+      {
+        /* GCC 3.3 cannot use a designated initializer for an anonymous
+           union member; assign it instead. */
+        val v;
+        v.kind = VAL_BOOL;
+        v.b = (data[*offset] == TAG_TRUE);
+        *offset += 1;
+        return v;
+      }
 
     case TAG_NUMBER:
       result.kind = VAL_NUMBER;

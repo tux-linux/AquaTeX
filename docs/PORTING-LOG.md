@@ -1210,3 +1210,80 @@ CoreGraphics + FreeType (already built for Puma) with a Cocoa UI.
   the TFM files). These render-time files are being added to the Puma
   `~/Development/aqx/texmf` subset; `lmroman*-regular` is native OTF and
   already present.
+
+### Step 29 — Native XDV renderer on Puma (MuPDF compatibility shim)
+
+Built the first working Puma-native XDV renderer using the existing
+TeXpresso DVI interpreter (`vendor/texpresso/src/dvi/*.c` and
+`src/frontend/incdvi.c`) without MuPDF or SDL2.
+
+Implementation:
+
+- `compat/mupdf-shim/include/mupdf/fitz.h` and `pdf.h` provide the small
+  `fz_*`/`pdf_*` API subset used by `src/dvi` and `incdvi.c`:
+  context/error macros, geometry, buffers/streams, FreeType fonts and text,
+  paths, images, and a CoreGraphics device.
+- `compat/mupdf-shim/src/shim.c` implements it with:
+  - `setjmp`/`longjmp` stack for `fz_try`/`fz_always`/`fz_catch`;
+  - file and leecher streams plus growable buffers;
+  - FreeType 2.6.5 (`FT_New_Memory_Face`, `FT_Load_Glyph` with
+    `FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP`,
+    `FT_Outline_Decompose`) feeding `CGContext` paths;
+  - a `CGContextRef`-backed device for fills, strokes, clips, text and
+    image draws. Glyph outlines are scaled by `1/face->units_per_EM` and
+    filled/stroked through `CGContextFillPath`/`CGContextStrokePath`.
+  - PDF specials (`pdf_open_document_with_stream`, etc.) are stubs; the
+    current `simple.tex` XDV needs no embedded PDFs.
+- API details matched to this TeXpresso fork:
+  - `fz_color_params` is passed by value (as in MuPDF), not as a pointer;
+  - `fz_show_glyph` takes the extra trailing argument used by the fork's
+    `dvi_prim.c` calls (ignored by the shim).
+- `tools/xdv-render.c` renders an XDV page to a PPM headlessly. It finds
+  TeX resources via `AQ_TEXMF` and a minimal `ls-R` lookup, maps the XDV
+  page CTM into a caller-allocated `CGBitmapContext`, and runs
+  `incdvi_update`/`incdvi_page_dim`/`incdvi_render_page`.
+
+Build recipe (working):
+
+- Compile DVI/shim sources with Puma GCC 3.3.6, `-std=gnu99`,
+  `-D__APPLE_CC__=1`, `-I/tmp/aqx-frameworks`, FreeType headers, and
+  `-w` (GCC 3.3 emits thousands of benign warnings from old Carbon headers).
+- Link with stock `/usr/bin/cc` and
+  `-framework ApplicationServices -framework CoreFoundation`.
+- `scripts/build-xdv-render.sh` records the complete command line and
+  builds the framework-header symlink tree at `/tmp/aqx-frameworks`.
+
+Failed experiments / issues found:
+
+- The hand-built GCC 3.3.6 driver does not support Darwin's `-framework`
+  option (it passes framework names to the linker as files). Work around by
+  linking with stock `/usr/bin/cc` (GCC 2.95.2); object ABI is compatible
+  for this test.
+- `-F/System/Library/Frameworks` was not honored for header lookup by this
+  GCC 3.3 build, so the build script makes a flat directory of symlinks to
+  framework `Headers` directories.
+- Old framework headers reject GCC 3.3 unless `__APPLE_CC__` is defined;
+  include only `<CoreGraphics/CGContext.h>` and `<CoreFoundation/CFBase.h>`
+  to avoid the Carbon/QD warning storm.
+- GCC 3.3 cannot parse the anonymous-union designated initializer in
+  `vendor/texpresso/src/dvi/vstack.c` (`(val){.kind = VAL_BOOL, .b = 1}`).
+  Patched those two cases to assign `v.kind`/`v.b` after declaration.
+- Puma libc lacks `strtof` (needed by `dvi_prim.c`); added a
+  `strtod`-based fallback to `compat/puma-libc/compat.c`.
+- `dvi_resmanager.c` references engine-side
+  `tectonic_get_file_path`/`texlive_file_path` providers even when our own
+  `open_file` hook is used; `tools/xdv-render.c` supplies NULL stubs.
+- `dvi_special.c` uses `NAN`; Puma's `math.h` does not define it. The shim
+  header provides `NAN`/`INFINITY` fallbacks (framework `fp.h` may redefine
+  them, but definitions agree).
+
+Validation on Puma:
+
+- `xdv-render ~/Development/aqx/runs/protocol-out/simple.xdv /tmp/simple-xdv.ppm 1 2`
+  produced a 1224x1584 PPM.
+- Fonts loaded successfully: `lmroman12-regular` (OTF), and `cmmi12`,
+  `cmr12`, `cmsy10`, `cmr8`, `cmex10`, `cmsy8`, `cmmi8` from Type1
+  `.pfb`/encoding mappings in `~/Development/aqx/texmf`.
+- The rendered page visually matches the `xdvipdfmx -V 4` reference:
+  text, math symbols, fractions, integral, equation numbering and page
+  number all correct at 2x zoom.
