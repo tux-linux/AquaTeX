@@ -273,7 +273,7 @@ static void add(struct table *table,
   int nlen = strlen(name);
   int dlen = strlen(dir);
   int rlen = strlen(root);
-  char *data = table->entries.buffer + table->entries.len;
+  char *data;
   int tlen = table->entries.len + rlen + 1 + dlen + 1 + nlen + 1;
   struct cell *c = lookup(table, name);
   bool has_dot = 0;
@@ -345,6 +345,10 @@ static void add(struct table *table,
   }
 
 
+  /* The entries buffer may have moved during realloc above: recompute
+   * the write pointer only now.  (Upstream bug: `data` used to be
+   * captured before the realloc.) */
+  data = table->entries.buffer + table->entries.len;
   memmove(data, root, rlen);
   data += rlen;
   *data++ = '/';

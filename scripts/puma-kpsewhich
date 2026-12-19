@@ -1,0 +1,32 @@
+#!/bin/sh
+# puma-kpsewhich -- minimal kpsewhich stand-in for TeXpresso on Mac OS X 10.1.
+#
+# TeXpresso's TeX Live provider only needs:
+#     kpsewhich --all -engine=xetex ls-R
+# which must print the path(s) of the ls-R database file(s).
+#
+# Usage:
+#   AQ_TEXMF=/path/to/texmf puma-kpsewhich --all -engine=xetex ls-R
+#   AQ_TEXMF=/path/to/texmf puma-kpsewhich article.cls     # simple lookup
+#
+# AQ_TEXMF defaults to $HOME/Development/aqx-texmf.
+
+TEXMF=${AQ_TEXMF:-$HOME/Development/aqx-texmf}
+
+# Last argument is the file being looked up.
+for arg in "$@"; do
+    query=$arg
+done
+
+if [ "$query" = "ls-R" ]; then
+    [ -f "$TEXMF/ls-R" ] && echo "$TEXMF/ls-R"
+    exit 0
+fi
+
+# Simple search: directory headers followed by file names in ls-R.
+if [ -f "$TEXMF/ls-R" ]; then
+    awk -v q="$query" '
+        /^\.\/.*:$/ { d = substr($0, 3, length($0) - 3); next }
+        $0 == q     { print "'"$TEXMF"'/" d "/" $0 }
+    ' "$TEXMF/ls-R"
+fi

@@ -913,6 +913,71 @@ GNU Make 3.81, bash 3.2, HarfBuzz 1.6.0 (with Graphite2), Graphite2 1.2.4,
 FreeType 2.6.5, fontconfig 2.8.0, libpng 1.2.59, expat 2.0.1, and the
 `pkg-config` stand-in.
 
+### Step 24 — M1: TeX Live 2026 subset + kpsewhich shim; simple.tex runs on Puma
+
+**Host TeX Live.** No TeX existed on the development Mac, so TeX Live 2026
+was installed user-local (`~/texlive/2026`) with `install-tl` using
+`scheme-basic`, then `tlmgr install xetex`. Additional packages were installed
+automatically from a smoke document by
+`scripts/install-tex-deps.sh`: it runs `xelatex -recorder`, parses
+`File \`X' not found`, finds the owner with `tlmgr search --global --file`,
+installs it, and repeats (18 iterations for the target preamble). `babel-french`
+and `datetime2-french` were installed manually because they are option errors,
+not missing files.
+
+**SageTeX.** The user asked to drop it: it is not needed, and it is no longer
+in TeX Live 2026 (it exists on CTAN). The real preamble was not modified; a
+local copy with `\usepackage{sagetex}` removed is used for the subset work.
+
+**Subset.** `scripts/make-tex-subset.sh` takes one or more `.fls` recorder
+files (a document, the `xetex -ini xelatex.ini` format generation, and
+`simple.tex`), copies every `INPUT` file under `texmf-dist` preserving its
+relative path, supports extra files or directories, and generates a standard
+kpathsea `ls-R`. Current tree: **411 files, ~21 MB** (includes the Latin
+Modern OTF set, `tex-ini-files/xelatex.ini`, the base `size*.clo` and
+`tex-text.tec`).
+
+**kpsewhich shim.** `scripts/puma-kpsewhich` implements exactly what
+TeXpresso's provider invokes (`--all -engine=xetex ls-R`) and a simple
+filename lookup. It is installed as `~/Development/aqx-texmf/bin/kpsewhich`
+on Puma (`AQ_TEXMF` selects the tree).
+
+**Puma result.** With the subset deployed to `~/Development/aqx-texmf` and
+the engine binary from M0:
+
+- `texpresso-xetex -texlive simple.tex` generated its own format from
+  `xelatex.ini` on first run (into `~/.cache/texpresso`), then compiled the
+  document.
+- Output: `simple.texsimple.xdv`, 1 page, 3276 bytes, `ENGINE_RC=0`,
+  **0 warnings**.
+- The XDV was copied to the host and converted with TeX Live's `xdvipdfmx`
+  to a valid 17,770-byte PDF.
+- The only remaining message is the non-fatal
+  `!! No syntax for the current directory could be found` printed once by
+  `latex.ltx` during format generation.
+
+**Bugs found and fixed during this bring-up** (all in `vendor/texpresso`,
+committed in this repo):
+
+1. `src/common/texlive_provider.c` `add()`: captured a pointer into the
+   entries buffer before `realloc`, then wrote through it after the buffer
+   could have moved. This was the source of the malloc "modified after
+   being freed" corruption. Upstream bug.
+2. `src/engine/engine/xetex-ini.c` `do_dump()`: the C89 hoist moved
+   `ttstub_output_write` **before** `swap_items`, writing unswapped data on
+   big-endian PPC. Restored the original order (endianness regression).
+3. `src/engine/main/main.c` `bootstrap_format()`: `tt_run_engine` had been
+   hoisted above `in_initex_mode = true`, so the bootstrap ran in normal mode
+   and aborted opening a nonexistent format. Restored the order.
+4. `src/common/utils.c` `cache_path_()`: `len` was initialized before
+   `baselen` was computed, corrupting the cache path.
+5. `src/common/utils.c` `mkdir_path()`: `mkdir` was called before the path was
+   truncated at each slash. Restored the original order.
+
+Lesson: every automatic C89 hoist whose initializer has side effects must be
+checked against the original statement order. The complete engine diff
+against the base commit should be reviewed before trusting the tree.
+
 ---
 
 ## Current M0 state / next steps

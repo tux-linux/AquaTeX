@@ -454,10 +454,10 @@ swap_items (char *p, size_t nitems, size_t size)
 static void
 do_dump (char *p, size_t item_size, size_t nitems, rust_output_handle_t out_file)
 {
-  ssize_t r = ttstub_output_write (out_file, p, item_size * nitems);
+  ssize_t r;
     swap_items (p, nitems, item_size);
 
-
+    r = ttstub_output_write (out_file, p, item_size * nitems);
     if (r < 0 || (size_t) r != item_size * nitems)
         _tt_abort ("could not write %"PRIuZ" %"PRIuZ"-byte item(s) to %s",
                    nitems, item_size, name_of_file);

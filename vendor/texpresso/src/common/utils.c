@@ -133,11 +133,11 @@ static void normalize_path(char *path0)
  */
 static bool mkdir_path(char *path, char *base)
 {
-  char * p;
+  char *p;
+  bool ok;
   // Iterate over base characters, starting from the second one
   for (p = base + 1; *p; p++)
   {
-    bool ok = mkdir(path, S_IRWXU) == 0 || errno == EEXIST;
     // Skip characters that are not slashes
     if (*p != '/')
       continue;
@@ -146,7 +146,7 @@ static bool mkdir_path(char *path, char *base)
     *p = '\0';
 
     // Attempt to create the directory and check if it exists or succeeds
-
+    ok = mkdir(path, S_IRWXU) == 0 || errno == EEXIST;
 
     // Restore the slash character
     *p = '/';
@@ -237,7 +237,7 @@ const char *cache_path_(const char *folder, const char *name[])
   //
   // Other components, if provided, are added after base path
   static int baselen = 0;
-  int len = baselen;
+  int len;
 
   // Initialize if necessary
   if (baselen == 0)
@@ -245,6 +245,8 @@ const char *cache_path_(const char *folder, const char *name[])
 
   if (baselen < 0)
       return NULL;
+
+  len = baselen;
 
   // Start appending after the base
 

@@ -924,8 +924,7 @@ static bool validate_format(void)
 
 static bool bootstrap_format(void)
 {
-  tt_history_t result =
-      tt_run_engine("texpresso.fmt", format_name, 0);
+  tt_history_t result;
   const char *path = format_path(".deps");
   if (!path)
     return 0;
@@ -943,7 +942,7 @@ static bool bootstrap_format(void)
 
   in_initex_mode = true;
   primary_document = format_name;
-
+  result = tt_run_engine("texpresso.fmt", format_name, 0);
   in_initex_mode = false;
   primary_document = NULL;
 
