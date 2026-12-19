@@ -307,6 +307,63 @@ No patches were needed for expat 2.0.1 with GCC 2.95 on 10.1.
 
 ---
 
+## 2026-12-18 — Step 5: FreeType attempt and GNU Make bootstrap
+
+Attempted FreeType 2.6.5 build on Puma with the stock GNU Make 3.79:
+
+```sh
+./configure --prefix=/tmp/aqx-prefix --disable-shared --enable-static \
+  --without-zlib --without-bzip2 --without-png --without-harfbuzz
+make
+```
+
+Result: configure completed, `make` stopped immediately in
+`builds/toplevel.mk:43`:
+
+```
+*** FreeType's build system needs a Make program which supports $(value).  Stop.
+```
+
+FreeType's own `ChangeLog.23` confirms it needs GNU make 3.80 or newer for
+`$(value ...)` / `$(eval ...)`. GNU Make 3.79 on Puma is too old.
+
+Decision: **bootstrap GNU Make 3.81** into the local prefix
+(`/tmp/aqx-prefix/bin/make`) and use it for the dependency builds.
+
+- Why 3.81: it is a small, pure-C, post-3.80 release (3.80 introduced the
+  required features; 3.81 is its bugfix release, from 2006); it is the least
+  likely to drag in newer C99/gnulib requirements compared with later 4.x
+  releases. If 3.81 ever fails on GCC 2.95, the fallback is 3.82/4.x or
+  patching FreeType's makefiles.
+- Archive: `make-3.81.tar.gz` from `https://ftp.gnu.org/gnu/make/`,
+  SHA-256 `16b77de9f013bcd536b7bc1efbe314223aedfe250f9063e33cbb4dfd347215a2`.
+- Archive members extract with top-level dir `make-3.81` (be careful: the
+  uploaded tar had root `make-3.81`, not an `aqx-make/` wrapper).
+- Build command: `./configure --prefix=/tmp/aqx-prefix && make && make install`
+  with stock Puma `cc`. Status: build started in background; see status below.
+
+---
+
+## 2026-12-18 — Step 6: auxiliary Puma developer tools (OpenSSH, bash, git)
+
+User asked whether to also port modern OpenSSH, bash, and git to Puma "for
+completeness". Assessment:
+
+| Tool | Recommendation | Rationale / caveats |
+|---|---|---|
+| GNU Make 3.81 | **Do it now (required)** | Directly blocks FreeType 2.6.5 (and likely modern autotools-generated builds). Small C build; runs from `/tmp/aqx-prefix/bin` and can later move to `/usr/local`. Not a product dependency, a build-host tool. |
+| bash (e.g., 3.2/4.x) | **Optional, low priority; defer until after M0** | Not needed by configure scripts (`/bin/sh` works) or by AquaTeX product/build scripts if we keep them POSIX-sh/tcsh-clean. A newer bash would mainly improve interactive scripting (arrays, `[[ ]]`). Modern bash 5.x may need C99 patches for GCC 2.95; an older 3.2/4.x more likely builds with make 3.81. Only do if it starts costing time to write `sh`-compatible scripts. |
+| git | **Not recommended for now** | Modern git needs C99, newer zlib, OpenSSL/LibreSSL, curl, expat, and Perl modules; porting it with GCC 2.95 is its own project. It is not needed for AquaTeX development or deployment: canonical git lives on the modern Mac, and the proven workflow transfers tar/gzip over SSH. Old git 1.6/1.7 for "completeness" is possible later but very low value. |
+| modern OpenSSH | **Not recommended as system replacement; defer** | Our legacy SSH client + ControlMaster socket works reliably. Replacing the Puma `sshd` risks losing the only remote-access path (and 10.1 service startup is old/fragile). A modern OpenSSH also needs modern OpenSSL + zlib + portability work on 10.1. If ever wanted, install a separate sshd under `/usr/local` on another port and keep the old sshd intact — never overwrite system sshd during M0. |
+| pkg-config | Maybe later, trivial if needed | Puma lacks it; configure scripts can take env overrides. If fontconfig/HarfBuzz configuration becomes painful, build pkg-config or a tiny shim. |
+| Python / newer Perl | Deferred | Python is a large port; Perl upgrade is tied to `latexindent`/SageTeX questions already covered by AquaTeX's fallback plans. |
+
+Recommended order: **GNU make 3.81 → dependency library builds → engine link
+and `simple.tex` proof**. Optional bash can be revisited once M0 passes; git
+and OpenSSH should not block M0 or the editor project.
+
+---
+
 ## Current M0 state / next steps
 
 Done:
@@ -316,9 +373,12 @@ Done:
 - [x] ICU, Graphite2, HarfBuzz usage mapped.
 - [x] Dependency versions chosen with rationale; archives checksummed.
 - [x] expat 2.0.1 built.
+- [x] FreeType build attempt recorded; GNU Make 3.81 bootstrapping chosen and started.
+- [x] Auxiliary dev-tool port assessment (OpenSSH/bash/git) recorded.
 
 Next (ordered):
 
+- [ ] Finish GNU Make 3.81 bootstrap and verify `$(value)` support on Puma; record result/log tail.
 - [ ] Build FreeType 2.6.5, libpng 1.2.59, fontconfig 2.8.0 (with expat/freetype), HarfBuzz 1.6.0 on Puma with GCC 2.95. Record failures/patches here.
 - [ ] Probe `src/engine/dpx/*.c` with GCC 2.95 and record C99 fixups.
 - [ ] Implement the minimal ICU shim headers/sources and HarfBuzz default-Unicode patch.
