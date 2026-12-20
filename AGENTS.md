@@ -66,10 +66,9 @@ every command, result, version rationale and open item.
   stays as historical reference.
 - Commit author/committer convention: the **author is the current model's
   own authoring identity**, one per model, as
-  `<Model Name> <model@users.noreply.github.com>`; for this session:
-  `SubQ Savant 1.4 Free <subq@users.noreply.github.com>`. The committer is
+  `<Model Name> <model@users.noreply.github.com>`. The committer is
   `Nicolas Mailloux <nicolecrivain@gmail.com>`. Never reuse another model's
-  authoring name.
+  or previous session's authoring name.
 
 ## Ordered next tasks
 
