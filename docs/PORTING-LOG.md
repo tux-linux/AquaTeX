@@ -1701,3 +1701,58 @@ preview).  Fixes:
   `AquaTeX.app.tar.gz`, and `AquaTeX.app.zip`.  This is the staged-tree
   package; the online TeX Live download/bootstrap script remains the next
   build-system task.
+
+### Step 38 — Bundled format cache, first-run status progress and orphan-proof quit
+
+- **Real PowerBook first-compile hang diagnosed.**  On the Titanium PowerBook
+  (550 MHz, Mac OS X 10.1.5), opening a document with a fresh TeX cache left
+  the app showing `Compiling...` indefinitely while `texpresso-xetex` burned
+  98–100% CPU.  A `sample` stack showed
+  `main -> bootstrap_format -> tt_run_engine -> main_control`: the engine
+  validates and generates the XeLaTeX format *before* `txp_connect`, so the
+  client blocked in the protocol handshake and could not report failure or
+  track the engine.  Because `aqx_compiler_open()` had not returned, the
+  compiler was not cached yet; quitting the app therefore left the engine
+  orphaned.  This also explained the surviving `texpresso-xetex` process.
+- **Prebuilt format bundled with the app.**  `AQXAppDelegate` now points
+  `XDG_CACHE_HOME` at `Contents/Resources/cache` before compiling when the
+  environment has not already set it and the bundled
+  `texpresso/format/texlive-xelatex.ini.fmt` exists.  The app bundle includes
+  the Puma-generated 22,348,120-byte `texlive-xelatex.ini.fmt` and its empty
+  `.deps` marker under `Contents/Resources/cache/texpresso/format/`.  The
+  engine validates and loads the format immediately with no first-run
+  bootstrap and without creating `~/.cache/texpresso`; environment overrides
+  remain first and a bundle without the cache still falls back to `HOME`.
+- **Status progress while formatting.**  `AQXMainWindowController` checks
+  whether the format cache exists before starting a compile.  When it is
+  absent, the status bar shows `Preparing TeX format (first run)...` and
+  updates elapsed time every 0.5 s (observed: `Preparing TeX format (first
+  run)... 2.5 s`); when the bundled cache is present it continues to show the
+  normal `Compiling...`.  The wait timer is cancelled on compile completion,
+  error, shutdown and dealloc.
+- **Quit kills startup and active compile processes.**  `aqx_compile.c`
+  records the engine's startup PID in `aqx_starting_pid` from `spawn_engine()`
+  until the handshake completes, and records each fork child in
+  `aqx_active_child_pid` while it is being served.  `aqx_compile_shutdown()`
+  sends `SIGKILL` to both before closing the cached compiler.  Verified on
+  Puma: after removing both bundled and home format caches, first launch
+  showed `Preparing TeX format (first run)... 2.5 s`, and Cmd-Q during
+  bootstrap left no app or engine processes.  A second test extracted the
+  packaged archive, launched it, and quit while both engine parent and compile
+  child were active; all processes exited (`all-gone`).  With the home cache
+  hidden but bundled cache present, the app compiled and rendered the preview
+  (`Preview ready - page 1 of 1 (0.5 s)`) without recreating
+  `~/.cache/texpresso`.
+- **Reusable packaging script.**  Added `scripts/package-puma-app.sh` for the
+  Puma build host.  It copies the newest
+  `~/Development/aqx/builds/texpresso-xetex-*` engine, staged
+  `~/Development/aqx/texmf`, and `~/.cache/texpresso/format` cache into
+  `build/AquaTeX.app/Contents/Resources`, strips `.DS_Store`, `._*` and
+  `PaxHeader` entries, writes a clean `build/AquaTeX.app.tar.gz`, and fails if
+  the archive contains AppleDouble or metadata entries.  Final Puma bundle is
+  80,704 KiB on disk (the extra ~21 MiB is the format cache), with a
+  28,459,448-byte `AquaTeX.app.tar.gz` (27.1 MiB) and 29,731,546-byte
+  `AquaTeX.app.zip` (28.4 MiB).  Both archives were checked to contain zero
+  `__MACOSX`, `._*`, `PaxHeader` or `.DS_Store` entries.  Deliverables in
+  `~/Development/AquaTeX-dist/` were replaced with the updated app, tar.gz
+  and zip.

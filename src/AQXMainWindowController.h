@@ -37,6 +37,8 @@
     BOOL errorPanelVisible;
     BOOL needsRecompile;
     NSTimer *debounceTimer;
+    NSTimer *formatWaitTimer;
+    double formatWaitStart;
     double compileStartTime;
     double lastEditTime;
     NSString *pendingIndexPath;

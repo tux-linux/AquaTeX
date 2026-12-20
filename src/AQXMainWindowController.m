@@ -24,6 +24,26 @@
 
 #define AQX_DEBOUNCE_SECONDS 0.02
 
+static BOOL aqx_format_cache_ready(void)
+{
+    const char *xdg = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
+    NSString *base;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (xdg && *xdg)
+        base = [[NSString stringWithUTF8String:xdg]
+                   stringByAppendingPathComponent:@"texpresso"];
+    else if (home && *home)
+        base = [[NSString stringWithUTF8String:home]
+                   stringByAppendingPathComponent:@".cache/texpresso"];
+    else
+        return NO;
+    return [fm fileExistsAtPath:
+        [base stringByAppendingPathComponent:@"format/texlive-xelatex.ini.fmt"]]
+        && [fm fileExistsAtPath:
+        [base stringByAppendingPathComponent:@"format/texlive-xelatex.ini.deps"]];
+}
+
 @interface AQXCompileJob : NSObject
 {
 @public
@@ -158,6 +178,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)layoutViews;
 - (void)applyEditorWrapConfiguration;
 - (void)syncEditorWidth;
+- (void)stopFormatWaitTimer;
+- (void)formatWaitTick:(NSTimer *)timer;
 - (void)updateTitle;
 - (void)setStatus:(NSString *)s;
 - (void)scheduleCompile;
@@ -347,6 +369,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (debounceTimer) [debounceTimer invalidate];
+    if (formatWaitTimer) [formatWaitTimer invalidate];
     if (window) [window setDelegate:nil];
     [completion release];
     [errorPanel release];
@@ -536,6 +559,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         [debounceTimer invalidate];
         debounceTimer = nil;
     }
+    [self stopFormatWaitTimer];
     if (completion) [completion closePopup];
     aqx_compile_shutdown();
 }
@@ -635,7 +659,18 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     compiling = YES;
     needsRecompile = NO;
     compileStartTime = lastEditTime > 0.0 ? lastEditTime : aqx_now_seconds();
-    [self setStatus:@"Compiling..."];
+    [self stopFormatWaitTimer];
+    if (!aqx_format_cache_ready()) {
+        formatWaitStart = aqx_now_seconds();
+        [self setStatus:@"Preparing TeX format (first run)..."];
+        formatWaitTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+                                                           target:self
+                                                         selector:@selector(formatWaitTick:)
+                                                         userInfo:nil
+                                                          repeats:YES];
+    } else {
+        [self setStatus:@"Compiling..."];
+    }
     [job retain];
     [NSThread detachNewThreadSelector:@selector(compileThread:)
                              toTarget:self
@@ -679,9 +714,30 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [job release];
 }
 
+- (void)stopFormatWaitTimer
+{
+    if (formatWaitTimer) {
+        [formatWaitTimer invalidate];
+        formatWaitTimer = nil;
+    }
+}
+
+- (void)formatWaitTick:(NSTimer *)timer
+{
+    (void)timer;
+    if (!compiling) {
+        [self stopFormatWaitTimer];
+        return;
+    }
+    [self setStatus:[NSString stringWithFormat:
+        @"Preparing TeX format (first run)... %.1f s",
+        aqx_now_seconds() - formatWaitStart]];
+}
+
 - (void)compileFinished:(AQXCompileOutcome *)outcome
 {
     double secs;
+    [self stopFormatWaitTimer];
     compiling = NO;
     if (outcome->ok) {
         NSArray *errs = aqx_errors_from_log(outcome->log, nil);

@@ -115,6 +115,11 @@ struct aqx_compiler
 };
 
 static char aqx_last_open_error[512];
+/* Engine PIDs that may not yet be owned by the cached compiler/session.
+   aqx_compile_shutdown() kills these too, so quitting during startup or
+   format generation cannot leave an orphaned texpresso-xetex process. */
+static volatile pid_t aqx_starting_pid;
+static volatile pid_t aqx_active_child_pid;
 
 /* Optional AQX_PROFILE=1 instrumentation (stderr only). */
 static int aqx_prof_on;
@@ -1795,6 +1800,7 @@ aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
     aqx_compiler_close(c);
     return NULL;
   }
+  aqx_starting_pid = c->parent_pid;
 
   handshake.fd = c->parent_fd;
   handshake.passed_fd = -1;
@@ -1803,9 +1809,11 @@ aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
       memcmp(banner, "TEXPRESSOC01", 12) != 0)
   {
     strcpy(aqx_last_open_error, "engine protocol handshake failed");
+    aqx_starting_pid = 0;
     aqx_compiler_close(c);
     return NULL;
   }
+  aqx_starting_pid = 0;
 
   return c;
 }
@@ -1923,6 +1931,7 @@ int aqx_compiler_compile(aqx_compiler *c,
       c->broken = 1;
       return -1;
     }
+    aqx_active_child_pid = child_pid;
     aqx_prof_fork = aqx_prof_now() - t0;
   }
 
@@ -1955,6 +1964,7 @@ int aqx_compiler_compile(aqx_compiler *c,
     aqx_prof_serve_t0 = t2;
     rc = serve_child(&cc, &child, result, c, c->override_path,
                      override_data, override_len);
+    aqx_active_child_pid = 0;
     aqx_prof_serve = aqx_prof_now() - t2;
     if (aqx_prof_timeline)
       fprintf(stderr, "QX %.3f EOF\n", aqx_prof_now() - aqx_prof_serve_t0);
@@ -2124,5 +2134,17 @@ int aqx_compile(const char *engine_path, const char *doc_path,
 
 void aqx_compile_shutdown(void)
 {
+  pid_t pid = aqx_starting_pid;
+  if (pid > 0)
+  {
+    kill(pid, SIGKILL);
+    aqx_starting_pid = 0;
+  }
+  pid = aqx_active_child_pid;
+  if (pid > 0)
+  {
+    kill(pid, SIGKILL);
+    aqx_active_child_pid = 0;
+  }
   cache_close();
 }
