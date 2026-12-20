@@ -430,7 +430,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     font = [NSFont fontWithName:editorFontName size:editorFontSize];
     if (!font) font = [NSFont userFixedPitchFontOfSize:editorFontSize];
     if (!font) font = [NSFont userFixedPitchFontOfSize:11.0f];
-    if (font) [textView setFont:font];
+    if (font) [textView setEditorFont:font];
     [textView setEditable:YES];
     [textView setSelectable:YES];
     [textView setRichText:NO];
@@ -608,7 +608,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (!font) font = [NSFont userFixedPitchFontOfSize:editorFontSize];
     if (!font) font = [NSFont userFixedPitchFontOfSize:11.0f];
     loading = YES;
-    if (font) [textView setFont:font];
+    if (font) [textView setEditorFont:font];
     [textView setIndentWidth:indentWidth];
     [textView setEditorLineSpacing:editorLineSpacing];
     [self applyEditorWrapConfiguration];

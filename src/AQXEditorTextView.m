@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 @interface AQXEditorTextView (Private)
+- (void)applyEditorParagraphStyle;
 - (void)applyReplacementRange:(NSRange)range
                    withString:(NSString *)string
                     selection:(NSRange)newSelection
@@ -30,8 +31,19 @@
 {
     [snippetStops release];
     [editorPara release];
+    [editorFont release];
     [currentLineBg release];
     [super dealloc];
+}
+
+- (void)setEditorFont:(NSFont *)font
+{
+    if (editorFont != font) {
+        [editorFont release];
+        editorFont = [font retain];
+    }
+    [super setFont:font];
+    [self applyEditorParagraphStyle];
 }
 
 - (int)indentWidth
@@ -48,7 +60,7 @@
 
 - (float)aqxCharWidth
 {
-    NSFont *font = [self font];
+    NSFont *font = editorFont ? editorFont : [self font];
     NSDictionary *attrs;
     float cw = 6.6f;
     if (font) {
@@ -130,6 +142,7 @@
 {
     NSTextStorage *ts = [self textStorage];
     NSMutableDictionary *ta;
+    NSFont *font = editorFont ? editorFont : [self font];
     unsigned int len;
     if (!editorPara) return;
     len = ts ? [ts length] : 0;
@@ -137,14 +150,17 @@
         [ts beginEditing];
         [ts addAttribute:NSParagraphStyleAttributeName value:editorPara
                     range:NSMakeRange(0, len)];
+        if (font)
+            [ts addAttribute:NSFontAttributeName value:font
+                        range:NSMakeRange(0, len)];
         [ts endEditing];
         [self applyWrappingIndentsInRange:NSMakeRange(0, len)];
     }
     ta = [NSMutableDictionary dictionary];
     if ([self typingAttributes])
         [ta addEntriesFromDictionary:[self typingAttributes]];
-    if ([self font])
-        [ta setObject:[self font] forKey:NSFontAttributeName];
+    if (font)
+        [ta setObject:font forKey:NSFontAttributeName];
     [ta setObject:editorPara forKey:NSParagraphStyleAttributeName];
     [self setTypingAttributes:ta];
 }
@@ -167,6 +183,7 @@
     int iw = [self indentWidth];
 
     wrapEnabled = wrap;
+    if (editorFont) font = editorFont;
     if (font) {
         attrs = [NSDictionary dictionaryWithObject:font
                                             forKey:NSFontAttributeName];

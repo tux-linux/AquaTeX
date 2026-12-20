@@ -17,6 +17,7 @@
     NSMutableArray *snippetStops; /* sorted absolute caret positions */
     NSRange lastCurrentLineRange;
     NSParagraphStyle *editorPara;
+    NSFont *editorFont;
     int indentWidth;
     BOOL wrapEnabled;
     float editorLineSpacing;
@@ -36,6 +37,7 @@
    marks subsequent Tab stops.  Stops are recorded as absolute positions. */
 - (void)insertSnippet:(NSString *)template replacingRange:(NSRange)range;
 
+- (void)setEditorFont:(NSFont *)font;
 - (void)setEditorWrapsLines:(BOOL)wrap font:(NSFont *)font;
 - (void)setEditorLineSpacing:(float)spacing;
 - (void)setIndentWidth:(int)width;

@@ -1884,3 +1884,15 @@ preview).  Fixes:
   newline, and Cmd-S produce the expected document text.  Deployed updated app
   to the Puma VM (`~/Development/aqx/AquaTeX.app`); real PowerBook left on the
   previous build per instruction to avoid heavy transfer while away.
+
+### Step 43 — Keep configured editor font after setString
+
+- **Helvetica on default launch fixed.**  `AQXEditorTextView` now stores the
+  configured `editorFont` via `setEditorFont:` and applies both
+  `NSFontAttributeName` and paragraph style to loaded/empty text and typing
+  attributes.  `NSTextView -setString:`/default text initialization could
+  otherwise leave the empty/loaded document in Helvetica even though Settings
+  showed Monaco; controller font changes and the initial Monaco setup now go
+  through the same path.  Verified on Puma with a headless Cocoa test: after
+  `setString:@"hello"`, both storage and typing font report `Monaco`.
+  Updated VM app deployed to `~/Development/aqx/AquaTeX.app`.
