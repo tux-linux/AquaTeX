@@ -1959,3 +1959,80 @@ preview).  Fixes:
   `pendingCaretScroll`; clear that flag on scroll/bounds changes.  Scrolling
   still schedules deferred syntax highlighting but no longer moves the view.
 - Updated VM app deployed to `~/Development/aqx/AquaTeX.app`.
+
+### Step 48 — Feasibility report: porting the full TeXpresso incremental driver
+
+**Why this is needed.**  The custom client in `src/aqx_compile.c` keeps one
+snapshot up to `\begin{document}` and re-forks a child that re-reads and
+re-typesets the whole body on every edit.  That is why a 25-page document takes
+~18 s for an edit deep in the document.  The real TeXpresso incrementality is
+in `vendor/texpresso/src/frontend/engine_tex.c` (+ `state.c`, `fs.c`,
+`sprotocol.c`, `synctex.c`), which keeps a chain of forked checkpoints along
+the file-read trace, rolls back to the nearest checkpoint before an edited
+byte offset, and updates XDV/SyncTeX incrementally.  The real driver also
+parses the `.synctex` stream that the engine already emits in `-texpresso`
+mode, enabling cursor-line -> preview page forwarding.
+
+**Puma build probe (2026-12-20).**  Copied the frontend sources to a temporary
+tree and compiled them with the existing Puma GCC 3.3.6 toolchain using the
+same flags as the renderer.  Results:
+
+- `state.c`, `fs.c`, `myabort.c`, `synctex.c`, and `engine_tex.c` compile
+  cleanly on Puma once the headers are decoupled from the SDL driver.
+- `editor.h` only needs its `#include "driver.h"` removed for headless use;
+  it then needs `<stdbool.h>` and `<mupdf/fitz/context.h>` plus the two-value
+  `enum editor_protocol` (`EDITOR_SEXP`, `EDITOR_JSON`).  Full `editor.c`
+  (sexp/json command parser) is not needed because our app can manipulate the
+  engine state directly.
+- `engine_tex.c` includes `mupdf/fitz/display-list.h` and has an unused
+  `engine_render_page()` implementation.  We do not need display lists or
+  PDF rendering because `AQXPreviewView` already renders raw XDV via
+  `aqx_xdv`.  A tiny display-list typedef/stubs (or a Puma-guarded return
+  NULL in `engine_render_page`) is enough.
+- `sprotocol.c` compiles except for Puma 10.1 lacking `<poll.h>` and
+  `<sys/uio.h>` (the latter only for `struct iovec`).  A 20-line select()
+  fallback for `channel_has_pending_query()` plus `<sys/uio.h>` is sufficient.
+- Missing MuPDF-shim APIs used by the frontend are small and implementable:
+  `fz_append_data`, `fz_keep_buffer`, `fz_new_buffer_from_copied_data`,
+  `fz_read_file`, `fz_is_point_inside_irect`/`fz_make_rect`/`fz_maxi`, and
+  display-list stubs (`fz_new_display_list`, `fz_new_list_device`,
+  `fz_close_device`).  Existing DVI/incdvi/shim objects and the current
+  renderer remain usable.
+- Missing editor callbacks are stubs or app hooks:
+  `editor_append`, `editor_truncate`, `editor_flush`, `editor_synctex`,
+  `editor_reset_sync`, `editor_notify_file_opened`, `editor_notify_lookup`.
+  Our app will read output/log/XS buffers through small accessors added to
+  `engine_tex.c` instead of the editor-protocol stream.
+
+**Integration shape (recommended).**
+
+1. Keep `AQXPreviewView` / `aqx_xdv` as the renderer and keep the existing
+   `aqx_compile()` call shape as a bridge while replacing its implementation
+   with a persistent `txp_engine` (`engine_tex.c`) driven synchronously in the
+   existing compile worker thread.
+2. On each call: compare/copy the new UTF-8 source bytes into the root
+   `fileentry_t->edit_data`, compute the changed offset, call
+   `begin_changes` / `notify_file_changes` / `end_changes`, then step the
+   engine to termination.  `end_changes` rolls back to the nearest fork
+   checkpoint and replays only the suffix.  Extract XDV bytes (and log) via
+   `st.document.entry->saved.data` accessors.
+3. Preserve aux convergence (refs/TOC/citations): `engine_tex` already tracks
+   `aux_dirty`, `start_finishing`, and `finish_convergence`; the bridge must
+   drive the same convergence/rerun loop as TeXpresso's `main.c`, and this
+   needs regression tests against the existing ref/cite/TOC fixtures.
+4. Expose SyncTeX after incremental compile: the engine already writes
+   `.synctex`; `engine_tex` parses it with `synctex.c`.  Add an app query for
+   `(source path, line) -> (page, x, y)` and have the preview scroll/switch to
+   that page when the caret moves; page-click -> source line can follow later.
+5. Verify process/checkpoint behavior on Puma and real PowerBook: number of
+   retained forked checkpoints, COW memory on 10.1, quit cleanup killing all
+   engine processes, error recovery when a child fails, preamble edits
+   rolling back to restart, and first-compile latency.
+
+**Feasibility verdict.**  Feasible with moderate work; no fundamental Puma
+blocker was found in the compile probe.  The main risk is behavioral parity
+around aux convergence/rerun and fork-checkpoint management on 10.1, not the
+building of the driver.  Recommended approach: port the headless
+`engine_tex`/`state`/`fs`/`sprotocol`/`synctex` driver with small Puma shims,
+keep the existing `aqx_xdv` renderer, then add SyncTeX cursor forwarding and
+big-document latency tests.  A full SDL2/MuPDF frontend port is not required.
