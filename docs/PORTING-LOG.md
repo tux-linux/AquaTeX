@@ -1498,3 +1498,101 @@ Warm compile latency was brought below one second keystroke-to-preview on Puma:
   in 2.8 s, and scrolled/current-line highlight followed a click at line 47.
   (The earlier 4-error "invalid character" run was a zsh `echo` fixture
   escaping `\b`/`\e` in `long.tex`, not an editor bug.)
+
+### Step 34 — After-`\begin{document}` snapshot, font preload, aux persistence, document-relative inputs
+
+Warm preview latency on Puma dropped from ~0.50 s to ~0.40 s in the app
+status line (headless warm serve **0.267–0.270 s**, first load ~3.1–3.6 s):
+
+- **Snapshot moved after `\begin{document}`.**  `snapshot_split()` returns
+  the end of the active `\begin{document}` marker; the parent engine executes
+  the preamble, `\document` setup, `\aqxPreload`, and then pauses at a synthetic
+  `\input{aqx-snapshot-barrier}` read.  Each child forks from that state and
+  receives the fresh document body over the barrier fid.
+- **Fresh aux without rewriting `\@input`.**  During parent warm-up the client
+  intercepts the root `\jobname.aux` read and serves an empty file so stale
+  labels are not baked into the forked parent.  A small prelude defines
+  `\aqxRefreshAux`, which the child runs at the start of the body: locally
+  gobbles `\@writefile`, replaces `\@newl@bel` with a warning-free global label
+  definer, and calls stock `\@input{\jobname.aux}`.  Child-written files
+  (`.aux`, `.toc`, `.out`, etc.) are persisted into the base session by
+  `merge_written()` so later children see them.  Verified on Puma:
+  - labels/refs resolve on run 2, removed labels become undefined on run 3;
+  - citations and `\tableofcontents` resolve on run 2, disappear on removal;
+  - `\usepackage{hyperref}` with TOC/labels compiles cleanly after font fixes;
+  - synthetic barrier line padding preserves TeX `l.<n>` error line numbers
+    (including same-line `\begin{document}Hello \badmacro`).
+- **Parent-side font preload.**  `\aqxPreload` typesets a discarded hbox in the
+  parent snapshot covering normal/bold/italic/slanted/small-caps LM text,
+  common sizes, and display/text/script/scriptscript math.  It uses empty
+  `\everyhbox/\everymath/\everydisplay` to avoid user hooks.  Warm serve dropped
+  from ~0.35 s to **0.267–0.270 s** as child compiles stopped reopening LM/CM
+  fonts and `.tec` files.
+- **Document-relative file resolution.**  `open_input_file()` resolves relative
+  reads against the document directory before the process cwd, fixing
+  `\input{_preamble.tex}` and `\includegraphics{...}` when the app is launched
+  from outside the document directory.  `XMAX_FILES` raised to 256.
+- **Real-document test (Puma).**  Copied `~/Development/latex-docs/mth2210a/exercices.tex`
+  and its linked `_preamble.tex` to `/tmp/aqx-real`, removing `sagetex` and the
+  `MinionPro` line in the test copies only.  First failure was missing T1
+  Latin Modern metrics (`ec-lmr*.tfm`/`ec-lmss*.tfm` etc.), then missing CM
+  sans/math fonts and `newtxsf`/`amsfonts`.  Enlarged the Puma subset from
+  host TeX Live 2026:
+  - copy LM `tex/latex/lm`, `fonts/tfm/public/lm`, `fonts/type1/public/lm`,
+    LM maps/encodings; `newtxsf` (host `tlmgr install newtx newtxsf`,
+    ~6 MB download); `amsfonts` (including `msbm10`); `fonts/tfm/public/cm`.
+  - A fresh extraction reintroduced stale `PaxHeader/` directories; because
+    `PaxHeader/cmex8.tfm` sorts before `cmex8.tfm`, the provider loaded the
+    106-byte resource fork and produced `Bad metric (TFM) file` plus an
+    app compile hang.  Removed 34 stale `PaxHeader` dirs and updated
+    `scripts/regen-lsr.sh` to prune `PaxHeader`/`._*` directories.  Subset is
+    now ~43.9 MB / 1873 file entries (`ls-R` 2015 lines).
+  - After those fixes `exercices.tex` compiles with no errors: first run on
+    Puma `fork=20.75 s` (engine spawn + format + package/font preamble),
+    `serve=10.32 s`, XDV 122,751 bytes, log 8,797 bytes.  This validates
+    `\input{_preamble.tex}` and the injected prelude against a real custom
+    preamble; the huge document's per-keystroke timing is not a <0.5 s target.
+- **Bootstrap direction.**  Rather than hand-maintaining subset files, add a
+  build-time bootstrap that imports from a host TeX Live tree using declarative
+  package/font profiles plus a probe-document `.fls` closure, verifies the
+  staged tree in isolation, and writes a generated manifest/`ls-R`.  Do not
+  vendor texmf binaries; keep manifest/probes in git and stage output under
+  `~/Development/aqx/` or the app bundle Resources.
+
+### Step 35 — UI polish: status bar, sheet-style quit confirmation, compact app menu
+
+- **Status bar.**  Replaced the transparent status label on pinstripes with
+  `AQXStatusBarView` (inside `AQXMainWindowController.m`): a 22 px bottom strip
+  with a light vertical gradient, top dark separator + highlight, and dark
+  11 px status text.  Verified in Puma screenshots; warm edit still reports
+  `Preview ready - page 1 of 1 (0.4 s)` with debounce reduced to 0.05 s.
+- **Quit confirmation sheet.**  `AQXAppDelegate` now implements
+  `applicationShouldTerminate:`; when `[controller isDirty]` it returns
+  `NSTerminateLater` and attaches `NSBeginAlertSheet` to the document window
+  (slides down from the title bar on Puma) with **Save / Cancel / Don't Save**.
+  `quitSheetDidDismiss:returnCode:contextInfo:` saves then replies, or cancels,
+  or replies YES for Don't Save.  Verified on Puma via Cmd+Q: sheet appears;
+  Esc/Cancel dismisses and keeps app running; Don't Save terminates app and
+  engine.
+- **Menu-bar app title width fixed.**  Root cause: AppKit's fallback for a
+  programmatic main menu lowers extra padding around the bold app title.
+  Adopted the AquaTerm/Puma pattern from `~/Development/AquaTerm`:
+  - `mainMenu` title `@"AquaTeX"`; first app menu item title `@""`; its
+    submenu title `@""`; set submenu with `[appItem setSubmenu:appMenu]`
+    (not `setSubmenu:forItem:`), and call `[NSApp setAppleMenu:appMenu]`;
+  - create controller/controller menu in `applicationWillFinishLaunching:`
+    before `applicationDidFinishLaunching:`;
+  - tests with explicit app-menu items confirmed duplicates until both item
+    and submenu titles are empty and `setSubmenu:` is used.
+  Pixel check: AquaTeX title now spans x=55..117 and File starts x=139,
+  matching Terminal (55..117, next menu 139); previously title had +5 px
+  padding on each side.  Also fixed launch-file handling (`openFile:` before
+  `didFinishLaunching:` stores `initialPath` instead of being wiped by
+  `newDocument:`).
+- **Latency honesty.**  50–100 ms keystroke-to-preview is not realistic for a
+  full LaTeX recompile on this Puma VM.  Current measured warm serve is
+  ~0.27 s and end-to-end UI ~0.4 s; remaining time is fork (~6 ms), TeX body
+  execution + protocol round-trips + XDV/aux writes (~0.26 s), plus 50 ms
+  debounce and preview parse/draw.  Reaching ~0.15–0.2 s may be possible with
+  deeper protocol/aux/output optimizations; ~50–100 ms would require a
+  different incremental-typesetting architecture, not incremental tweaks.

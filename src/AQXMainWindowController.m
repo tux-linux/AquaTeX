@@ -22,7 +22,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-#define AQX_DEBOUNCE_SECONDS 0.2
+#define AQX_DEBOUNCE_SECONDS 0.05
 
 @interface AQXCompileJob : NSObject
 {
@@ -77,6 +77,32 @@
     [message release];
     [log release];
     [super dealloc];
+}
+@end
+
+/* Bottom status strip: a light gradient with a top separator, so the status
+   text does not float on the window's pinstripes. */
+@interface AQXStatusBarView : NSView
+@end
+@implementation AQXStatusBarView
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect b = [self bounds];
+    int h = (int)b.size.height, y;
+    (void)dirty;
+    for (y = 0; y < h; y++) {
+        float t = (h > 1) ? ((float)y / (float)(h - 1)) : 0.0f;
+        float v = 0.84f + 0.10f * t;
+        [[NSColor colorWithCalibratedRed:v green:v blue:(v - 0.015f) alpha:1.0f] set];
+        NSRectFill(NSMakeRect(0.0f, (float)y, b.size.width, 1.0f));
+    }
+    [[NSColor colorWithCalibratedWhite:0.55f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(0.0f, b.size.height - 1.0f, b.size.width, 1.0f));
+    [[NSColor colorWithCalibratedWhite:0.98f alpha:1.0f] set];
+    if (b.size.height >= 2.0f)
+        NSRectFill(NSMakeRect(0.0f, b.size.height - 2.0f, b.size.width, 1.0f));
+    [[NSColor colorWithCalibratedWhite:0.62f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(0.0f, 0.0f, b.size.width, 1.0f));
 }
 @end
 
@@ -325,6 +351,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [previewView release];
     [splitView release];
     [statusField release];
+    [statusBar release];
     [filePath release];
     [enginePath release];
     [texmfRoot release];
@@ -385,14 +412,18 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [splitView adjustSubviews];
     [content addSubview:splitView];
 
-    statusField = [[NSTextField alloc] initWithFrame:NSMakeRect(8, 1, 964, 20)];
+    statusBar = [[AQXStatusBarView alloc] initWithFrame:NSMakeRect(0, 0, 980, 22)];
+    [statusBar setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
+    statusField = [[NSTextField alloc] initWithFrame:NSMakeRect(10, 3, 960, 16)];
     [statusField setEditable:NO];
     [statusField setSelectable:NO];
     [statusField setBordered:NO];
     [statusField setDrawsBackground:NO];
     [statusField setFont:[NSFont systemFontOfSize:11.0f]];
+    [statusField setTextColor:[NSColor colorWithCalibratedWhite:0.12f alpha:1.0f]];
     [statusField setStringValue:@"Ready"];
-    [content addSubview:statusField];
+    [statusBar addSubview:statusField];
+    [content addSubview:statusBar];
 }
 
 - (void)layoutViews
@@ -411,7 +442,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [splitView adjustSubviews];
     if (errorPanel)
         [errorPanel setFrame:NSMakeRect(0, statusH, b.size.width, panelH)];
-    [statusField setFrame:NSMakeRect(8, 1, b.size.width - 16, statusH - 3)];
+    if (statusBar)
+        [statusBar setFrame:NSMakeRect(0, 0, b.size.width, statusH)];
+    [statusField setFrame:NSMakeRect(10, 3, b.size.width - 20, statusH - 6)];
 }
 
 - (void)windowDidResize:(NSNotification *)notification
@@ -443,6 +476,16 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     [window makeFirstResponder:textView];
+}
+
+- (NSWindow *)window
+{
+    return window;
+}
+
+- (BOOL)isDirty
+{
+    return dirty;
 }
 
 - (void)updateTitle

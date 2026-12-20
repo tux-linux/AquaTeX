@@ -11,6 +11,8 @@
 - (void)buildMenuForController:(AQXMainWindowController *)c;
 - (NSString *)findEnginePath;
 - (NSString *)findTexmfRoot;
+- (void)quitSheetDidDismiss:(NSWindow *)sheet returnCode:(int)returnCode
+                contextInfo:(void *)contextInfo;
 @end
 
 @implementation AQXAppDelegate
@@ -72,15 +74,27 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
 
 - (void)buildMenuForController:(AQXMainWindowController *)c
 {
-    NSMenu *mainMenu = [[NSMenu alloc] initWithTitle:@"MainMenu"];
-    NSMenuItem *fileItem, *editItem, *viewItem, *buildItem;
+    NSMenu *mainMenu = [[NSMenu alloc] initWithTitle:@"AquaTeX"];
+    NSMenu *appMenu;
+    NSMenuItem *appItem, *fileItem, *editItem, *viewItem, *buildItem;
     NSMenu *fileMenu, *editMenu, *viewMenu, *buildMenu;
     unsigned int cmd = NSCommandKeyMask;
     unsigned int cmdShift = NSCommandKeyMask | NSShiftKeyMask;
 
-    /* On 10.1 AppKit supplies the bold application menu (with Quit/About)
-       automatically.  Adding our own application item duplicates it, so the
-       first explicit menu is File. */
+    /* On 10.1 the main menu title and an empty first submenu/item are how
+       AquaTerm/Aqua apps get the native compact bold app-menu title. */
+    appMenu = [[NSMenu alloc] initWithTitle:@""];
+    addItem(appMenu, @"About AquaTeX",
+            @selector(orderFrontStandardAboutPanel:), @"", nil, 0);
+    [appMenu addItem:[NSMenuItem separatorItem]];
+    addItem(appMenu, @"Quit AquaTeX", @selector(terminate:), @"q", nil, cmd);
+    appItem = [[NSMenuItem alloc] initWithTitle:@"" action:NULL
+                                 keyEquivalent:@""];
+    [mainMenu addItem:appItem];
+    [appItem setSubmenu:appMenu];
+    [NSApp setAppleMenu:appMenu];
+    [appItem release];
+    [appMenu release];
 
     /* File menu */
     fileMenu = [[NSMenu alloc] initWithTitle:@"File"];
@@ -93,7 +107,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     fileItem = [[NSMenuItem alloc] initWithTitle:@"File" action:NULL
                                   keyEquivalent:@""];
     [mainMenu addItem:fileItem];
-    [mainMenu setSubmenu:fileMenu forItem:fileItem];
+    [fileItem setSubmenu:fileMenu];
     [fileItem release];
     [fileMenu release];
 
@@ -109,7 +123,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     editItem = [[NSMenuItem alloc] initWithTitle:@"Edit" action:NULL
                                   keyEquivalent:@""];
     [mainMenu addItem:editItem];
-    [mainMenu setSubmenu:editMenu forItem:editItem];
+    [editItem setSubmenu:editMenu];
     [editItem release];
     [editMenu release];
 
@@ -124,7 +138,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     viewItem = [[NSMenuItem alloc] initWithTitle:@"View" action:NULL
                                   keyEquivalent:@""];
     [mainMenu addItem:viewItem];
-    [mainMenu setSubmenu:viewMenu forItem:viewItem];
+    [viewItem setSubmenu:viewMenu];
     [viewItem release];
     [viewMenu release];
 
@@ -142,7 +156,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     buildItem = [[NSMenuItem alloc] initWithTitle:@"Build" action:NULL
                                    keyEquivalent:@""];
     [mainMenu addItem:buildItem];
-    [mainMenu setSubmenu:buildMenu forItem:buildItem];
+    [buildItem setSubmenu:buildMenu];
     [buildItem release];
     [buildMenu release];
 
@@ -150,7 +164,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     [mainMenu release];
 }
 
-- (void)applicationDidFinishLaunching:(NSNotification *)notification
+- (void)applicationWillFinishLaunching:(NSNotification *)notification
 {
     NSString *engine, *texmf;
     (void)notification;
@@ -160,6 +174,12 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     controller = [[AQXMainWindowController alloc] initWithEnginePath:engine
                                                            texmfRoot:texmf];
     [self buildMenuForController:controller];
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification
+{
+    (void)notification;
+    launched = YES;
     [controller showWindow];
     if (initialPath && [initialPath length]) {
         [controller openPath:initialPath];
@@ -168,6 +188,43 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     }
 }
 
+
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
+{
+    NSWindow *w;
+    (void)sender;
+    if (!controller || ![controller isDirty]) return NSTerminateNow;
+    if (quitSheetActive) return NSTerminateLater;
+    w = [controller window];
+    if (!w) return NSTerminateNow;
+    quitSheetActive = YES;
+    NSBeginAlertSheet(@"Save changes before quitting?",
+                      @"Save", @"Cancel", @"Don't Save",
+                      w, self,
+                      NULL,
+                      @selector(quitSheetDidDismiss:returnCode:contextInfo:),
+                      NULL,
+                      @"The document has unsaved changes. Do you want to save them before quitting?");
+    return NSTerminateLater;
+}
+
+- (void)quitSheetDidDismiss:(NSWindow *)sheet returnCode:(int)returnCode
+                contextInfo:(void *)contextInfo
+{
+    (void)sheet;
+    (void)contextInfo;
+    if (!quitSheetActive) return;
+    quitSheetActive = NO;
+    if (returnCode == NSAlertDefaultReturn) {
+        [controller saveDocument:nil];
+        [NSApp replyToApplicationShouldTerminate:![controller isDirty]];
+    } else if (returnCode == NSAlertOtherReturn) {
+        [NSApp replyToApplicationShouldTerminate:YES];
+    } else {
+        [NSApp replyToApplicationShouldTerminate:NO];
+    }
+}
 
 - (void)applicationWillTerminate:(NSNotification *)notification
 {
@@ -180,7 +237,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
 {
     (void)sender;
     if (!filename) return NO;
-    if (controller) {
+    if (controller && launched) {
         [controller openPath:filename];
     } else {
         [self setInitialPath:filename];

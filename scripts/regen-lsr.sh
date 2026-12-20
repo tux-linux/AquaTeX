@@ -8,7 +8,7 @@
 set -e
 DIR=${1:?usage: regen-lsr.sh texmf-dir}
 cd "$DIR"
-find . -type f ! -name 'ls-R' ! -name '._*' ! -name 'PaxHeader' | sed 's|^\./||' | sort |
+find . \( -name 'PaxHeader' -o -name '._*' \) -prune -o -type f ! -name 'ls-R' -print | sed 's|^\./||' | sort |
     awk -F/ '{
         n = NF; dir = "";
         for (i = 1; i < n; i++) dir = dir (i > 1 ? "/" : "") $i;

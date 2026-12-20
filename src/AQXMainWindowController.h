@@ -18,6 +18,7 @@
     AQXPreviewView *previewView;
     NSSplitView *splitView;
     NSTextField *statusField;
+    NSView *statusBar;
     AQXLineNumberRulerView *lineRuler; /* owned by editorScroll */
     AQXCompletionController *completion;
     AQXErrorPanel *errorPanel;
@@ -42,6 +43,8 @@
 
 - (id)initWithEnginePath:(NSString *)engine texmfRoot:(NSString *)texmf;
 - (void)showWindow;
+- (NSWindow *)window;
+- (BOOL)isDirty;
 - (void)shutdown;
 - (void)openPath:(NSString *)path;
 - (void)newDocument:(id)sender;

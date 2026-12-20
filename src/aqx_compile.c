@@ -49,7 +49,7 @@
 #define XT_MTIM XFOURCC('M','T','I','M')
 #define XT_CHLD XFOURCC('C','H','L','D')
 
-#define XMAX_FILES 64
+#define XMAX_FILES 256
 #define XPATHBUF 4096
 
 typedef struct
@@ -80,6 +80,12 @@ typedef struct
   size_t stdout_len;
   size_t stdout_cap;
   xfile *last_opened;
+  /* Synthetic document body served as an \input file after the snapshot. */
+  uint32_t barrier_fid;
+  int barrier_active;
+  const unsigned char *barrier_data;
+  size_t barrier_len;
+  const char *base_dir;
 } xsession;
 
 typedef struct
@@ -94,10 +100,13 @@ struct aqx_compiler
   pid_t parent_pid;
   char *engine_path;
   char *doc_path;
+  char *doc_dir;
   char *override_path;
   char *texmf_root;
   xsession base;
   uint32_t root_fid;
+  uint32_t barrier_fid;
+  int barrier_mode;
   int have_parent_read;
   int broken;
   int warmed;
@@ -480,6 +489,7 @@ static int session_clone(xsession *dst, const xsession *src)
 {
   int i;
   session_init(dst);
+  dst->base_dir = src->base_dir;
   for (i = 0; i < XMAX_FILES; i++)
   {
     if (clone_file(&dst->files[i], &src->files[i]) != 0)
@@ -516,6 +526,39 @@ static int session_clone(xsession *dst, const xsession *src)
   return 0;
 }
 
+/* Open a document input relative to the document directory before falling
+   back to the process working directory.  This makes \input{_preamble.tex}
+   and \includegraphics{figure} work no matter where the app was launched. */
+static FILE *open_input_file(xsession *s, const char *path, char *used, size_t used_sz)
+{
+  FILE *fp;
+  if (used && used_sz) used[0] = '\0';
+  if (s && s->base_dir && s->base_dir[0] && path[0] != '/')
+  {
+    size_t dl = strlen(s->base_dir), pl = strlen(path);
+    if (dl + 1 + pl + 1 <= XPATHBUF && used_sz >= XPATHBUF)
+    {
+      char full[XPATHBUF];
+      memcpy(full, s->base_dir, dl);
+      full[dl] = '/';
+      memcpy(full + dl + 1, path, pl + 1);
+      fp = fopen(full, "rb");
+      if (fp)
+      {
+        strcpy(used, full);
+        return fp;
+      }
+    }
+  }
+  fp = fopen(path, "rb");
+  if (fp && used && used_sz)
+  {
+    size_t pl = strlen(path);
+    if (pl + 1 <= used_sz) strcpy(used, path);
+  }
+  return fp;
+}
+
 static xfile *load_read_file(xsession *s, uint32_t id, const char *path,
                              const char *override_path,
                              const unsigned char *override_data,
@@ -525,6 +568,7 @@ static xfile *load_read_file(xsession *s, uint32_t id, const char *path,
   FILE *fp;
   long sz;
   struct stat st;
+  char used_path[XPATHBUF];
 
   if (override_path && override_data &&
       strcmp(path, override_path) == 0)
@@ -562,7 +606,7 @@ static xfile *load_read_file(xsession *s, uint32_t id, const char *path,
     }
   }
 
-  fp = fopen(path, "rb");
+  fp = open_input_file(s, path, used_path, sizeof(used_path));
   if (!fp) return NULL;
   if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
   sz = ftell(fp);
@@ -583,7 +627,11 @@ static xfile *load_read_file(xsession *s, uint32_t id, const char *path,
     f->len = (size_t)sz;
     f->cap = (size_t)sz;
   }
-  if (stat(path, &st) == 0) f->mtime = (uint32_t)st.st_mtime;
+  if (used_path[0])
+  {
+    if (stat(used_path, &st) == 0) f->mtime = (uint32_t)st.st_mtime;
+  }
+  else if (stat(path, &st) == 0) f->mtime = (uint32_t)st.st_mtime;
   fclose(fp);
   return f;
 }
@@ -662,6 +710,40 @@ static int serve_prefix_read(xchannel *c, const unsigned char *data,
   return 0;
 }
 
+static int handle_oprd_fields(xchannel *c, xsession *s,
+                              aqx_compile_result *r,
+                              uint32_t fid, const char *path, uint32_t kind,
+                              const char *override_path,
+                              const unsigned char *override_data,
+                              size_t override_len)
+{
+  xfile *f;
+  (void)kind;
+  f = load_read_file(s, fid, path, override_path, override_data,
+                     override_len);
+  if (f)
+  {
+    size_t plen = strlen(path);
+    if (write_u32(c->fd, XT_OPEN) != 0 ||
+        write_u32(c->fd, (uint32_t)plen) != 0 ||
+        write_full(c->fd, path, plen) != 0)
+    {
+      set_error(r, "write OPEN failed");
+      return -1;
+    }
+    s->last_opened = f;
+  }
+  else
+  {
+    if (write_u32(c->fd, XT_PASS) != 0)
+    {
+      set_error(r, "write PASS failed");
+      return -1;
+    }
+  }
+  return 0;
+}
+
 static int handle_query(xchannel *c, xsession *s, aqx_compile_result *r,
                         uint32_t tag, const char *override_path,
                         const unsigned char *override_data, size_t override_len)
@@ -672,7 +754,6 @@ static int handle_query(xchannel *c, xsession *s, aqx_compile_result *r,
     {
       uint32_t fid, kind;
       char path[XPATHBUF];
-      xfile *f;
       if (read_u32(c, &fid) != 1 ||
           read_zstr(c, path, sizeof(path)) != 0 ||
           read_u32(c, &kind) != 1)
@@ -680,30 +761,8 @@ static int handle_query(xchannel *c, xsession *s, aqx_compile_result *r,
         set_error(r, "malformed OPRD");
         return -1;
       }
-      (void)kind;
-      f = load_read_file(s, fid, path, override_path, override_data,
-                         override_len);
-      if (f)
-      {
-        size_t plen = strlen(path);
-        if (write_u32(c->fd, XT_OPEN) != 0 ||
-            write_u32(c->fd, (uint32_t)plen) != 0 ||
-            write_full(c->fd, path, plen) != 0)
-        {
-          set_error(r, "write OPEN failed");
-          return -1;
-        }
-        s->last_opened = f;
-      }
-      else
-      {
-        if (write_u32(c->fd, XT_PASS) != 0)
-        {
-          set_error(r, "write PASS failed");
-          return -1;
-        }
-      }
-      return 0;
+      return handle_oprd_fields(c, s, r, fid, path, kind,
+                                override_path, override_data, override_len);
     }
 
     case XT_OPWR:
@@ -745,6 +804,25 @@ static int handle_query(xchannel *c, xsession *s, aqx_compile_result *r,
       {
         set_error(r, "malformed READ");
         return -1;
+      }
+      if (s->barrier_active && fid == s->barrier_fid)
+      {
+        size_t avail = 0;
+        if (pos <= s->barrier_len)
+        {
+          avail = s->barrier_len - pos;
+          if (avail > len) avail = len;
+        }
+        if (aqx_prof_on) aqx_prof_read_bytes += avail;
+        if (write_u32(c->fd, XT_READ) != 0 ||
+            write_u32(c->fd, (uint32_t)avail) != 0 ||
+            (avail > 0 &&
+             write_full(c->fd, s->barrier_data + pos, avail) != 0))
+        {
+          set_error(r, "write barrier READ answer failed");
+          return -1;
+        }
+        return 0;
       }
       return answer_read(c, s, r, fid, pos, len, override_path,
                          override_data, override_len);
@@ -1013,7 +1091,15 @@ static int consume_parent_resume(aqx_compiler *comp, aqx_compile_result *r)
     return -1;
   }
   (void)len;
-  if (fid != comp->root_fid || pos != (uint32_t)comp->snap_prefix_len)
+  if (comp->barrier_mode)
+  {
+    if (fid != comp->barrier_fid || pos != 0)
+    {
+      set_error(r, "unexpected parent barrier query");
+      return -1;
+    }
+  }
+  else if (fid != comp->root_fid || pos != (uint32_t)comp->snap_prefix_len)
   {
     set_error(r, "unexpected parent snapshot query");
     return -1;
@@ -1123,34 +1209,234 @@ static unsigned char *read_disk_bytes(const char *path, size_t *out_len)
   return buf;
 }
 
-/* Snapshot right before the line containing \begin{document}, so package
-   setup is skipped while the document body (including the .aux read done by
-   \begin{document}) is re-executed from current sources on every compile. */
-static size_t snapshot_split(const unsigned char *data, size_t len)
+static void merge_written_file(xsession *dst, const xwritten *src)
+{
+  xwritten *w = find_written(dst, src->path);
+  unsigned char *copy = NULL;
+
+  if (src->len > 0)
+  {
+    copy = (unsigned char *)malloc(src->len);
+    if (!copy) return;
+    memcpy(copy, src->data, src->len);
+  }
+  if (w)
+  {
+    if (w->data) free(w->data);
+    w->data = copy;
+    w->len = src->len;
+    return;
+  }
+  if (dst->nwritten >= XMAX_FILES)
+  {
+    if (copy) free(copy);
+    return;
+  }
+  w = &dst->written[dst->nwritten];
+  w->path = xstrdup(src->path);
+  if (!w->path)
+  {
+    if (copy) free(copy);
+    return;
+  }
+  w->data = copy;
+  w->len = src->len;
+  dst->nwritten++;
+}
+
+/* Keep auxiliary files written by a child (aux/toc/bbl/...) in the base
+   session so the next refresh can read them.  The XDV is captured in the
+   result directly and is not a persistent input. */
+static void merge_written(xsession *dst, xsession *src)
+{
+  int i;
+  for (i = 0; i < src->nwritten; i++)
+  {
+    if (has_suffix(src->written[i].path, ".xdv")) continue;
+    merge_written_file(dst, &src->written[i]);
+  }
+}
+
+/* Snapshot after the preamble: find the active \begin{document} and return
+   the offset just past it.  Comments are skipped so a commented-out
+   \begin{document} does not become the split point. */
+static size_t snapshot_split(const unsigned char *data, size_t len,
+                             size_t *out_start)
 {
   static const char marker[] = "\\begin{document}";
   size_t mlen = sizeof(marker) - 1;
-  size_t i, j;
+  size_t i, bs;
 
+  *out_start = 0;
   if (!data || len < mlen) return 0;
-  for (i = 0; i + mlen <= len; i++)
+  for (i = 0; i < len; i++)
   {
-    if (data[i] == '\\' && memcmp(data + i, marker, mlen) == 0)
+    unsigned char ch = data[i];
+    if (ch == '%')
     {
-      j = i;
-      while (j > 0 && data[j - 1] != '\n' && data[j - 1] != '\r')
-        j--;
-      return j;
+      bs = 0;
+      while (i > bs && data[i - bs - 1] == '\\') bs++;
+      if ((bs & 1) == 0)
+      {
+        while (i < len && data[i] != '\n' && data[i] != '\r') i++;
+        if (i >= len) break;
+      }
+      continue;
+    }
+    if (ch == '\\' && i + mlen <= len &&
+        memcmp(data + i, marker, mlen) == 0)
+    {
+      *out_start = i;
+      return i + mlen;
     }
   }
   return 0;
 }
 
-/* Drive the engine through the preamble reads and stop the parent at the
-   root-document read starting at split.  The snapshot read is left pending
-   for the usual FORK exchange. */
+/* Count source line terminators before split so error line numbers inside
+   the synthetic barrier file still match the editor document. */
+static size_t count_source_lines(const unsigned char *data, size_t len)
+{
+  size_t i, n = 0;
+  for (i = 0; i < len; i++)
+  {
+    if (data[i] == '\n') n++;
+    else if (data[i] == '\r')
+    {
+      n++;
+      if (i + 1 < len && data[i + 1] == '\n') i++;
+    }
+  }
+  return n;
+}
+
+/* Root stream seen while building the snapshot: the real preamble, a small
+   prelude, \begin{document}, then a synthetic input that makes TeX finish all
+   backend/font setup and request the document body.  The prelude arranges for
+   the parent to skip the aux read (label values must be fresh per compile)
+   and leaves a refresh command for each child to run before the body. */
+static const char barrier_prelude[] =
+  "\\makeatletter"
+  "\\newbox\\aqx@preloadbox"
+  "\\def\\aqxPreload{"
+    "\\setbox\\aqx@preloadbox=\\hbox{"
+      "\\everyhbox{}\\everymath{}\\everydisplay{}"
+      "\\normalsize abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+      "{\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\itshape abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\slshape abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\scshape abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\LARGE abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\LARGE\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\large\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\Large\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\footnotesize abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "$\\displaystyle a^2+b_3+\\alpha\\beta\\gamma"
+        "\\sum_{i=1}^{n}\\int_0^\\infty\\frac{1}{2}\\sqrt{x}$"
+      "$\\textstyle a^2+b_3+\\alpha\\beta\\gamma"
+        "\\sum_{i=1}^{n}\\int_0^\\infty\\frac{1}{2}\\sqrt{x}$"
+      "$\\scriptstyle a^2+b_3+\\alpha\\beta\\gamma$"
+      "$\\scriptscriptstyle a^2+b_3+\\alpha\\beta\\gamma$"
+    "}"
+  "}"
+  "\\def\\aqx@labeldef#1#2#3{\\global\\@namedef{#1@#2}{#3}}"
+  "\\def\\aqxRefreshAux{"
+    "\\begingroup"
+      "\\let\\@writefile\\@gobbletwo"
+      "\\let\\@newl@bel\\aqx@labeldef"
+      "\\makeatletter"
+      "\\@input{\\jobname.aux}"
+    "\\endgroup"
+  "}"
+  "\\makeatother";
+
+static unsigned char *build_barrier_head(const unsigned char *root,
+                                         size_t mark_start, size_t mark_end,
+                                         size_t *out_len)
+{
+  static const char cmd[] =
+    "\n\\aqxPreload\n\\input{aqx-snapshot-barrier}\n";
+  size_t plen = sizeof(barrier_prelude) - 1;
+  size_t clen = sizeof(cmd) - 1;
+  size_t total = mark_start + plen + (mark_end - mark_start) + clen;
+  unsigned char *head = (unsigned char *)malloc(total);
+  size_t p = 0;
+  if (!head) return NULL;
+  if (mark_start > 0)
+  {
+    memcpy(head, root, mark_start);
+    p = mark_start;
+  }
+  memcpy(head + p, barrier_prelude, plen);
+  p += plen;
+  if (mark_end > mark_start)
+  {
+    memcpy(head + p, root + mark_start, mark_end - mark_start);
+    p += mark_end - mark_start;
+  }
+  memcpy(head + p, cmd, clen);
+  *out_len = total;
+  return head;
+}
+
+/* Fresh document body served as the barrier input.  The refresh command sits
+   on line 1 and the remaining padding newlines keep every original source
+   line at its original line number. */
+static unsigned char *build_barrier_body(const unsigned char *root,
+                                         size_t root_len, size_t split,
+                                         size_t *out_len)
+{
+  static const char refresh[] = "\\aqxRefreshAux{}";
+  size_t rlen = sizeof(refresh) - 1;
+  size_t pad = count_source_lines(root, split);
+  size_t rest = root_len - split;
+  size_t total = rlen + pad + rest;
+  unsigned char *body = (unsigned char *)malloc(total ? total : 1);
+  size_t p = 0;
+  if (!body) return NULL;
+  memcpy(body + p, refresh, rlen);
+  p += rlen;
+  if (pad > 0)
+  {
+    memset(body + p, '\n', pad);
+    p += pad;
+  }
+  if (rest > 0)
+  {
+    memcpy(body + p, root + split, rest);
+    p += rest;
+  }
+  *out_len = p;
+  return body;
+}
+
+/* Basename of the root document's auxiliary file (\jobname.aux). */
+static int is_root_aux_path(aqx_compiler *c, const char *path)
+{
+  const char *base, *dot, *p;
+  char aux[512];
+  size_t n;
+  if (!c || !c->doc_path || !path) return 0;
+  base = strrchr(c->doc_path, '/');
+  base = base ? base + 1 : c->doc_path;
+  dot = strrchr(base, '.');
+  n = dot ? (size_t)(dot - base) : strlen(base);
+  if (n == 0 || n + 5 > sizeof(aux)) return 0;
+  memcpy(aux, base, n);
+  memcpy(aux + n, ".aux", 5);
+  p = strrchr(path, '/');
+  p = p ? p + 1 : path;
+  return strcmp(p, aux) == 0;
+}
+
+/* Drive the engine through the preamble and stop the parent at the
+   synthetic barrier file read.  In barrier mode the root stream ends after
+   the injected \input; the body is served fresh as that input file to every
+   child.  The barrier read is left pending for the usual FORK exchange. */
 static int warm_snapshot(aqx_compiler *c, const unsigned char *root,
                          size_t root_len, size_t split,
+                         const unsigned char *head, size_t head_len,
+                         int use_barrier,
                          const char *override_path,
                          const unsigned char *override_data,
                          size_t override_len,
@@ -1173,6 +1459,56 @@ static int warm_snapshot(aqx_compiler *c, const unsigned char *root,
     }
     (void)time;
 
+    if (tag == XT_OPRD)
+    {
+      uint32_t fid, kind;
+      char path[XPATHBUF];
+      if (read_u32(&pc, &fid) != 1 ||
+          read_zstr(&pc, path, sizeof(path)) != 0 ||
+          read_u32(&pc, &kind) != 1)
+      {
+        set_error(r, "malformed OPRD");
+        return -1;
+      }
+      if (use_barrier && strstr(path, "aqx-snapshot-barrier") != NULL)
+      {
+        size_t plen = strlen(path);
+        if (write_u32(pc.fd, XT_OPEN) != 0 ||
+            write_u32(pc.fd, (uint32_t)plen) != 0 ||
+            write_full(pc.fd, path, plen) != 0)
+        {
+          set_error(r, "write barrier OPEN failed");
+          return -1;
+        }
+        c->barrier_fid = fid;
+        continue;
+      }
+      if (use_barrier && is_root_aux_path(c, path))
+      {
+        /* The parent's document-start aux read must not bake old labels
+           into the forked memory image.  Serve an empty file once; each
+           child refreshes real labels from the persisted aux. */
+        size_t plen = strlen(path);
+        if (!alloc_file(&c->base, fid, path, 0))
+        {
+          set_error(r, "out of memory allocating empty aux");
+          return -1;
+        }
+        if (write_u32(pc.fd, XT_OPEN) != 0 ||
+            write_u32(pc.fd, (uint32_t)plen) != 0 ||
+            write_full(pc.fd, path, plen) != 0)
+        {
+          set_error(r, "write empty aux OPEN failed");
+          return -1;
+        }
+        continue;
+      }
+      if (handle_oprd_fields(&pc, &c->base, r, fid, path, kind,
+                             override_path, override_data, override_len) != 0)
+        return -1;
+      continue;
+    }
+
     if (tag == XT_READ)
     {
       uint32_t fid, pos, len;
@@ -1182,6 +1518,39 @@ static int warm_snapshot(aqx_compiler *c, const unsigned char *root,
       {
         set_error(r, "malformed READ");
         return -1;
+      }
+      if (use_barrier)
+      {
+        if (c->barrier_fid && fid == c->barrier_fid)
+        {
+          c->have_parent_read = 1;
+          c->barrier_mode = 1;
+          c->snap_prefix = (unsigned char *)malloc(split ? split : 1);
+          if (!c->snap_prefix)
+          {
+            set_error(r, "out of memory storing snapshot prefix");
+            return -1;
+          }
+          if (split > 0) memcpy(c->snap_prefix, root, split);
+          c->snap_prefix_len = split;
+          return 0;
+        }
+        f = find_file(&c->base, fid);
+        if (f && f->path && c->doc_path &&
+            strcmp(f->path, c->doc_path) == 0)
+        {
+          if (serve_prefix_read(&pc, head, head_len, head_len,
+                                pos, len) != 0)
+          {
+            set_error(r, "write READ answer failed");
+            return -1;
+          }
+          continue;
+        }
+        if (answer_read(&pc, &c->base, r, fid, pos, len, override_path,
+                        override_data, override_len) != 0)
+          return -1;
+        continue;
       }
       f = find_file(&c->base, fid);
       if (f && f->path && c->doc_path &&
@@ -1367,16 +1736,38 @@ aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
   c->parent_fd = -1;
   c->engine_path = xstrdup(engine_path);
   c->doc_path = absolute_path(doc_path);
+  c->doc_dir = NULL;
   c->override_path = override_path ? absolute_path(override_path) : NULL;
   c->texmf_root = texmf_root ? xstrdup(texmf_root) : NULL;
   session_init(&c->base);
-  if (!c->engine_path || !c->doc_path || (override_path && !c->override_path) ||
+  if (c->doc_path)
+  {
+    const char *slash = strrchr(c->doc_path, '/');
+    if (slash)
+    {
+      size_t n = (size_t)(slash - c->doc_path);
+      if (n == 0) n = 1;
+      c->doc_dir = (char *)malloc(n + 1);
+      if (c->doc_dir)
+      {
+        memcpy(c->doc_dir, c->doc_path, n);
+        c->doc_dir[n] = '\0';
+      }
+    }
+    else
+    {
+      c->doc_dir = xstrdup(".");
+    }
+  }
+  if (!c->engine_path || !c->doc_path || !c->doc_dir ||
+      (override_path && !c->override_path) ||
       (texmf_root && !c->texmf_root))
   {
     strcpy(aqx_last_open_error, "out of memory resolving paths");
     aqx_compiler_close(c);
     return NULL;
   }
+  c->base.base_dir = c->doc_dir;
 
   c->parent_pid = spawn_engine(c->engine_path, c->doc_path,
                                c->texmf_root, &c->parent_fd);
@@ -1411,6 +1802,16 @@ int aqx_compiler_compile(aqx_compiler *c,
   xsession child;
   xchannel cc;
   int rc;
+  unsigned char *owned = NULL;
+  const unsigned char *root = NULL;
+  size_t root_len = 0;
+  size_t split = 0;
+  size_t marker_start = 0;
+  unsigned char *head = NULL;
+  size_t head_len = 0;
+  unsigned char *body = NULL;
+  size_t body_len = 0;
+  int use_barrier = 0;
 
   if (!c || !result) return -1;
   result_clear(result);
@@ -1436,10 +1837,6 @@ int aqx_compiler_compile(aqx_compiler *c,
       memset(aqx_prof_tags, 0, sizeof(aqx_prof_tags));
     }
     {
-      unsigned char *owned = NULL;
-      const unsigned char *root = NULL;
-      size_t root_len = 0;
-      size_t split;
       int have_override = (override_data &&
                            c->override_path && c->doc_path &&
                            strcmp(c->override_path, c->doc_path) == 0);
@@ -1454,16 +1851,30 @@ int aqx_compiler_compile(aqx_compiler *c,
         if (owned) root = owned;
         else { root = (const unsigned char *)""; root_len = 0; }
       }
-      split = snapshot_split(root, root_len);
+      split = snapshot_split(root, root_len, &marker_start);
+      use_barrier = split > 0;
       if (!c->warmed)
       {
-        if (warm_snapshot(c, root, root_len, split, c->override_path,
+        if (use_barrier)
+        {
+          head = build_barrier_head(root, marker_start, split, &head_len);
+          if (!head)
+          {
+            set_error(result, "out of memory building snapshot barrier");
+            if (owned) free(owned);
+            return -1;
+          }
+        }
+        if (warm_snapshot(c, root, root_len, split, head, head_len,
+                          use_barrier, c->override_path,
                           override_data, override_len, result) != 0)
         {
+          if (head) free(head);
           if (owned) free(owned);
           c->broken = 1;
           return -1;
         }
+        if (head) { free(head); head = NULL; }
         c->warmed = 1;
       }
       else if (split != c->snap_prefix_len ||
@@ -1474,10 +1885,22 @@ int aqx_compiler_compile(aqx_compiler *c,
         if (owned) free(owned);
         return -1;
       }
-      if (owned) free(owned);
+      if (use_barrier)
+      {
+        body = build_barrier_body(root, root_len, split, &body_len);
+        if (!body)
+        {
+          set_error(result, "out of memory building document body");
+          if (owned) free(owned);
+          c->broken = 1;
+          return -1;
+        }
+      }
+      if (owned) { free(owned); owned = NULL; }
     }
     if (parent_fork_child(c, &child_fd, &child_pid, result) != 0)
     {
+      if (body) { free(body); body = NULL; }
       c->broken = 1;
       return -1;
     }
@@ -1487,14 +1910,23 @@ int aqx_compiler_compile(aqx_compiler *c,
   {
     double t1 = aqx_prof_now();
     if (session_clone(&child, &c->base) != 0)
-  {
-    set_error(result, "out of memory cloning engine state");
-    close(child_fd);
-    kill_and_reap(child_pid);
-    c->broken = 1;
-    return -1;
-  }
+    {
+      set_error(result, "out of memory cloning engine state");
+      if (body) free(body);
+      close(child_fd);
+      kill_and_reap(child_pid);
+      c->broken = 1;
+      return -1;
+    }
     aqx_prof_clone = aqx_prof_now() - t1;
+  }
+
+  if (use_barrier)
+  {
+    child.barrier_active = 1;
+    child.barrier_fid = c->barrier_fid;
+    child.barrier_data = body;
+    child.barrier_len = body_len;
   }
 
   cc.fd = child_fd;
@@ -1523,6 +1955,10 @@ int aqx_compiler_compile(aqx_compiler *c,
               aqx_prof_tags[6], aqx_prof_tags[7], aqx_prof_tags[8],
               aqx_prof_tags[9], aqx_prof_tags[10]);
   }
+  if (body) { free(body); body = NULL; }
+
+  if (rc == 1)
+    merge_written(&c->base, &child);
 
   if (child.stdout_data)
   {
@@ -1575,6 +2011,7 @@ void aqx_compiler_close(aqx_compiler *c)
   if (c->snap_prefix) free(c->snap_prefix);
   if (c->engine_path) free(c->engine_path);
   if (c->doc_path) free(c->doc_path);
+  if (c->doc_dir) free(c->doc_dir);
   if (c->override_path) free(c->override_path);
   if (c->texmf_root) free(c->texmf_root);
   free(c);

@@ -9,6 +9,8 @@
 {
     AQXMainWindowController *controller;
     NSString *initialPath;
+    BOOL quitSheetActive;
+    BOOL launched;
 }
 - (void)setInitialPath:(NSString *)path;
 @end
