@@ -30,6 +30,7 @@
 {
     [snippetStops release];
     [editorPara release];
+    [currentLineBg release];
     [super dealloc];
 }
 
@@ -97,16 +98,28 @@
             else break;
             p++;
         }
-        ps = [[editorPara mutableCopy] autorelease];
         head = (float)indentCols * cw;
-        [ps setHeadIndent:head];
-        [ps setFirstLineHeadIndent:0.0f];
         {
-            unsigned int lineEnd = q;
-            if (lineEnd < textLen) lineEnd++; /* include newline */
-            if (lineEnd > end) lineEnd = end;
-            [ts addAttribute:NSParagraphStyleAttributeName value:ps
-                        range:NSMakeRange(lineStart, lineEnd - lineStart)];
+            NSParagraphStyle *cur = nil;
+            if (lineStart < [ts length])
+                cur = (NSParagraphStyle *)[ts attribute:
+                        NSParagraphStyleAttributeName
+                        atIndex:lineStart effectiveRange:NULL];
+            if (cur && [cur headIndent] == head &&
+                [cur firstLineHeadIndent] == 0.0f &&
+                [cur lineSpacing] == editorLineSpacing) {
+                /* style already correct; avoid invalidating layout */
+            } else {
+                unsigned int lineEnd = q;
+                if (lineEnd < textLen) lineEnd++; /* include newline */
+                if (lineEnd > end) lineEnd = end;
+                ps = [[editorPara mutableCopy] autorelease];
+                [ps setHeadIndent:head];
+                [ps setFirstLineHeadIndent:0.0f];
+                [ps setLineSpacing:editorLineSpacing];
+                [ts addAttribute:NSParagraphStyleAttributeName value:ps
+                            range:NSMakeRange(lineStart, lineEnd - lineStart)];
+            }
         }
         p = (q < end) ? q + 1 : end;
     }
@@ -180,7 +193,18 @@
 - (void)setString:(NSString *)string
 {
     [super setString:string];
+    lineCacheValid = NO;
     [self applyEditorParagraphStyle];
+}
+
+- (void)didChangeText
+{
+    /* Avoid NSTextView's per-keystroke spelling cleanup and full auto-scroll
+       layout pass; the controller coalesces syntax highlighting and scrolling
+       after a short typing pause.  Still notify delegates of the edit. */
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:NSTextDidChangeNotification
+                      object:self];
 }
 
 - (void)clearSnippetStops
@@ -262,6 +286,8 @@
             [storage addAttribute:NSParagraphStyleAttributeName value:editorPara
                             range:NSMakeRange(range.location, [string length])];
         }
+        if (lineCacheValid && range.location < lineCacheLocation)
+            lineCacheValid = NO;
         [self setSelectedRange:newSelection];
         delta = (int)[storage length] - (int)oldLen;
         [self adjustStopsForRange:range delta:delta];
@@ -731,6 +757,15 @@
             [self adjustStopsForRange:sel delta:(int)newLen - (int)oldLen];
             return;
         }
+        /* Fast path for ordinary single-character typing: avoid
+           NSTextView's per-keystroke spelling cleanup and full auto-scroll
+           layout pass, which are costly on 10.1 PowerPC. */
+        if (c != '\n' && c != '\r') {
+            NSRange ns = NSMakeRange(sel.location + 1, 0);
+            [self applyReplacementRange:sel withString:str
+                              selection:ns registerUndo:YES];
+            return;
+        }
     }
     sel = [self selectedRange];
     oldLen = [[self string] length];
@@ -757,6 +792,21 @@
                             registerUndo:YES];
             return;
         }
+    }
+    if (sel.length > 0) {
+        [self clearSnippetStops];
+        [self applyReplacementRange:sel withString:@""
+                          selection:NSMakeRange(sel.location, 0)
+                       registerUndo:YES];
+        return;
+    }
+    if (sel.location > 0) {
+        [self clearSnippetStops];
+        [self applyReplacementRange:NSMakeRange(sel.location - 1, 1)
+                          withString:@""
+                          selection:NSMakeRange(sel.location - 1, 0)
+                       registerUndo:YES];
+        return;
     }
     [super deleteBackward:sender];
 }
@@ -833,8 +883,28 @@ static void aqx_mark_category(unsigned char *cats, unsigned int visStart,
     unsigned int len = [str length], i;
     int line = 1;
     if (location > len) location = len;
+    if (lineCacheValid) {
+        if (location >= lineCacheLocation) {
+            line = lineCacheLine;
+            for (i = lineCacheLocation; i < location; i++)
+                if ([str characterAtIndex:i] == '\n') line++;
+            lineCacheLocation = location;
+            lineCacheLine = line;
+            return line;
+        } else {
+            line = lineCacheLine;
+            for (i = location; i < lineCacheLocation; i++)
+                if ([str characterAtIndex:i] == '\n') line--;
+            lineCacheLocation = location;
+            lineCacheLine = line;
+            return line;
+        }
+    }
     for (i = 0; i < location; i++)
         if ([str characterAtIndex:i] == '\n') line++;
+    lineCacheValid = YES;
+    lineCacheLocation = location;
+    lineCacheLine = line;
     return line;
 }
 
@@ -880,24 +950,35 @@ static void aqx_mark_category(unsigned char *cats, unsigned int visStart,
     if (visEnd < len) visEnd++;
     if (visEnd <= visStart) return;
 
-    [lm setTemporaryAttributes:[NSDictionary dictionary]
+    [lm removeTemporaryAttribute:NSForegroundColorAttributeName
               forCharacterRange:NSMakeRange(visStart, visEnd - visStart)];
 
-    cmdAttrs = [NSDictionary dictionaryWithObject:
-        [NSColor colorWithCalibratedRed:0.05f green:0.20f blue:0.60f alpha:1.0f]
-        forKey:NSForegroundColorAttributeName];
-    envAttrs = [NSDictionary dictionaryWithObject:
-        [NSColor colorWithCalibratedRed:0.05f green:0.45f blue:0.20f alpha:1.0f]
-        forKey:NSForegroundColorAttributeName];
-    commentAttrs = [NSDictionary dictionaryWithObject:
-        [NSColor colorWithCalibratedRed:0.45f green:0.48f blue:0.45f alpha:1.0f]
-        forKey:NSForegroundColorAttributeName];
-    mathAttrs = [NSDictionary dictionaryWithObject:
-        [NSColor colorWithCalibratedRed:0.42f green:0.18f blue:0.55f alpha:1.0f]
-        forKey:NSForegroundColorAttributeName];
-    braceAttrs = [NSDictionary dictionaryWithObject:
-        [NSColor colorWithCalibratedRed:0.55f green:0.30f blue:0.05f alpha:1.0f]
-        forKey:NSForegroundColorAttributeName];
+    {
+        static NSDictionary *s_cmd = nil, *s_env = nil, *s_comment = nil;
+        static NSDictionary *s_math = nil, *s_brace = nil;
+        if (!s_cmd) {
+            s_cmd = [[NSDictionary alloc] initWithObjectsAndKeys:
+                [NSColor colorWithCalibratedRed:0.05f green:0.20f blue:0.60f alpha:1.0f],
+                NSForegroundColorAttributeName, nil];
+            s_env = [[NSDictionary alloc] initWithObjectsAndKeys:
+                [NSColor colorWithCalibratedRed:0.05f green:0.45f blue:0.20f alpha:1.0f],
+                NSForegroundColorAttributeName, nil];
+            s_comment = [[NSDictionary alloc] initWithObjectsAndKeys:
+                [NSColor colorWithCalibratedRed:0.45f green:0.48f blue:0.45f alpha:1.0f],
+                NSForegroundColorAttributeName, nil];
+            s_math = [[NSDictionary alloc] initWithObjectsAndKeys:
+                [NSColor colorWithCalibratedRed:0.42f green:0.18f blue:0.55f alpha:1.0f],
+                NSForegroundColorAttributeName, nil];
+            s_brace = [[NSDictionary alloc] initWithObjectsAndKeys:
+                [NSColor colorWithCalibratedRed:0.55f green:0.30f blue:0.05f alpha:1.0f],
+                NSForegroundColorAttributeName, nil];
+        }
+        cmdAttrs = s_cmd;
+        envAttrs = s_env;
+        commentAttrs = s_comment;
+        mathAttrs = s_math;
+        braceAttrs = s_brace;
+    }
     for (i = 0; i < 7; i++) byCat[i] = nil;
     byCat[1] = cmdAttrs;
     byCat[2] = envAttrs;
@@ -1029,7 +1110,6 @@ static void aqx_mark_category(unsigned char *cats, unsigned int visStart,
         i = j;
     }
     free(cats);
-    [self refreshCurrentLineHighlight];
 }
 
 - (void)refreshCurrentLineHighlight
@@ -1038,9 +1118,48 @@ static void aqx_mark_category(unsigned char *cats, unsigned int visStart,
     NSString *str = [self string];
     unsigned int len, ls, le;
     NSRange sel;
-    NSDictionary *bg;
     if (!lm || !str) return;
     len = [str length];
+    if (!currentLineBg) {
+        currentLineBg = [[NSDictionary alloc] initWithObjectsAndKeys:
+            [NSColor colorWithCalibratedRed:0.965f green:0.965f
+                                      blue:0.905f alpha:1.0f],
+            NSBackgroundColorAttributeName, nil];
+    }
+
+    sel = [self selectedRange];
+    ls = sel.location;
+    if (ls > len) ls = len;
+    le = ls;
+    while (ls > 0 && [str characterAtIndex:ls - 1] != '\n') ls--;
+    while (le < len && [str characterAtIndex:le] != '\n') le++;
+    if (le < len) le++;
+    if (le <= ls) return;
+
+    /* Fast path for typing at end of the current line / backspace at end:
+       only extend or trim the highlighted temporary-attribute range. */
+    if (lastCurrentLineRange.length > 0 &&
+        lastCurrentLineRange.location == ls) {
+        unsigned int oldLen = lastCurrentLineRange.length;
+        unsigned int newLen = le - ls;
+        unsigned int oldEnd = ls + oldLen;
+        if (newLen == oldLen) {
+            return;
+        }
+        if (newLen > oldLen && sel.length == 0 && sel.location == le - 1) {
+            [lm addTemporaryAttributes:currentLineBg
+                    forCharacterRange:NSMakeRange(oldEnd, newLen - oldLen)];
+            lastCurrentLineRange = NSMakeRange(ls, newLen);
+            return;
+        }
+        if (newLen < oldLen && sel.length == 0 && sel.location == le &&
+            oldEnd > le) {
+            [lm removeTemporaryAttribute:NSBackgroundColorAttributeName
+                       forCharacterRange:NSMakeRange(le, oldEnd - le)];
+            lastCurrentLineRange = NSMakeRange(ls, newLen);
+            return;
+        }
+    }
 
     if (lastCurrentLineRange.length > 0) {
         NSRange old = lastCurrentLineRange;
@@ -1052,20 +1171,7 @@ static void aqx_mark_category(unsigned char *cats, unsigned int visStart,
                        forCharacterRange:old];
         lastCurrentLineRange = NSMakeRange(0, 0);
     }
-
-    sel = [self selectedRange];
-    ls = sel.location;
-    if (ls > len) ls = len;
-    le = ls;
-    while (ls > 0 && [str characterAtIndex:ls - 1] != '\n') ls--;
-    while (le < len && [str characterAtIndex:le] != '\n') le++;
-    if (le < len) le++;
-    if (le <= ls) return;
-    bg = [NSDictionary dictionaryWithObject:
-             [NSColor colorWithCalibratedRed:0.965f green:0.965f
-                                         blue:0.905f alpha:1.0f]
-                                    forKey:NSBackgroundColorAttributeName];
-    [lm addTemporaryAttributes:bg
+    [lm addTemporaryAttributes:currentLineBg
              forCharacterRange:NSMakeRange(ls, le - ls)];
     lastCurrentLineRange = NSMakeRange(ls, le - ls);
 }

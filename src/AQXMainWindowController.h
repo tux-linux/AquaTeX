@@ -44,6 +44,7 @@
     BOOL needsRecompile;
     BOOL awaitingPreviewStatus;
     NSTimer *debounceTimer;
+    NSTimer *highlightTimer;
     NSTimer *formatWaitTimer;
     double formatWaitStart;
     double compileStartTime;

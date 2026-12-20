@@ -189,6 +189,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)compileFinished:(AQXCompileOutcome *)outcome;
 - (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error;
 - (void)debounceFired:(NSTimer *)timer;
+- (void)highlightTimerFired:(NSTimer *)timer;
+- (void)scheduleHighlight;
 - (BOOL)writeToPath:(NSString *)path;
 - (void)loadPath:(NSString *)path;
 - (void)refreshEditorDecorations;
@@ -378,11 +380,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)dealloc
 {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(refreshEditorDecorations)
-                                               object:nil];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (debounceTimer) [debounceTimer invalidate];
+    if (highlightTimer) [highlightTimer invalidate];
     if (formatWaitTimer) [formatWaitTimer invalidate];
     if (window) [window setDelegate:nil];
     [completion release];
@@ -436,6 +436,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [textView setRichText:NO];
     [textView setImportsGraphics:NO];
     [textView setAllowsUndo:YES];
+    [textView setContinuousSpellCheckingEnabled:NO];
+    [textView setSmartInsertDeleteEnabled:NO];
     [textView setVerticallyResizable:YES];
     [textView setHorizontallyResizable:NO];
     [textView setMinSize:NSMakeSize(0, 0)];
@@ -654,12 +656,13 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)shutdown
 {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(refreshEditorDecorations)
-                                               object:nil];
     if (debounceTimer) {
         [debounceTimer invalidate];
         debounceTimer = nil;
+    }
+    if (highlightTimer) {
+        [highlightTimer invalidate];
+        highlightTimer = nil;
     }
     [self stopFormatWaitTimer];
     if (completion) [completion closePopup];
@@ -718,7 +721,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)scheduleCompile
 {
-    if (debounceTimer) [debounceTimer invalidate];
+    /* A timer is already pending; debounceFired checks lastEditTime and
+       reschedules for the remaining delay, avoiding per-keystroke timer churn. */
+    if (debounceTimer) return;
     debounceTimer = [NSTimer scheduledTimerWithTimeInterval:AQX_DEBOUNCE_SECONDS
                                                     target:self
                                                   selector:@selector(debounceFired:)
@@ -728,14 +733,53 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)debounceFired:(NSTimer *)timer
 {
+    double elapsed;
     (void)timer;
     debounceTimer = nil;
     /* Do not steal CPU from the editor while a completion popup is open. */
     if (completion && [completion isPopupVisible]) {
-        [self scheduleCompile];
+        debounceTimer = [NSTimer scheduledTimerWithTimeInterval:0.05
+                                                         target:self
+                                                       selector:@selector(debounceFired:)
+                                                       userInfo:nil
+                                                        repeats:NO];
+        return;
+    }
+    elapsed = aqx_now_seconds() - lastEditTime;
+    if (elapsed < AQX_DEBOUNCE_SECONDS - 0.005) {
+        double wait = AQX_DEBOUNCE_SECONDS - elapsed;
+        if (wait < 0.01) wait = 0.01;
+        debounceTimer = [NSTimer scheduledTimerWithTimeInterval:wait
+                                                         target:self
+                                                       selector:@selector(debounceFired:)
+                                                       userInfo:nil
+                                                        repeats:NO];
         return;
     }
     [self requestCompile];
+}
+
+- (void)scheduleHighlight
+{
+    if (loading) return;
+    if (!highlightTimer) {
+        highlightTimer = [NSTimer scheduledTimerWithTimeInterval:0.25
+                                                          target:self
+                                                        selector:@selector(highlightTimerFired:)
+                                                        userInfo:nil
+                                                         repeats:NO];
+    }
+}
+
+- (void)highlightTimerFired:(NSTimer *)timer
+{
+    (void)timer;
+    highlightTimer = nil;
+    if (!loading) {
+        [self refreshEditorDecorations];
+        if (textView)
+            [textView scrollRangeToVisible:[textView selectedRange]];
+    }
 }
 
 - (void)compileDocument:(id)sender
@@ -912,20 +956,17 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)textDidChange:(NSNotification *)notification
 {
+    BOOL wasDirty;
     (void)notification;
     if (loading) return;
+    wasDirty = dirty;
     dirty = YES;
     lastEditTime = aqx_now_seconds();
-    [self updateTitle];
-    [self updateCurrentLine];
-    /* Defer expensive syntax highlighting slightly so fast typing on
-       slower PowerPC machines stays responsive. */
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(refreshEditorDecorations)
-                                               object:nil];
-    [self performSelector:@selector(refreshEditorDecorations)
-               withObject:nil
-               afterDelay:0.08];
+    if (!wasDirty) [self updateTitle];
+    /* Selection notifications already update the current line/ruler.
+       Defer syntax highlighting so fast typing does not run a full
+       visible-range highlight on every keystroke. */
+    [self scheduleHighlight];
     if (completion) [completion textViewDidChange];
     [self scheduleCompile];
 }
@@ -940,7 +981,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 - (void)editorBoundsDidChange:(NSNotification *)notification
 {
     (void)notification;
-    [self refreshEditorDecorations];
+    if (textView) [lineRuler setNeedsDisplay:YES];
+    [self scheduleHighlight];
 }
 
 - (BOOL)editorTextView:(AQXEditorTextView *)tv handleKeyEvent:(NSEvent *)event

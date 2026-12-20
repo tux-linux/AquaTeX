@@ -757,7 +757,7 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
 
 - (void)closePopup
 {
-    if (popup) [popup orderOut:nil];
+    if (popup && [popup isVisible]) [popup orderOut:nil];
 }
 
 - (void)setSelectedIndexTo:(int)idx
@@ -1030,7 +1030,7 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
     unsigned int len = [text length];
     NSRange sel = [textView selectedRange];
     unsigned int caret = sel.location;
-    unichar *buf;
+    unichar buf[514];
     unsigned int start = 0;
     unsigned int winStart = 0;
     unsigned int winLen;
@@ -1045,8 +1045,6 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
        never span more than a short command/argument. */
     winStart = (caret > 512) ? (caret - 512) : 0;
     winLen = caret - winStart;
-    buf = (unichar *)malloc((winLen + 2) * sizeof(unichar));
-    if (!buf) return;
     if (winLen > 0)
         [text getCharacters:buf range:NSMakeRange(winStart, winLen)];
     /* Include one char after caret so we can detect an existing closing
@@ -1057,7 +1055,6 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
     } else {
         kind = detect_context(buf, winLen, winLen, &start, &close);
     }
-    free(buf);
     if (kind != CTX_NONE)
         start += winStart;
 
@@ -1251,6 +1248,8 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
 
 - (void)selectionDidChange
 {
+    /* With no popup open, caret movement has no completion work to do. */
+    if (![self isPopupVisible]) return;
     [self updateContextAllowOpen:NO];
 }
 

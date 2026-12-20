@@ -20,6 +20,10 @@
     int indentWidth;
     BOOL wrapEnabled;
     float editorLineSpacing;
+    NSDictionary *currentLineBg;
+    BOOL lineCacheValid;
+    unsigned int lineCacheLocation;
+    int lineCacheLine;
 }
 
 /* Undoable programmatic replacement.  Clears snippet tab stops unless

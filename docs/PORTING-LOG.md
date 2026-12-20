@@ -1849,3 +1849,38 @@ preview).  Fixes:
   app measured 0.465 s total (5.8 ms/char including 4 ms test sleep), i.e.
   ~1.8 ms app overhead/char on the VM.  Real PowerBook remains the authoritative
   test; the new build was deployed to `/tmp/AquaTeX.app` on 192.168.1.103.
+
+### Step 42 — Second latency pass from VM profiling
+
+- **Profiling.**  Sampled the app on Puma during an 800-keystroke burst.  The
+  main thread was dominated by per-keystroke completion/window-server calls,
+  current-line temporary-attribute churn, NSTextView spell cleanup/auto-scroll
+  inside `insertText`/`didChangeText`, and per-keystroke timer churn.
+- **Completion hot path fixed.**  `closePopup` called `orderOut:` on the hidden
+  completion window on every keystroke (both text and selection change);
+  it now checks `isVisible`.  `selectionDidChange` returns immediately when
+  the popup is hidden, and context detection uses a stack buffer (512-char
+  window) instead of `malloc`/`free`.
+- **Editor redraw/attribute work reduced.**  Removed duplicate current-line
+  update from `textDidChange` (selection notification already updates it);
+  cached line-number lookups incrementally; cached highlight colors and
+  current-line background dictionary; made current-line temporary-attribute
+  updates incremental at end-of-line edits; syntax highlighting now removes
+  only foreground temporary attributes, preserves current-line background,
+  and is coalesced on a 0.25 s timer (including scroll/bounds changes).
+  Title updates only on clean->dirty transitions.  Debounce timer is reused
+  instead of invalidated/recreated per key.
+- **NSTextView fast path.**  Disabled continuous spell checking and smart
+  insert/delete.  Overrode `didChangeText` to post the edit notification
+  without NSTextView's per-key spelling cleanup/full auto-scroll; single-char
+  typing and backspace use our `applyReplacementRange` fast path, with
+  auto-scroll deferred to the typing-pause highlight timer.
+- **Result/verification.**  Post-change sample shows completion `orderOut:`,
+  spelling cleanup, and per-key timer churn gone; editor insert/backspace
+  handling dropped to a small fraction of main-thread samples (remaining
+  time is normal AppKit glyph/ruler/preview redraw).  VM burst still reports
+  ~6.6 ms/char because `CGPostKeyboardEvent` sleep + emulation overhead
+  dominates; samples are the meaningful measure.  Verified typing, backspace,
+  newline, and Cmd-S produce the expected document text.  Deployed updated app
+  to the Puma VM (`~/Development/aqx/AquaTeX.app`); real PowerBook left on the
+  previous build per instruction to avoid heavy transfer while away.
