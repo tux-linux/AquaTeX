@@ -178,7 +178,7 @@ static pid_t exec_xelatex_generic(char **args, int *fd)
     /* CHILD */
     if (close(sockets[0]) != 0)
       mabort();
-    setpriority(PRIO_PROCESS, 0, 10);
+    setpriority(PRIO_PROCESS, 0, 0);
     // Redirect stdout to stderr
     dup2(STDERR_FILENO, STDOUT_FILENO);
     execvp(args[0], args);

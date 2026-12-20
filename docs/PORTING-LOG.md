@@ -2347,3 +2347,29 @@ phrase edit 0.59 s; all 25 regression checks (`tests/run_tests.sh`) pass.
 The remaining app-side gap over the headless compile is the engine fork plus
 preview rasterization.  PowerBook was left untouched per instruction; the
 final build is deployed to the VM only.
+
+### Step 58 - GUI vs headless warm-compile gap
+
+The warm compile inside the app was consistently slower than the headless
+vary test on the same document (about 0.3 s vs 0.18 s).  Instrumenting the
+controller (edit, request, compile start/end, preview callback) and sampling
+the app during a compile showed:
+
+- The compile worker spends almost all its time in `select` waiting for the
+  engine child: the work is in the child process.
+- The child was started with `setpriority(PRIO_PROCESS, 0, 10)`.  On Puma
+  the GUI process keeps drawing (the preview page image is decoded and blitted
+  on every flush) at nice 0, so the nice-10 engine was starved and ran about
+  2x slower than in the headless test, where the frontend is idle.
+- The main thread during a warm compile is busy with `AQXPreviewView`
+  `drawRect:` (`CGContextDrawImage`/`img_decode_read`) and text drawing.
+
+Setting the engine child to nice 0 removed the starvation: GUI warm compile
+dropped from 236-456 ms to **186-229 ms** (headless 176-183 ms), and the
+edit-to-preview status from 0.34-0.64 s to about 0.34 s, with preview
+rasterization/callback typically 13-135 ms of that.  A 20-character typing
+burst at 120 ms/key still processed all keys during compiles.
+
+One launch of the app died right after startup with the system
+"unexpectedly quit" dialog and no crash log; it did not reproduce on the
+following launches.
