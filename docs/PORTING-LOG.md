@@ -1896,3 +1896,11 @@ preview).  Fixes:
   through the same path.  Verified on Puma with a headless Cocoa test: after
   `setString:@"hello"`, both storage and typing font report `Monaco`.
   Updated VM app deployed to `~/Development/aqx/AquaTeX.app`.
+
+- **Follow-up (new empty document):**  `applyReplacementRange` only added the
+  paragraph-style attribute after replacing text, so the first character
+  typed into an empty storage inherited AppKit's Helvetica default and
+  subsequent text kept it.  It now also applies `NSFontAttributeName` with
+  `editorFont`; verified on Puma that after `setString:@""` + first
+  `insertText:@"x"` the storage font is `Monaco`, and a fresh GUI launch +
+  typing `Hello` renders in Monaco.

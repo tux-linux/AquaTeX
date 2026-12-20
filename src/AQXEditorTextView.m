@@ -302,6 +302,9 @@
             range.location + [string length] <= [storage length]) {
             [storage addAttribute:NSParagraphStyleAttributeName value:editorPara
                             range:NSMakeRange(range.location, [string length])];
+            if (editorFont)
+                [storage addAttribute:NSFontAttributeName value:editorFont
+                                range:NSMakeRange(range.location, [string length])];
         }
         if (lineCacheValid && range.location < lineCacheLocation)
             lineCacheValid = NO;
