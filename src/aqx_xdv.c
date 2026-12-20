@@ -192,6 +192,25 @@ aqx_xdv *aqx_xdv_open(const unsigned char *xdv, size_t len,
   return doc;
 }
 
+int aqx_xdv_reopen(aqx_xdv *doc, const unsigned char *xdv, size_t len)
+{
+  fz_buffer *nb;
+  size_t i;
+
+  if (!doc || !doc->ctx || !doc->dvi || !xdv || len == 0) return 0;
+  nb = fz_new_buffer(doc->ctx, len);
+  if (!nb) return 0;
+  fz_resize_buffer(doc->ctx, nb, len);
+  for (i = 0; i < len; ++i)
+    nb->data[i] = xdv[i];
+
+  incdvi_reset(doc->dvi);
+  if (doc->buf) fz_drop_buffer(doc->ctx, doc->buf);
+  doc->buf = nb;
+  incdvi_update(doc->ctx, doc->dvi, doc->buf);
+  return 1;
+}
+
 void aqx_xdv_close(aqx_xdv *doc)
 {
   if (!doc) return;

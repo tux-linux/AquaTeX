@@ -36,6 +36,8 @@
 }
 
 - (void)setDocument:(aqx_xdv *)newDoc;
+- (BOOL)loadXdv:(const unsigned char *)bytes length:(size_t)len
+        texmfRoot:(const char *)root;
 - (int)pageCount;
 - (int)pageNumber;
 - (void)nextPage;

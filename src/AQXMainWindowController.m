@@ -22,7 +22,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-#define AQX_DEBOUNCE_SECONDS 0.05
+#define AQX_DEBOUNCE_SECONDS 0.02
 
 @interface AQXCompileJob : NSObject
 {
@@ -609,11 +609,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     compiling = NO;
     if (outcome->ok) {
         NSArray *errs = aqx_errors_from_log(outcome->log, nil);
-        aqx_xdv *doc = aqx_xdv_open((const unsigned char *)[outcome->xdv bytes],
-                                    (size_t)[outcome->xdv length],
-                                    [texmfRoot UTF8String]);
-        if (doc) {
-            [previewView setDocument:doc];
+        BOOL loaded = [previewView loadXdv:(const unsigned char *)[outcome->xdv bytes]
+                                    length:(size_t)[outcome->xdv length]
+                                 texmfRoot:[texmfRoot UTF8String]];
+        if (loaded) {
             secs = aqx_now_seconds() - compileStartTime;
             if (secs < 0.0) secs = 0.0;
             {

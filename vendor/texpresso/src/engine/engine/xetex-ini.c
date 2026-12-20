@@ -3882,7 +3882,9 @@ tt_run_engine(const char *dump_name, const char *input_file_name, time_t build_d
     final_cleanup();
     close_files_and_terminate();
 
-    tt_cleanup();
+    ttstub_output_flush(rust_stdout);
+    if (getenv("AQX_FORK_CHILD") == NULL)
+        tt_cleanup();
 
     return history;
 }

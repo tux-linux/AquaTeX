@@ -1596,3 +1596,77 @@ status line (headless warm serve **0.267–0.270 s**, first load ~3.1–3.6 s):
   debounce and preview parse/draw.  Reaching ~0.15–0.2 s may be possible with
   deeper protocol/aux/output optimizations; ~50–100 ms would require a
   different incremental-typesetting architecture, not incremental tweaks.
+
+### Step 36 — Latency floor pass: renderer reuse, protocol/output batching, fast child exit
+
+Rendered preview work turned out to be the dominant visible latency, not just the
+engine compile.  Profiling the app with temporary timestamps in
+`AQXPreviewView.m`/`AQXMainWindowController.m` showed:
+
+- first/repeated `aqx_xdv_render_page_region` call: **0.50–0.62 s** per draw;
+- warm compile+`aqx_xdv_open` path: ~0.25–0.7 s depending on contention.
+
+`aqx_xdv_open()` created a fresh `fz_context`, `dvi_context`, `dvi_resmanager`,
+font map and font caches for every compile, so every preview redraw reloaded
+`pdftex.map`, TFMs and OpenType/Type1 fonts via linear `ls-R` lookups.  The
+first preview also kept the renderer busy for ~0.6 s after the status line
+said "Preview ready", and a subsequent keystroke compiled while the previous
+draw was still running (causing the observed 1.1 s status and sluggish live
+preview).  Fixes:
+
+- **Renderer context reuse.**  Added `aqx_xdv_reopen(doc, xdv, len)` and
+  `-[AQXPreviewView loadXdv:length:texmfRoot:]`.  The preview view keeps one
+  `aqx_xdv` alive, resets `incdvi` page state, replaces the XDV buffer, and
+  keeps the `fz_context`/`dvi_resmanager` font/config caches across edits.
+  Warm render dropped from **0.50–0.62 s to 0.057–0.075 s** on Puma; cold
+  first render remains ~0.6 s (one-time font/map load).  Verified live edits
+  update the preview (typed `ZY` at the end of the demo doc) and app
+  quit/menu/status behavior stayed intact.
+- **Fast aux refresh in the client.**  When the base session already has the
+  root `.aux`, the child body starts with `\aqxRefreshAux{}` using primitive
+  `\@@input\jobname.aux` instead of `\@input`'s `\IfFileExists` probe; first
+  run skips the refresh command and pads only blank lines.  Saves ~10–20 ms
+  and removes extra `SIZE`/`CLOS` round-trips (`queries 82 -> 76 -> 35`).
+- **Engine protocol/output batching (vendored source updated).**
+  - `texpresso_protocol.c`: per-output-file append buffers (16 slots, 4 KiB
+    each), `txp_flush_handle()` for `ttstub_output_flush(handle)` instead of
+    flushing every pending file, and `txp_disconnect()` for fast child exit.
+    `ttstub_output_flush` no longer flushes unrelated files.  Warm APND count
+    dropped **48 -> 15**; `wait` ~6–7 ms, `handle` ~13–16 ms.
+  - `xetex-ini.c`: flush `rust_stdout` before return; skip expensive
+    `tt_cleanup()` (font-manager/font-engine teardown) in fork children
+    (`AQX_FORK_CHILD` marker), since the child process exits immediately.
+    This removed ~20–25 ms of per-compile cleanup overhead.
+  - `fork.c`: child sets `AQX_FORK_CHILD`; parent and child close the
+    socketpair ends they do not need immediately after fork/send.  Combined
+    with `txp_disconnect()` and `main.c` `AQX_ENG_FASTEXIT` (`_exit` after
+    closing the protocol fd), the client sees child EOF ~50 ms before the
+    child process finishes OS teardown.  Headless back-to-back runs report
+    ~0.06 s in the next compile's fork waiting for the previous child; an idle
+    keystroke (normal typing) gets the benefit directly.
+- **Measured results.**  Headless warm serve (idle parent, previous child
+  gone): **0.15–0.16 s** (was 0.267 s at Step 35, 0.50 s earlier).  App
+  timing after cleanup: `compile ≈ 0.19–0.21 s`, status line **0.3 s** warm
+  (was 0.4–0.5 s; observed 1.1 s before renderer reuse due contention), plus
+  ~0.06 s paint.  First load remains ~3.7 s status + ~0.6 s cold render on
+  Puma.
+- **Failed/neutral experiments (not adopted).**  Rebuilding engine C sources
+  with `-O3`, `-O2 -mcpu=7400`, or `-O2 -mcpu=7400 -fomit-frame-pointer`
+  gave no speedup (O3 slightly slower: ~0.273 s vs ~0.260 s); disabling the
+  engine parent `nice(10)` gave no clear gain; removing `txp_io_send_tag`
+  pending flush alone gave no APND reduction.  `mmap` is not applicable to the
+  socketpair channel; the protocol already uses unbuffered `FILE*` backed by
+  direct `read`/`write` syscalls, so per-field 4-byte writes remain a small
+  future option (batch a whole query with `writev`/a small out-buffer), but
+  output/file batching and renderer reuse were the large wins.
+- **Regression pass with final engine (`fc2`).**  On Puma: refs resolve on
+  run 2 and removed labels disappear on run 3; citations resolve/disappear;
+  TOC resolves on run 2; relative `\input` works; error line `l.1`/`l.2`
+  preserved; final compiled app shows 0.3 s warm status, updated preview,
+  quit sheet still appears and Don't Save exits app+engine.  Real document
+  `/tmp/aqx-real/exercices.tex` recompiles with the new engine: `rc=0`,
+  XDV 122,751 bytes, log 8,812 bytes, no errors.
+- **PowerBook note.**  Puma reports a single PowerPC 7400 (G4) CPU; a real
+  550 MHz Titanium G4 is likely comparable or faster for this CPU-bound warm
+  path, though not guaranteed until measured on that machine.  On Puma warm
+  keystroke-to-visible-preview is now ~0.3–0.36 s end-to-end.

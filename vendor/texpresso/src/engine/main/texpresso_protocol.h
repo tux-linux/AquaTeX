@@ -66,6 +66,8 @@ void txp_bump_generation(txp_client *client);
 
 // Flush all operations
 void txp_flush(txp_client *client);
+void txp_flush_handle(txp_client *client, txp_file_id file);
+void txp_disconnect(txp_client *client);
 
 // Open a file
 char *txp_open(txp_client *client, txp_file_id file, const char *path, enum txp_file_kind kind, enum txp_open_mode mode);

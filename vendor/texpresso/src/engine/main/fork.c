@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/time.h>
 
 #define NO_EINTR(command) \
   do {} while ((command) == -1 && errno == EINTR)
@@ -72,6 +73,18 @@ static void send_child_fd(int chan_fd, int32_t pid, uint32_t time, int child_fd)
   PASSERT(sent == 12);
 }
 
+static void aqx_fk_dbg(const char *what)
+{
+  if (getenv("AQX_FORK_PROFILE"))
+  {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    fprintf(stderr, "AQXFK %.3f pid=%d %s\n",
+            (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0,
+            (int)getpid(), what);
+  }
+}
+
 pid_t texpresso_fork_with_channel(int fd, uint32_t time)
 {
   pid_t child;
@@ -86,16 +99,30 @@ pid_t texpresso_fork_with_channel(int fd, uint32_t time)
 
   if (child == 0)
   {
+    setenv("AQX_FORK_CHILD", "1", 1);
+    aqx_fk_dbg("child_before_dup2");
     // In child: replace channel with new socket
     PERROR(dup2(sockets[1], fd));
+    aqx_fk_dbg("child_after_dup2");
+    PERROR(close(sockets[0]));
+    sockets[0] = -1;
+    PERROR(close(sockets[1]));
+    sockets[1] = -1;
   }
   else
   {
     int recvd;
     char answer[4];
     int status;
+    // Close the child end in the parent; the child has its own copy.
+    PERROR(close(sockets[1]));
+    sockets[1] = -1;
     // In parent: send other end of new socket to driver
+    aqx_fk_dbg("parent_before_send_fd");
     send_child_fd(fd, child, time, sockets[0]);
+    PERROR(close(sockets[0]));
+    sockets[0] = -1;
+    aqx_fk_dbg("parent_before_waitpid");
 
     // Wait for process to end
 
@@ -107,6 +134,7 @@ pid_t texpresso_fork_with_channel(int fd, uint32_t time)
       return 1;
     }
 
+    aqx_fk_dbg("parent_after_waitpid");
     // Resume handling
 
 
@@ -119,6 +147,7 @@ pid_t texpresso_fork_with_channel(int fd, uint32_t time)
              answer[0] == 'F' && answer[1] == 'L' &&
              answer[2] == 'S' && answer[3] == 'H');
 
+    aqx_fk_dbg("parent_after_read_done");
     PASSERT(recvd == 4 &&
             answer[0] == 'D' && answer[1] == 'O' &&
             answer[2] == 'N' && answer[3] == 'E',
@@ -126,10 +155,20 @@ pid_t texpresso_fork_with_channel(int fd, uint32_t time)
             recvd,
             answer[0], answer[1], answer[2], answer[3]);
   }
-  PERROR(close(sockets[0]));
+  if (sockets[0] >= 0)
+  {
+    PERROR(close(sockets[0]));
+    aqx_fk_dbg("after_close_s0");
+  }
 
   // Release temporary socket
-  PERROR(close(sockets[1]));
+  if (sockets[1] >= 0)
+  {
+    PERROR(close(sockets[1]));
+    aqx_fk_dbg("after_close_s1");
+  }
+  if (child != 0 && getenv("AQX_FK_SLEEP"))
+    sleep(5);
 
   return child;
 }

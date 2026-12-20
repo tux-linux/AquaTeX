@@ -1,9 +1,40 @@
 #include "texpresso_protocol.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/time.h>
+
+static double aqx_pdbg_now(void)
+{
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
+}
+static int aqx_pdbg_on(void)
+{
+  static int v = -1;
+  if (v < 0) v = getenv("AQX_PROTO_PROFILE") != NULL;
+  return v;
+}
+static void aqx_pdbg(const char *what)
+{
+  if (aqx_pdbg_on())
+    fprintf(stderr, "AQXPR %.6f pid=%d %s\n",
+            aqx_pdbg_now(), (int)getpid(), what);
+}
 
 #define BUF_SIZE 4096
+#define PENDING_SLOTS 16
+
+typedef struct txp_pending
+{
+  int active;
+  txp_file_id file;
+  int len;
+  char buf[BUF_SIZE];
+} txp_pending;
 
 struct txp_client
 {
@@ -11,11 +42,7 @@ struct txp_client
   uint32_t generation;
   uint32_t seen_pos;
   txp_file_id seen_file;
-  txp_file_id append_file;
-  int append_len;
-  char append_buf[BUF_SIZE];
-  int stdout_len;
-  char stdout_buf[BUF_SIZE];
+  txp_pending pending[PENDING_SLOTS];
 };
 
 /* QUERIES */
@@ -96,8 +123,6 @@ txp_client *txp_connect(FILE *file)
   setvbuf(client->file, NULL, _IONBF, 0);
   client->generation = 0;
   client->seen_pos = 0;
-  client->append_len = 0;
-  client->stdout_len = 0;
 
   return client;
 }
@@ -173,7 +198,13 @@ static enum tag txp_io_recv_tag(txp_client *io)
   {
     enum tag t = txp_io_recv_u32(io);
     if (t != T_FLSH)
+    {
+      if (aqx_pdbg_on())
+        fprintf(stderr, "AQXPR %.6f pid=%d tag %c%c%c%c\n",
+                aqx_pdbg_now(), (int)getpid(),
+                DECOMPOSE4(t));
       return t;
+    }
     io->generation += 1;
   }
 }
@@ -197,47 +228,82 @@ static void txp_io_seen(txp_client *io, txp_file_id file, uint32_t pos)
   txp_io_send_u32(io, pos);
 }
 
+static txp_pending *txp_pending_find(txp_client *io, txp_file_id file)
+{
+  int i;
+  for (i = 0; i < PENDING_SLOTS; i++)
+    if (io->pending[i].active && io->pending[i].file == file)
+      return &io->pending[i];
+  return NULL;
+}
+
+static void txp_send_apnd(txp_client *io, txp_file_id file,
+                          const void *buf, int len)
+{
+  if (len <= 0) return;
+  txp_io_send_tag_raw(io, T_APND);
+  txp_io_send_u32(io, (uint32_t)file);
+  txp_io_send_u32(io, (uint32_t)len);
+  write_or_panic(io->file, buf, len);
+  txp_io_check_done(io);
+}
+
+static void txp_flush_file(txp_client *io, txp_file_id file)
+{
+  txp_pending *p = txp_pending_find(io, file);
+  if (!p) return;
+  if (p->len > 0)
+    txp_send_apnd(io, p->file, p->buf, p->len);
+  p->len = 0;
+  p->active = 0;
+}
+
 static void txp_flush_pending(txp_client *io)
 {
-  if (io->seen_pos != 0)
+  int i;
+  for (i = 0; i < PENDING_SLOTS; i++)
   {
-    txp_io_seen(io, io->seen_file, io->seen_pos);
-    io->seen_pos = 0;
+    if (io->pending[i].active)
+    {
+      if (io->pending[i].len > 0)
+        txp_send_apnd(io, io->pending[i].file,
+                      io->pending[i].buf, io->pending[i].len);
+      io->pending[i].len = 0;
+      io->pending[i].active = 0;
+    }
   }
-  if (io->stdout_len != 0)
-  {
-    txp_io_send_tag_raw(io, T_APND);
-    txp_io_send_u32(io, -1);
-    txp_io_send_u32(io, io->stdout_len);
-    write_or_panic(io->file, io->stdout_buf, io->stdout_len);
-    txp_io_check_done(io);
-    io->stdout_len = 0;
-  }
-  if (io->append_len != 0)
-  {
-    txp_io_send_tag_raw(io, T_APND);
-    txp_io_send_u32(io, io->append_file);
-    txp_io_send_u32(io, io->append_len);
-    write_or_panic(io->file, io->append_buf, io->append_len);
-    txp_io_check_done(io);
-    io->append_len = 0;
-  }
+}
+
+static txp_pending *txp_pending_alloc(txp_client *io, txp_file_id file)
+{
+  txp_pending *p = txp_pending_find(io, file);
+  int i;
+  if (p) return p;
+  for (i = 0; i < PENDING_SLOTS; i++)
+    if (!io->pending[i].active)
+    {
+      io->pending[i].active = 1;
+      io->pending[i].file = file;
+      io->pending[i].len = 0;
+      return &io->pending[i];
+    }
+  /* All slots in use: flush the first one and reuse it. */
+  txp_flush_file(io, io->pending[0].file);
+  io->pending[0].active = 1;
+  io->pending[0].file = file;
+  io->pending[0].len = 0;
+  return &io->pending[0];
 }
 
 void txp_seen(txp_client *io, txp_file_id file, uint32_t pos)
 {
-  if (io->seen_file != file)
-  {
-    txp_flush_pending(io);
-    io->seen_file = file;
-  };
+  io->seen_file = file;
   if (io->seen_pos < pos)
     io->seen_pos = pos;
 }
 
 static void txp_io_send_tag(txp_client *io, enum tag t)
 {
-  txp_flush_pending(io);
   txp_io_send_tag_raw(io, t);
 }
 
@@ -248,6 +314,10 @@ char *txp_open(txp_client *io,
                enum txp_open_mode mode)
 {
   enum tag t;
+  if (aqx_pdbg_on())
+    fprintf(stderr, "AQXPR %.6f pid=%d open %s mode=%d kind=%d\n",
+            aqx_pdbg_now(), (int)getpid(), path,
+            (int)mode, (int)kind);
   txp_io_send_tag(io, (mode == TXP_READ) ? T_OPRD : T_OPWR);
   txp_io_send_u32(io, file);
   txp_io_send_str(io, path);
@@ -315,53 +385,44 @@ size_t txp_read(txp_client *io,
 
 void txp_append(txp_client *io, txp_file_id file, const void *buf, size_t len)
 {
+  txp_pending *p;
   if (len == 0)
     return;
 
-  if (io->append_file == file &&
-      io->append_len + len <= sizeof(io->append_buf))
+  if (len <= BUF_SIZE)
   {
-    memcpy(io->append_buf + io->append_len, buf, len);
-    io->append_len += len;
+    p = txp_pending_alloc(io, file);
+    if ((size_t)p->len + len <= BUF_SIZE)
+    {
+      memcpy(p->buf + p->len, buf, len);
+      p->len += (int)len;
+      return;
+    }
+    txp_flush_file(io, file);
+    p = txp_pending_alloc(io, file);
+    memcpy(p->buf, buf, len);
+    p->len = (int)len;
     return;
   }
 
-  txp_flush_pending(io);
-  if (len <= sizeof(io->append_buf))
-  {
-    io->append_file = file;
-    io->append_len = len;
-    memcpy(io->append_buf, buf, len);
-    return;
-  }
-
-  txp_io_send_tag(io, T_APND);
-  txp_io_send_u32(io, file);
-  txp_io_send_u32(io, len);
-  write_or_panic(io->file, buf, len);
-  txp_io_check_done(io);
+  txp_flush_file(io, file);
+  txp_send_apnd(io, file, buf, (int)len);
 }
 
 void txp_putc(txp_client *io, txp_file_id file, int c)
 {
-  if (file == -1 && io->stdout_len < sizeof(io->append_buf))
+  txp_pending *p = txp_pending_alloc(io, file);
+  if (p->len >= BUF_SIZE)
   {
-    io->stdout_buf[io->stdout_len++] = c;
-    return;
+    txp_flush_file(io, file);
+    p = txp_pending_alloc(io, file);
   }
-  if (io->append_file == file && io->append_len < sizeof(io->append_buf))
-  {
-    io->append_buf[io->append_len++] = c;
-    return;
-  }
-  txp_flush_pending(io);
-  io->append_file = file;
-  io->append_buf[0] = c;
-  io->append_len = 1;
+  p->buf[p->len++] = (char)c;
 }
 
 void txp_close(txp_client *io, txp_file_id file)
 {
+  txp_flush_file(io, file);
   txp_io_send_tag(io, T_CLOS);
   txp_io_send_u32(io, file);
   txp_io_check_done(io);
@@ -378,7 +439,9 @@ pid_t txp_fork(txp_client *io)
   if (fd == -1)
     ppanic("fork_with_channel: fileno");
 
+  aqx_pdbg("fork_enter");
   result = texpresso_fork_with_channel(fd, xetex_tokens);
+  aqx_pdbg(result == 0 ? "fork_child_resume" : "fork_parent_resume");
   return result;
 }
 
@@ -445,6 +508,23 @@ void txp_flush(txp_client *io)
 {
   txp_flush_pending(io);
   txp_io_flush(io);
+}
+
+void txp_flush_handle(txp_client *io, txp_file_id file)
+{
+  txp_flush_file(io, file);
+  txp_io_flush(io);
+}
+
+void txp_disconnect(txp_client *io)
+{
+  if (!io) return;
+  if (io->file)
+  {
+    fclose(io->file);
+    io->file = NULL;
+  }
+  free(io);
 }
 
 // File mtime

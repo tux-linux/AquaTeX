@@ -23,6 +23,9 @@ typedef struct
    (for example ~/Development/aqx/texmf).  Returns NULL on failure. */
 aqx_xdv *aqx_xdv_open(const unsigned char *xdv, size_t len,
                       const char *texmf_root);
+/* Replace the document bytes while keeping the renderer context and cached
+   fonts/resources alive.  Returns 1 on success. */
+int aqx_xdv_reopen(aqx_xdv *doc, const unsigned char *xdv, size_t len);
 void aqx_xdv_close(aqx_xdv *doc);
 
 int aqx_xdv_page_count(aqx_xdv *doc);

@@ -202,6 +202,27 @@
     [self renderForBounds:b];
 }
 
+- (BOOL)loadXdv:(const unsigned char *)bytes length:(size_t)len
+        texmfRoot:(const char *)root
+{
+    if (!bytes || len == 0) return NO;
+    if (doc) {
+        if (!aqx_xdv_reopen(doc, bytes, len)) {
+            aqx_xdv_close(doc);
+            doc = aqx_xdv_open(bytes, len, root);
+        }
+    } else {
+        doc = aqx_xdv_open(bytes, len, root);
+    }
+    if (!doc) return NO;
+    pageIndex = 0;
+    fitToWindow = YES;
+    panX = panY = 0.0f;
+    zoom = 1.0f;
+    [self invalidateRender];
+    return YES;
+}
+
 - (void)setDocument:(aqx_xdv *)newDoc
 {
     if (doc == newDoc) return;

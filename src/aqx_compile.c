@@ -201,6 +201,7 @@ static char *absolute_path(const char *path)
 
 static void setup_child_env(const char *texmf_root)
 {
+  setenv("AQX_ENG_FASTEXIT", "1", 1);
   if (texmf_root && *texmf_root)
   {
     char kpse[XPATHBUF];
@@ -1345,7 +1346,7 @@ static const char barrier_prelude[] =
       "\\let\\@writefile\\@gobbletwo"
       "\\let\\@newl@bel\\aqx@labeldef"
       "\\makeatletter"
-      "\\@input{\\jobname.aux}"
+      "\\@@input\\jobname.aux"
     "\\endgroup"
   "}"
   "\\makeatother";
@@ -1384,18 +1385,21 @@ static unsigned char *build_barrier_head(const unsigned char *root,
    line at its original line number. */
 static unsigned char *build_barrier_body(const unsigned char *root,
                                          size_t root_len, size_t split,
-                                         size_t *out_len)
+                                         int have_aux, size_t *out_len)
 {
   static const char refresh[] = "\\aqxRefreshAux{}";
-  size_t rlen = sizeof(refresh) - 1;
+  size_t rlen = have_aux ? sizeof(refresh) - 1 : 0;
   size_t pad = count_source_lines(root, split);
   size_t rest = root_len - split;
   size_t total = rlen + pad + rest;
   unsigned char *body = (unsigned char *)malloc(total ? total : 1);
   size_t p = 0;
   if (!body) return NULL;
-  memcpy(body + p, refresh, rlen);
-  p += rlen;
+  if (have_aux)
+  {
+    memcpy(body + p, refresh, rlen);
+    p += rlen;
+  }
   if (pad > 0)
   {
     memset(body + p, '\n', pad);
@@ -1408,6 +1412,20 @@ static unsigned char *build_barrier_body(const unsigned char *root,
   }
   *out_len = p;
   return body;
+}
+
+static int is_root_aux_path(aqx_compiler *c, const char *path);
+
+/* Whether a previous child already wrote the root .aux into the base
+   session.  If so, the child can read it with the primitive input directly,
+   skipping the extra existence-probe round-trips of \@input. */
+static int written_has_root_aux(aqx_compiler *c)
+{
+  int i;
+  if (!c) return 0;
+  for (i = 0; i < c->base.nwritten; i++)
+    if (is_root_aux_path(c, c->base.written[i].path)) return 1;
+  return 0;
 }
 
 /* Basename of the root document's auxiliary file (\jobname.aux). */
@@ -1887,7 +1905,8 @@ int aqx_compiler_compile(aqx_compiler *c,
       }
       if (use_barrier)
       {
-        body = build_barrier_body(root, root_len, split, &body_len);
+        body = build_barrier_body(root, root_len, split,
+                                  written_has_root_aux(c), &body_len);
         if (!body)
         {
           set_error(result, "out of memory building document body");

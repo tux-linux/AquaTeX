@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include "formats.h"
 #include "tectonic_bridge_core.h"
@@ -624,7 +625,7 @@ int ttstub_output_flush(ttbc_output_handle_t *handle)
 {
   if (texpresso)
   {
-    txp_flush(texpresso);
+    txp_flush_handle(texpresso, output_as_txp(handle));
     return 0;
   }
   else
@@ -975,8 +976,17 @@ static bool bootstrap_format(void)
   return (result == HISTORY_SPOTLESS);
 }
 
+static double aqx_eng_now(void)
+{
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
+}
+
 int main(int argc, char **argv)
 {
+  double aqx_t0 = aqx_eng_now();
+
   int i;
   time_t build_date;
   tt_history_t result;
@@ -1123,6 +1133,9 @@ int main(int argc, char **argv)
 
   // Run engine.
   result = tt_run_engine("texpresso.fmt", primary_document, build_date);
+  if (getenv("AQX_ENG_PROFILE"))
+    fprintf(stderr, "AQXENG after_run_abs %.6f pid=%d\n",
+            aqx_eng_now(), (int)getpid());
 
   fprintf(stderr, "Document generation: ");
   switch (result)
@@ -1139,6 +1152,14 @@ int main(int argc, char **argv)
     case HISTORY_FATAL_ERROR:
       fprintf(stderr, "Aborted with a fatal error.\n");
       break;
+  }
+  if (getenv("AQX_ENG_PROFILE"))
+    fprintf(stderr, "AQXENG after_print_abs %.6f pid=%d\n",
+            aqx_eng_now(), (int)getpid());
+  if (getenv("AQX_ENG_FASTEXIT"))
+  {
+    txp_disconnect(texpresso);
+    _exit(result == HISTORY_SPOTLESS ? 0 : 1);
   }
   if (result == HISTORY_SPOTLESS)
     return 0;
