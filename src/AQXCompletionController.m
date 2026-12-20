@@ -946,6 +946,10 @@ static int detect_context(unichar *buf, unsigned int len, unsigned int caret,
         if (s == 0 || buf[s - 1] != '\\' || (s >= 2 && buf[s - 2] == '\\'))
             return CTX_NONE;
         *outStart = open + 1;
+        /* Auto-pairing leaves a closing brace just after the caret.  Record
+           it so accepting a completion consumes that brace instead of
+           inserting a duplicate. */
+        *outClose = (caret < len && buf[caret] == '}');
         if (cmd_matches(buf, s, e, "begin")) return CTX_ENV;
         if (cmd_matches(buf, s, e, "ref") ||
             cmd_matches(buf, s, e, "eqref") ||

@@ -53,6 +53,12 @@ every command, result, version rationale and open item.
   path; the existing Tiger SDL viewer is only an interim fallback.
 - Keep the UI responsive on G3 hardware: no blocking compiles on the main
   thread; debounce TeXpresso edits (~150–300 ms); background project scanning.
+  XDV parsing and preview rasterization must stay off the main thread so
+  viewport updates never make typing lag.
+- Never bundle the TeX format cache (`texlive-xelatex.ini.fmt`/.deps) in a
+  production app.  The engine builds it on first run, and the status bar must
+  clearly say it is building the cache (with elapsed time); it may take several
+  minutes on a PowerBook.
 - Do not overwrite unknown user changes in `~/Development/texpresso` or
   `~/Development/latex-docs`; these are existing working repos. TeXpresso is
   now vendored at `vendor/texpresso` (base `213d3aa`): make fork changes there
@@ -166,6 +172,17 @@ commands and results.
       plist versions/LSMinimumSystemVersion 10.1 vs 10.4, test on Puma/G3 and
       Tiger G4).
 
+### 7. Requested UI backlog
+
+- [ ] Light/dark mode support for the editor and preview, including a preview
+      theme/palette matching the editor (TeXpresso supports `(theme ...)`).
+- [ ] Preview crop-to-content toggle, bound to `c` when the preview has focus,
+      with a menu item/indicator.
+- [ ] Zoom controls beyond the current menu items: keyboard shortcuts and a
+      visible slider/control, plus zoom-to-fit behavior that is easy to reach.
+- [ ] Keep first-run cache build status visible for multi-minute builds and
+      show completion/errors clearly.
+
 ## Known pitfalls distilled from AquaTerm
 
 - Puma SSH old algorithms; use legacy negotiation options and persistent
@@ -184,6 +201,11 @@ commands and results.
 - G3 iMac has no developer tools: build on the Puma VM, copy app only.
 - Tiger test machine credentials/details are in local environment notes only;
   do not commit them.
+- Real PowerBook test deployment: copy the clean packaged app archive to
+  `/tmp` on the PowerBook, remove any old `/tmp/AquaTeX.app` before unzipping
+  (so a stale cached-format directory cannot survive), kill existing
+  `AquaTeX`/`texpresso-xetex` processes, unzip under `/tmp`, then relaunch
+  `/tmp/AquaTeX.app`.  Copy the app bundle only, never the build tree.
 
 ## Current open questions for user
 

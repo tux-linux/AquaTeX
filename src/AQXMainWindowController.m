@@ -186,6 +186,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)requestCompile;
 - (void)compileThread:(AQXCompileJob *)job;
 - (void)compileFinished:(AQXCompileOutcome *)outcome;
+- (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error;
 - (void)debounceFired:(NSTimer *)timer;
 - (BOOL)writeToPath:(NSString *)path;
 - (void)loadPath:(NSString *)path;
@@ -378,6 +379,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [lineRuler release];
     [textView release];
     [editorScroll release];
+    if (previewView) {
+        [previewView setDelegate:nil];
+        [previewView shutdown];
+    }
     [previewView release];
     [splitView release];
     [statusField release];
@@ -437,6 +442,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
     previewView = [[AQXPreviewView alloc] initWithFrame:NSMakeRect(391, 0, 589, 658)];
     [previewView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    [previewView setDelegate:self];
 
     [splitView addSubview:editorScroll];
     [splitView addSubview:previewView];
@@ -561,6 +567,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     }
     [self stopFormatWaitTimer];
     if (completion) [completion closePopup];
+    if (previewView) {
+        [previewView setDelegate:nil];
+        [previewView shutdown];
+    }
     aqx_compile_shutdown();
 }
 
@@ -658,11 +668,12 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
                                        engine:enginePath texmf:texmfRoot];
     compiling = YES;
     needsRecompile = NO;
+    awaitingPreviewStatus = NO;
     compileStartTime = lastEditTime > 0.0 ? lastEditTime : aqx_now_seconds();
     [self stopFormatWaitTimer];
     if (!aqx_format_cache_ready()) {
         formatWaitStart = aqx_now_seconds();
-        [self setStatus:@"Preparing TeX format (first run)..."];
+        [self setStatus:@"Building TeX format cache (first run; may take several minutes)..."];
         formatWaitTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
                                                            target:self
                                                          selector:@selector(formatWaitTick:)
@@ -730,8 +741,30 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         return;
     }
     [self setStatus:[NSString stringWithFormat:
-        @"Preparing TeX format (first run)... %.1f s",
+        @"Building TeX format cache (first run; may take several minutes)... %.1f s",
         aqx_now_seconds() - formatWaitStart]];
+}
+
+- (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error
+{
+    double secs;
+    if (!awaitingPreviewStatus || compiling) return;
+    awaitingPreviewStatus = NO;
+    if (error) {
+        [self setStatus:@"Could not parse generated XDV"];
+        return;
+    }
+    secs = aqx_now_seconds() - compileStartTime;
+    if (secs < 0.0) secs = 0.0;
+    if (count > 0 && texErrors && [texErrors count] > 0)
+        [self setStatus:[NSString stringWithFormat:
+            @"Preview ready - page 1 of %d (%.1f s, %d TeX errors)",
+            count, secs, (int)[texErrors count]]];
+    else if (count > 0)
+        [self setStatus:[NSString stringWithFormat:
+            @"Preview ready - page 1 of %d (%.1f s)", count, secs]];
+    else
+        [self setStatus:@"Compiled, but the document has no pages"];
 }
 
 - (void)compileFinished:(AQXCompileOutcome *)outcome
@@ -741,34 +774,26 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     compiling = NO;
     if (outcome->ok) {
         NSArray *errs = aqx_errors_from_log(outcome->log, nil);
-        BOOL loaded = [previewView loadXdv:(const unsigned char *)[outcome->xdv bytes]
-                                    length:(size_t)[outcome->xdv length]
-                                 texmfRoot:[texmfRoot UTF8String]];
-        if (loaded) {
-            secs = aqx_now_seconds() - compileStartTime;
-            if (secs < 0.0) secs = 0.0;
-            {
-                int count = [previewView pageCount];
-                if (count > 0 && [errs count] > 0)
-                    [self setStatus:[NSString stringWithFormat:
-                        @"Preview ready - page 1 of %d (%.1f s, %d TeX errors)",
-                        count, secs, (int)[errs count]]];
-                else if (count > 0)
-                    [self setStatus:[NSString stringWithFormat:
-                        @"Preview ready - page 1 of %d (%.1f s)", count, secs]];
-                else
-                    [self setStatus:@"Compiled, but the document has no pages"]; 
-            }
-            if ([errs count] > 0)
-                [self setErrors:errs];
-            else
-                [self clearErrors];
+        BOOL queued;
+        if ([errs count] > 0)
+            [self setErrors:errs];
+        else
+            [self clearErrors];
+        queued = [previewView loadXdv:
+                    (const unsigned char *)[outcome->xdv bytes]
+                                length:(size_t)[outcome->xdv length]
+                             texmfRoot:[texmfRoot UTF8String]];
+        if (queued) {
+            awaitingPreviewStatus = YES;
+            if (!needsRecompile) [self setStatus:@"Rendering preview..."];
         } else {
+            awaitingPreviewStatus = NO;
             [self setStatus:@"Could not parse generated XDV"];
         }
     } else {
         NSString *m = outcome->message ? outcome->message : @"Compile failed";
         NSArray *errs = aqx_errors_from_log(outcome->log, m);
+        awaitingPreviewStatus = NO;
         secs = aqx_now_seconds() - compileStartTime;
         if (secs < 0.0) secs = 0.0;
         [self setErrors:errs];

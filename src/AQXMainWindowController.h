@@ -36,6 +36,7 @@
     BOOL compiling;
     BOOL errorPanelVisible;
     BOOL needsRecompile;
+    BOOL awaitingPreviewStatus;
     NSTimer *debounceTimer;
     NSTimer *formatWaitTimer;
     double formatWaitStart;

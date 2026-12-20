@@ -1756,3 +1756,61 @@ preview).  Fixes:
   `__MACOSX`, `._*`, `PaxHeader` or `.DS_Store` entries.  Deliverables in
   `~/Development/AquaTeX-dist/` were replaced with the updated app, tar.gz
   and zip.
+
+### Step 39 — First-run cache policy, async preview, completion-brace and preload fixes
+
+- **Never bundle the format cache.**  Reverted the Step 38 bundle-cache
+  behavior at the user's request.  `AQXAppDelegate` no longer overrides
+  `XDG_CACHE_HOME`, and `scripts/package-puma-app.sh` now removes
+  `Contents/Resources/cache` and rejects archives containing
+  `cache/texpresso/format`.  The first-run status message is now explicit:
+  `Building TeX format cache (first run; may take several minutes)... N s`
+  with elapsed time updated every 0.5 s.  Verified on Puma by hiding
+  `~/.cache/texpresso` and launching the packaged app (which has no bundled
+  cache): the status bar displayed the building-cache message at 7.0 s while
+  the engine used ~97% CPU, and Cmd-Q during the build left no app or engine
+  processes.  Restored the Puma cache afterward.  The cache was removed from
+  the distribution bundle; the production app is ~58,900 KiB on disk without
+  it (archive 24,405,507 bytes tar.gz / 25,684,722 bytes zip, zero
+  AppleDouble/metadata/cache entries).
+- **Asynchronous preview rendering.**  `AQXPreviewView` now owns a dedicated
+  worker thread and `NSConditionLock`; all `aqx_xdv` parsing/reopen and
+  bitmap rasterization happens on that thread (niced to 10), never inside
+  `drawRect:` or `loadXdv:`.  The main thread only stores the latest display
+  state and draws the cached `CGImage`; render requests are coalesced with a
+  serial number and stale worker results are discarded, so resizing, zooming,
+  panning, page changes, and new XDV results cannot block typing.  Opening a
+  document now reports `Rendering preview...` until the worker finishes, then
+  updates the status via a delegate callback.  Verified on Puma with a valid
+  article document where a worker-rendered preview appeared and a live edit
+  (`LIVE Hello`) updated the preview in 0.4 s status time; the app remained
+  responsive and worker shutdown is joined during quit.  Threaded Quartz
+  bitmap rendering works on 10.1 Puma.
+- **Completion brace duplication fixed.**  `detect_context()` previously left
+  `outClose` false, so accepting `\begin{document}` inserted the template's
+  closing brace while leaving the auto-paired `}` in place (producing
+  `\end{document}}`).  It now records an existing closing `}` immediately
+  after the caret and the completion acceptance path consumes it for
+  environment/label/citation/package contexts.  On Puma, a headless Cocoa test
+  using `AQXEditorTextView` + `AQXCompletionController` produced exactly
+  `\begin{document}\n  \n\end{document}` after `\begin{`, `document`, and
+  accept; the real UI also expanded the environment with one closing brace.
+- **`\normalsize is not defined` investigation/fix.**  The snapshot barrier
+  prelude was invoking `\normalsize` to preload body fonts.  LaTeX's kernel
+  defines `\normalsize` as an error-reporting fallback until a class loads
+  the size file, so `\@ifundefined` does not detect it; documents without a
+  `\documentclass` therefore reported this error from the preload even before
+  the body.  Removed `\normalsize` from the preload (the class has already
+  selected the normal font when its size file loads) and switched the other
+  size/shape preload commands to guarded fallbacks.  A proper
+  `\documentclass{article}` document using `\normalsize` compiles cleanly
+  (`ok=1`, exit 0, XDV 385 bytes); note a document containing only
+  `\begin{document}` without any `\documentclass` still gets standard LaTeX's
+  own error, which is expected.
+- **Todo captured for UI requests.**  Added explicit backlog items in
+  `AGENTS.md` for light/dark editor+preview themes, preview crop-to-content
+  bound to `c`, zoom shortcuts/slider, and keeping multi-minute cache-build
+  progress visible.  Also documented the real PowerBook test deployment
+  workflow (clean `/tmp/AquaTeX.app` replacement and relaunch).  Current build
+  was deployed to `/tmp/AquaTeX.app` on the test PowerBook after killing old
+  instances and removing the old bundle, then relaunched.

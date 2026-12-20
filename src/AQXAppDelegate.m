@@ -178,16 +178,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
 - (void)applicationWillFinishLaunching:(NSNotification *)notification
 {
     NSString *engine, *texmf;
-    const char *xdg = getenv("XDG_CACHE_HOME");
     (void)notification;
-    if (!xdg || !*xdg) {
-        NSString *cacheRoot = [[[NSBundle mainBundle] resourcePath]
-                                  stringByAppendingPathComponent:@"cache"];
-        NSString *fmt = [cacheRoot stringByAppendingPathComponent:
-            @"texpresso/format/texlive-xelatex.ini.fmt"];
-        if ([[NSFileManager defaultManager] fileExistsAtPath:fmt])
-            setenv("XDG_CACHE_HOME", [cacheRoot UTF8String], 1);
-    }
     AQXPrepareMainThreadDispatcher();
     engine = [self findEnginePath];
     texmf = [self findTexmfRoot];
