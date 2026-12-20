@@ -146,6 +146,20 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     [viewMenu addItem:[NSMenuItem separatorItem]];
     addItem(viewMenu, @"Wrap Lines", @selector(toggleWrapLines:),
             @"l", c, (cmd | NSAlternateKeyMask));
+    {
+        NSMenu *indentMenu = [[NSMenu alloc] initWithTitle:@"Indent Width"];
+        NSMenuItem *indentItem;
+        addItem(indentMenu, @"2 Spaces", @selector(setIndentWidth2:), @"", c, 0);
+        addItem(indentMenu, @"4 Spaces", @selector(setIndentWidth4:), @"", c, 0);
+        addItem(indentMenu, @"8 Spaces", @selector(setIndentWidth8:), @"", c, 0);
+        indentItem = [[NSMenuItem alloc] initWithTitle:@"Indent Width"
+                                                 action:NULL
+                                          keyEquivalent:@""];
+        [viewMenu addItem:indentItem];
+        [indentItem setSubmenu:indentMenu];
+        [indentItem release];
+        [indentMenu release];
+    }
     viewItem = [[NSMenuItem alloc] initWithTitle:@"View" action:NULL
                                   keyEquivalent:@""];
     [mainMenu addItem:viewItem];

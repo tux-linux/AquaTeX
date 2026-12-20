@@ -809,14 +809,22 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
         if (closeBraceAlready && sel.location < len &&
             [strNow characterAtIndex:sel.location] == '}')
             rr.length += 1; /* consume the existing closing brace */
-        [tmpl appendString:env];
-        [tmpl appendString:@"}\n"];
-        [tmpl appendString:indent];
-        [tmpl appendString:@"  \001\n"];
-        [tmpl appendString:indent];
-        [tmpl appendString:@"\\end{"];
-        [tmpl appendString:env];
-        [tmpl appendString:@"}"];
+        {
+            int iw = [textView indentWidth];
+            int j;
+            NSMutableString *pad = [NSMutableString string];
+            if (iw <= 0) iw = 4;
+            for (j = 0; j < iw; j++) [pad appendString:@" "];
+            [tmpl appendString:env];
+            [tmpl appendString:@"}\n"];
+            [tmpl appendString:indent];
+            [tmpl appendString:pad];
+            [tmpl appendString:@"\001\n"];
+            [tmpl appendString:indent];
+            [tmpl appendString:@"\\end{"];
+            [tmpl appendString:env];
+            [tmpl appendString:@"}"];
+        }
         [self closePopup];
         [textView insertSnippet:tmpl replacingRange:rr];
         return;
@@ -1024,6 +1032,8 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
     unsigned int caret = sel.location;
     unichar *buf;
     unsigned int start = 0;
+    unsigned int winStart = 0;
+    unsigned int winLen;
     BOOL close = NO;
     int kind;
     NSMutableArray *cand = [NSMutableArray array];
@@ -1031,11 +1041,25 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
     NSArray *source = nil;
 
     if (caret > len) caret = len;
-    buf = (unichar *)malloc((len + 1) * sizeof(unichar));
+    /* Only inspect a small window before the caret; completion contexts
+       never span more than a short command/argument. */
+    winStart = (caret > 512) ? (caret - 512) : 0;
+    winLen = caret - winStart;
+    buf = (unichar *)malloc((winLen + 2) * sizeof(unichar));
     if (!buf) return;
-    if (len > 0) [text getCharacters:buf range:NSMakeRange(0, len)];
-    kind = detect_context(buf, len, caret, &start, &close);
+    if (winLen > 0)
+        [text getCharacters:buf range:NSMakeRange(winStart, winLen)];
+    /* Include one char after caret so we can detect an existing closing
+       brace inserted by auto-pairing. */
+    if (caret < len) {
+        [text getCharacters:buf + winLen range:NSMakeRange(caret, 1)];
+        kind = detect_context(buf, winLen + 1, winLen, &start, &close);
+    } else {
+        kind = detect_context(buf, winLen, winLen, &start, &close);
+    }
     free(buf);
+    if (kind != CTX_NONE)
+        start += winStart;
 
     if (kind != contextKind || start != suppressStart) suppressOpen = NO;
 

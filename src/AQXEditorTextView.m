@@ -33,6 +33,86 @@
     [super dealloc];
 }
 
+- (int)indentWidth
+{
+    return indentWidth > 0 ? indentWidth : 4;
+}
+
+- (void)setIndentWidth:(int)width
+{
+    if (width < 1) width = 1;
+    if (width > 16) width = 16;
+    indentWidth = width;
+}
+
+- (float)aqxCharWidth
+{
+    NSFont *font = [self font];
+    NSDictionary *attrs;
+    float cw = 6.6f;
+    if (font) {
+        attrs = [NSDictionary dictionaryWithObject:font
+                                            forKey:NSFontAttributeName];
+        cw = [@"00000000" sizeWithAttributes:attrs].width / 8.0f;
+        if (cw < 1.0f) cw = 6.6f;
+    }
+    return cw;
+}
+
+- (void)applyWrappingIndentsInRange:(NSRange)range
+{
+    NSTextStorage *ts = [self textStorage];
+    NSString *str;
+    unsigned int textLen, p, end;
+    float cw;
+    int iw;
+    if (!ts || !editorPara || !wrapEnabled) return;
+    str = [ts string];
+    textLen = [str length];
+    if (textLen == 0) return;
+    if (range.location > textLen) range.location = textLen;
+    end = range.location + range.length;
+    if (end > textLen) end = textLen;
+    /* Expand to paragraph boundaries. */
+    while (range.location > 0 && [str characterAtIndex:range.location - 1] != '\n')
+        range.location--;
+    while (end < textLen && [str characterAtIndex:end] != '\n') end++;
+    if (end < textLen) end++;
+    if (end <= range.location) return;
+    cw = [self aqxCharWidth];
+    iw = [self indentWidth];
+    [ts beginEditing];
+    p = range.location;
+    while (p < end) {
+        unsigned int lineStart = p;
+        unsigned int q = p;
+        unsigned int indentCols = 0;
+        NSMutableParagraphStyle *ps;
+        float head;
+        while (q < end && [str characterAtIndex:q] != '\n') q++;
+        while (p < q) {
+            unichar c = [str characterAtIndex:p];
+            if (c == ' ') indentCols++;
+            else if (c == '\t') indentCols = (indentCols / iw + 1) * iw;
+            else break;
+            p++;
+        }
+        ps = [[editorPara mutableCopy] autorelease];
+        head = (float)indentCols * cw;
+        [ps setHeadIndent:head];
+        [ps setFirstLineHeadIndent:0.0f];
+        {
+            unsigned int lineEnd = q;
+            if (lineEnd < textLen) lineEnd++; /* include newline */
+            if (lineEnd > end) lineEnd = end;
+            [ts addAttribute:NSParagraphStyleAttributeName value:ps
+                        range:NSMakeRange(lineStart, lineEnd - lineStart)];
+        }
+        p = (q < end) ? q + 1 : end;
+    }
+    [ts endEditing];
+}
+
 - (void)applyEditorParagraphStyle
 {
     NSTextStorage *ts = [self textStorage];
@@ -45,6 +125,7 @@
         [ts addAttribute:NSParagraphStyleAttributeName value:editorPara
                     range:NSMakeRange(0, len)];
         [ts endEditing];
+        [self applyWrappingIndentsInRange:NSMakeRange(0, len)];
     }
     ta = [NSMutableDictionary dictionary];
     if ([self typingAttributes])
@@ -63,14 +144,16 @@
     float cw = 6.6f;
     float tabWidth;
     int i;
+    int iw = [self indentWidth];
 
+    wrapEnabled = wrap;
     if (font) {
         attrs = [NSDictionary dictionaryWithObject:font
                                             forKey:NSFontAttributeName];
         cw = [@"00000000" sizeWithAttributes:attrs].width / 8.0f;
         if (cw < 1.0f) cw = 6.6f;
     }
-    tabWidth = cw * 4.0f;
+    tabWidth = cw * (float)iw;
     for (i = 1; i <= 512; i++) {
         NSTextTab *tab = [[NSTextTab alloc]
             initWithType:NSLeftTabStopType location:tabWidth * (float)i];
@@ -174,6 +257,9 @@
         [self setSelectedRange:newSelection];
         delta = (int)[storage length] - (int)oldLen;
         [self adjustStopsForRange:range delta:delta];
+        if (wrapEnabled && editorPara)
+            [self applyWrappingIndentsInRange:NSMakeRange(range.location,
+                                                          [string length])];
         [self didChangeText];
     }
 }
@@ -291,18 +377,31 @@
     inBegin = [linePrefix hasPrefix:@"\\begin{"];
 
     if (inEnd) {
-        /* outdent one level (two spaces) */
-        if ([indent hasSuffix:@"  "])
-            [indent deleteCharactersInRange:NSMakeRange([indent length] - 2, 2)];
-        else if ([indent hasSuffix:@"\t"])
-            [indent deleteCharactersInRange:NSMakeRange([indent length] - 1, 1)];
+        /* outdent one level */
+        int iw = [self indentWidth];
+        unsigned int ilen = [indent length];
+        if (ilen > 0 && [indent characterAtIndex:ilen - 1] == '\t') {
+            [indent deleteCharactersInRange:NSMakeRange(ilen - 1, 1)];
+        } else {
+            int remove = 0;
+            while (remove < iw && (ilen - (unsigned)remove) > 0 &&
+                   [indent characterAtIndex:ilen - (unsigned)remove - 1] == ' ')
+                remove++;
+            if (remove > 0)
+                [indent deleteCharactersInRange:NSMakeRange(ilen - (unsigned)remove,
+                                                            (unsigned)remove)];
+        }
     } else if (inBegin && sel.location >= indentEnd) {
         /* only indent further if the caret is after the \begin{...} token */
         BOOL afterBrace = NO;
+        int iw = [self indentWidth];
+        int j;
         for (k = indentEnd; k < sel.location && k < lineEnd; k++) {
             if ([str characterAtIndex:k] == '}') { afterBrace = YES; break; }
         }
-        if (afterBrace) [indent appendString:@"  "];
+        if (afterBrace) {
+            for (j = 0; j < iw; j++) [indent appendString:@" "];
+        }
     }
 
     {
@@ -334,29 +433,37 @@
     while (end < len && [str characterAtIndex:end] != '\n') end++;
 
     out = [NSMutableString string];
-    for (p = start; p <= end; ) {
-        [out appendString:@"  "];
-        lines++;
-        q = p;
-        while (q < end && [str characterAtIndex:q] != '\n') q++;
-        if (q < end) {
-            [out appendString:[str substringWithRange:NSMakeRange(p, q - p)]];
-            [out appendString:@"\n"];
-            p = q + 1;
-            if (p > end) break;
-        } else {
-            [out appendString:[str substringWithRange:NSMakeRange(p, q - p)]];
-            break;
+    {
+        int iw = [self indentWidth];
+        NSMutableString *pad = [NSMutableString string];
+        int pi;
+        for (pi = 0; pi < iw; pi++) [pad appendString:@" "];
+        for (p = start; p <= end; ) {
+            [out appendString:pad];
+            lines++;
+            q = p;
+            while (q < end && [str characterAtIndex:q] != '\n') q++;
+            if (q < end) {
+                [out appendString:[str substringWithRange:NSMakeRange(p, q - p)]];
+                [out appendString:@"\n"];
+                p = q + 1;
+                if (p > end) break;
+            } else {
+                [out appendString:[str substringWithRange:NSMakeRange(p, q - p)]];
+                break;
+            }
         }
     }
     (void)i;
     {
         NSRange r = NSMakeRange(start, end - start);
         NSRange ns;
+        int iw = [self indentWidth];
         if (sel.length == 0) {
-            ns = NSMakeRange(sel.location + 2, 0);
+            ns = NSMakeRange(sel.location + (unsigned)iw, 0);
         } else {
-            ns = NSMakeRange(sel.location + 2, sel.length + (unsigned int)(2 * lines));
+            ns = NSMakeRange(sel.location + (unsigned)iw,
+                             sel.length + (unsigned int)(iw * lines));
         }
         [self clearSnippetStops];
         [self applyReplacementRange:r withString:out selection:ns
@@ -383,10 +490,11 @@
     out = [NSMutableString string];
     for (p = start; p <= end; ) {
         unsigned int cut = 0;
+        int iw = [self indentWidth];
         if (p < end && [str characterAtIndex:p] == ' ') {
-            cut = 1;
-            if (p + 1 < end && [str characterAtIndex:p + 1] == ' ')
-                cut = 2;
+            while (cut < (unsigned)iw && (p + cut) < end &&
+                   [str characterAtIndex:p + cut] == ' ')
+                cut++;
         } else if (p < end && [str characterAtIndex:p] == '\t') {
             cut = 1;
         }
@@ -444,7 +552,10 @@
         while (lineStart > 0 && [str characterAtIndex:lineStart - 1] != '\n')
             lineStart--;
         col = loc - lineStart;
-        n = 4 - (col % 4);
+        {
+            int iw = [self indentWidth];
+            n = (unsigned)iw - (col % (unsigned)iw);
+        }
         for (i = 0; i < n; i++) [spaces appendString:@" "];
         [self clearSnippetStops];
         [self applyReplacementRange:NSMakeRange(loc, 0) withString:spaces
@@ -541,16 +652,22 @@
     }
     env = [str substringWithRange:NSMakeRange(sel.location - envLen, envLen)];
     insert = [NSMutableString string];
-    [insert appendString:@"}\n"];
-    [insert appendString:indent];
-    [insert appendString:@"  "];
-    [insert appendString:@"\n"];
-    [insert appendString:indent];
-    [insert appendString:@"\\end{"];
-    [insert appendString:env];
-    [insert appendString:@"}"];
-    /* caret sits on the blank body line after "}\n" + indent + two spaces */
-    caret = sel.location + 2 + [indent length] + 2;
+    {
+        int iw = [self indentWidth];
+        int j;
+        NSMutableString *pad = [NSMutableString string];
+        for (j = 0; j < iw; j++) [pad appendString:@" "];
+        [insert appendString:@"}\n"];
+        [insert appendString:indent];
+        [insert appendString:pad];
+        [insert appendString:@"\n"];
+        [insert appendString:indent];
+        [insert appendString:@"\\end{"];
+        [insert appendString:env];
+        [insert appendString:@"}"];
+        /* caret sits on the blank body line after "}\n" + indent + pad */
+        caret = sel.location + 2 + [indent length] + (unsigned)iw;
+    }
     [self clearSnippetStops];
     [self applyReplacementRange:NSMakeRange(sel.location,
                                             replacedBrace ? 1 : 0)

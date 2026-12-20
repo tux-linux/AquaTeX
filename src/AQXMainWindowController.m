@@ -22,7 +22,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-#define AQX_DEBOUNCE_SECONDS 0.02
+#define AQX_DEBOUNCE_SECONDS 0.20
 
 static BOOL aqx_format_cache_ready(void)
 {
@@ -344,7 +344,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     {
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         id v = [ud objectForKey:@"AQXWrapLines"];
+        id iw = [ud objectForKey:@"AQXIndentWidth"];
         wrapLines = (v == nil) ? YES : [ud boolForKey:@"AQXWrapLines"];
+        indentWidth = (iw == nil) ? 4 : [ud integerForKey:@"AQXIndentWidth"];
+        if (indentWidth != 2 && indentWidth != 4 && indentWidth != 8) indentWidth = 4;
     }
     enginePath = [engine copy];
     texmfRoot = [texmf copy];
@@ -368,6 +371,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)dealloc
 {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(refreshEditorDecorations)
+                                               object:nil];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (debounceTimer) [debounceTimer invalidate];
     if (formatWaitTimer) [formatWaitTimer invalidate];
@@ -426,6 +432,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [[textView textContainer] setWidthTracksTextView:YES];
     [editorScroll setDocumentView:textView];
     [textView setDelegate:self];
+    [textView setIndentWidth:indentWidth];
     [self applyEditorWrapConfiguration];
 
     lineRuler = [[AQXLineNumberRulerView alloc] initWithTextView:textView
@@ -543,10 +550,40 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [self setStatus:wrapLines ? @"Line wrapping on" : @"Line wrapping off"];
 }
 
+- (void)setIndentWidthTo:(int)w
+{
+    BOOL oldLoading = loading;
+    indentWidth = w;
+    [[NSUserDefaults standardUserDefaults] setInteger:w forKey:@"AQXIndentWidth"];
+    loading = YES;
+    [textView setIndentWidth:w];
+    [self applyEditorWrapConfiguration];
+    loading = oldLoading;
+    [self refreshEditorDecorations];
+    [self setStatus:[NSString stringWithFormat:@"Indent width: %d spaces", w]];
+}
+
+- (void)setIndentWidth2:(id)sender { (void)sender; [self setIndentWidthTo:2]; }
+- (void)setIndentWidth4:(id)sender { (void)sender; [self setIndentWidthTo:4]; }
+- (void)setIndentWidth8:(id)sender { (void)sender; [self setIndentWidthTo:8]; }
+
 - (BOOL)validateMenuItem:(NSMenuItem *)item
 {
-    if ([item action] == @selector(toggleWrapLines:)) {
+    SEL a = [item action];
+    if (a == @selector(toggleWrapLines:)) {
         [item setState:(wrapLines ? NSOnState : NSOffState)];
+        return YES;
+    }
+    if (a == @selector(setIndentWidth2:)) {
+        [item setState:(indentWidth == 2 ? NSOnState : NSOffState)];
+        return YES;
+    }
+    if (a == @selector(setIndentWidth4:)) {
+        [item setState:(indentWidth == 4 ? NSOnState : NSOffState)];
+        return YES;
+    }
+    if (a == @selector(setIndentWidth8:)) {
+        [item setState:(indentWidth == 8 ? NSOnState : NSOffState)];
         return YES;
     }
     return YES;
@@ -561,6 +598,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)shutdown
 {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(refreshEditorDecorations)
+                                               object:nil];
     if (debounceTimer) {
         [debounceTimer invalidate];
         debounceTimer = nil;
@@ -822,7 +862,14 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     lastEditTime = aqx_now_seconds();
     [self updateTitle];
     [self updateCurrentLine];
-    [self refreshEditorDecorations];
+    /* Defer expensive syntax highlighting slightly so fast typing on
+       slower PowerPC machines stays responsive. */
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(refreshEditorDecorations)
+                                               object:nil];
+    [self performSelector:@selector(refreshEditorDecorations)
+               withObject:nil
+               afterDelay:0.08];
     if (completion) [completion textViewDidChange];
     [self scheduleCompile];
 }
@@ -1154,7 +1201,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         size_t outLen = 0;
         int rc = aqx_format_latex(utf8 ? (const char *)[utf8 bytes] : "",
                                   utf8 ? (size_t)[utf8 length] : 0,
-                                  2, &out, &outLen);
+                                  indentWidth > 0 ? indentWidth : 4, &out, &outLen);
         if (rc == 0 && out) {
             NSData *outData = [NSData dataWithBytes:out length:outLen];
             formatted = [[[NSString alloc] initWithData:outData

@@ -32,6 +32,7 @@
     BOOL untitled;
     BOOL dirty;
     BOOL wrapLines;
+    int indentWidth;
     BOOL loading;
     BOOL compiling;
     BOOL errorPanelVisible;
@@ -57,6 +58,9 @@
 - (void)saveDocumentAs:(id)sender;
 - (void)compileDocument:(id)sender;
 - (void)toggleWrapLines:(id)sender;
+- (void)setIndentWidth2:(id)sender;
+- (void)setIndentWidth4:(id)sender;
+- (void)setIndentWidth8:(id)sender;
 - (void)formatDocument:(id)sender;
 - (void)showErrors:(id)sender;
 - (void)nextError:(id)sender;

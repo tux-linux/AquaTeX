@@ -1814,3 +1814,25 @@ preview).  Fixes:
   workflow (clean `/tmp/AquaTeX.app` replacement and relaunch).  Current build
   was deployed to `/tmp/AquaTeX.app` on the test PowerBook after killing old
   instances and removing the old bundle, then relaunched.
+
+### Step 40 — Typing-latency pass, wrapped-indent hanging indent, indent-width option
+
+- **Latency fixes (real PowerBook feedback).**  Completion context detection
+  no longer copies the whole document into a `unichar` buffer on every
+  keystroke; it scans only a 512-character window before the caret (plus one
+  char for auto-paired-brace detection), then adjusts the returned offset.
+  Syntax highlighting is deferred by 0.08 s and coalesced via
+  `cancelPreviousPerformRequestsWithTarget:` so fast typing does not pay a
+  full visible-range highlight/layout pass per key.  Compile debounce raised
+  from 0.02 s to 0.20 s to reduce thread/compile churn while keeping live
+  preview responsive.  Deployed to `/tmp/AquaTeX.app` on the real PowerBook
+  (old app killed, old bundle removed, zip unzipped in `/tmp`, relaunched).
+- **Wrapped-line hanging indent.**  When wrapping is enabled, paragraph
+  attributes now get a per-line `headIndent` equal to the leading
+  space/tab width (tabs measured in configured indent columns) while keeping
+  `firstLineHeadIndent` at 0.  Indents are recomputed for affected paragraph
+  ranges after edits and when wrap/font/indent settings change.
+- **Indent width option.**  Added `AQXIndentWidth` (default 4, choices 2/4/8)
+  persisted in `NSUserDefaults`, a View > Indent Width submenu, and wired it
+  through tab stops, Tab/auto-indent/outdent/environment templates, and the
+  native formatter indent size.

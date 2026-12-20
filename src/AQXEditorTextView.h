@@ -17,6 +17,8 @@
     NSMutableArray *snippetStops; /* sorted absolute caret positions */
     NSRange lastCurrentLineRange;
     NSParagraphStyle *editorPara;
+    int indentWidth;
+    BOOL wrapEnabled;
 }
 
 /* Undoable programmatic replacement.  Clears snippet tab stops unless
@@ -30,6 +32,8 @@
 - (void)insertSnippet:(NSString *)template replacingRange:(NSRange)range;
 
 - (void)setEditorWrapsLines:(BOOL)wrap font:(NSFont *)font;
+- (void)setIndentWidth:(int)width;
+- (int)indentWidth;
 - (void)setSnippetStops:(NSArray *)absoluteLocations;
 - (void)clearSnippetStops;
 - (BOOL)jumpToNextSnippetStop;
