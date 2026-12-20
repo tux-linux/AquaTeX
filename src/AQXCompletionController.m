@@ -1305,6 +1305,7 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
     unsigned int i;
     int budget = 1500;
 
+    AQXLowerCurrentThreadPriority();
     scan_directory(dir, dir, 0, texFiles, bibFiles, imgList, &budget);
     for (i = 0; i < [texFiles count]; i++) {
         NSString *txt = [read_utf8_text_file([texFiles objectAtIndex:i]) retain];

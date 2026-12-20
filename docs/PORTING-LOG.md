@@ -2232,3 +2232,46 @@ persistent OpenSSH master socket with the legacy algorithms
 (`ssh -M -S <socket> -o ControlPersist=3600 ... -f -N`) and reuse it for
 subsequent commands and file copies instead of opening a new authenticated
 connection per command.
+
+### Step 55 - Keep typing responsive under warm compiles (VM-only test pass)
+
+Lowering the edit debounce exposed editor typing latency again.  Two causes
+were found on the Puma VM:
+
+- `AQXPreviewView`'s worker called `setpriority(PRIO_PROCESS, 0, 10)` to nice
+  itself.  On Puma `setpriority` is process-wide, not per-thread: a probe
+  confirmed the main thread's nice value became 10 after the worker called
+  it, so the UI thread itself was niced to 10.
+- With a 0.05 s debounce, slow typing triggered repeated compiles, and the
+  frontend compile thread did the full-source UTF-8 conversion on the main
+  thread before detaching.
+
+Fixes:
+
+- Added `AQXLowerCurrentThreadPriority()` in `AQXCompat` using Mach
+  `thread_policy_set(THREAD_PRECEDENCE_POLICY, importance = -10)` for only
+  the calling thread.  It is called by the preview worker, the compile worker
+  and the completion project-index worker; the process stays at nice 0
+  (verified with `ps -o pid,nice,pri` while the preview worker is running).
+  The `texpresso-xetex` child remains a separate nice-10 process.
+- Compile debounce is adaptive: 0.05 s for an isolated edit after idle, 0.25 s
+  while edits arrive less than 0.40 s apart (typing burst).  Follow-up
+  compiles after a busy run schedule only the remaining idle delay instead of
+  a fresh full interval.  This keeps edits async without compiling between
+  keystrokes; the editor itself never waits for compile or rasterization.
+- `AQXCompileJob` now carries an immutable `NSString` snapshot and converts it
+  to UTF-8 on the compile worker instead of on the main thread.
+
+VM verification (final build, `multi.tex`):
+
+| Probe | Result |
+|---|---|
+| App process nice / engine child nice | 0 / 10 |
+| Isolated single-char warm edit | 0.33 s preview status |
+| Slow typing (120 ms/key, 21 chars) with compiles active during burst | all text entered; preview 0.55 s after last key |
+| `sample` during slow typing | main thread idle in CFRunLoop 151/200 samples, drawing ~39/200; no compile/raster stall |
+
+Per instruction, the PowerBook was left untouched this round and all tests
+ran on the Puma VM.  The updated build was deployed to the VM's
+`~/Development/aqx/AquaTeX.app`; further preview-latency tuning can continue
+from here.

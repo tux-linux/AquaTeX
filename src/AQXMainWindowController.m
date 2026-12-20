@@ -25,6 +25,8 @@
 #include <sys/time.h>
 
 #define AQX_DEBOUNCE_SECONDS 0.05
+#define AQX_TYPING_DEBOUNCE_SECONDS 0.25
+#define AQX_TYPING_GAP_SECONDS 0.40
 
 static BOOL aqx_format_cache_ready(void)
 {
@@ -50,22 +52,22 @@ static BOOL aqx_format_cache_ready(void)
 {
 @public
     NSString *path;
-    NSData *source;
+    NSString *sourceText;
     NSString *engine;
     NSString *texmf;
 }
-- (id)initWithPath:(NSString *)p source:(NSData *)s
+- (id)initWithPath:(NSString *)p sourceText:(NSString *)s
              engine:(NSString *)e texmf:(NSString *)t;
 @end
 
 @implementation AQXCompileJob
-- (id)initWithPath:(NSString *)p source:(NSData *)s
+- (id)initWithPath:(NSString *)p sourceText:(NSString *)s
              engine:(NSString *)e texmf:(NSString *)t
 {
     self = [super init];
     if (self) {
         path = [p copy];
-        source = [s copy];
+        sourceText = [s copy];
         engine = [e copy];
         texmf = [t copy];
     }
@@ -74,7 +76,7 @@ static BOOL aqx_format_cache_ready(void)
 - (void)dealloc
 {
     [path release];
-    [source release];
+    [sourceText release];
     [engine release];
     [texmf release];
     [super dealloc];
@@ -138,6 +140,11 @@ static double aqx_now_seconds(void)
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
+}
+
+static double aqx_compile_debounce(BOOL typing)
+{
+    return typing ? AQX_TYPING_DEBOUNCE_SECONDS : AQX_DEBOUNCE_SECONDS;
 }
 
 static NSString *aqx_read_text_file(NSString *path)
@@ -747,9 +754,15 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 - (void)scheduleCompile
 {
     /* A timer is already pending; debounceFired checks lastEditTime and
-       reschedules for the remaining delay, avoiding per-keystroke timer churn. */
+       reschedules for the remaining delay, avoiding per-keystroke timer churn.
+       Follow-up compiles after a busy compile also schedule only the rest of
+       the idle delay instead of waiting a fresh full interval. */
+    double elapsed, delay;
     if (debounceTimer) return;
-    debounceTimer = [NSTimer scheduledTimerWithTimeInterval:AQX_DEBOUNCE_SECONDS
+    elapsed = aqx_now_seconds() - lastEditTime;
+    delay = aqx_compile_debounce(typingBurst) - elapsed;
+    if (delay < 0.01) delay = 0.01;
+    debounceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
                                                     target:self
                                                   selector:@selector(debounceFired:)
                                                   userInfo:nil
@@ -758,7 +771,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)debounceFired:(NSTimer *)timer
 {
-    double elapsed;
+    double elapsed, target, wait;
     (void)timer;
     debounceTimer = nil;
     /* Do not steal CPU from the editor while a completion popup is open. */
@@ -771,8 +784,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         return;
     }
     elapsed = aqx_now_seconds() - lastEditTime;
-    if (elapsed < AQX_DEBOUNCE_SECONDS - 0.005) {
-        double wait = AQX_DEBOUNCE_SECONDS - elapsed;
+    target = aqx_compile_debounce(typingBurst);
+    if (elapsed < target - 0.005) {
+        wait = target - elapsed;
         if (wait < 0.01) wait = 0.01;
         debounceTimer = [NSTimer scheduledTimerWithTimeInterval:wait
                                                          target:self
@@ -816,6 +830,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         [debounceTimer invalidate];
         debounceTimer = nil;
     }
+    typingBurst = NO;
     lastEditTime = aqx_now_seconds();
     [self requestCompile];
 }
@@ -823,15 +838,14 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 - (void)requestCompile
 {
     AQXCompileJob *job;
-    NSData *source;
+    NSString *source;
     if (compiling) {
         needsRecompile = YES;
         return;
     }
     if (!filePath || ![filePath length]) return;
-    source = [[textView string] dataUsingEncoding:NSUTF8StringEncoding];
-    if (!source) source = [NSData data];
-    job = [[AQXCompileJob alloc] initWithPath:filePath source:source
+    source = [textView string];
+    job = [[AQXCompileJob alloc] initWithPath:filePath sourceText:source
                                        engine:enginePath texmf:texmfRoot];
     compiling = YES;
     needsRecompile = NO;
@@ -861,11 +875,16 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     aqx_compile_result r;
     AQXCompileOutcome *out = [[AQXCompileOutcome alloc] init];
+    NSData *sourceData;
     const char *cgPath = [job->path UTF8String];
     int rc;
+
+    AQXLowerCurrentThreadPriority();
+    sourceData = [job->sourceText dataUsingEncoding:NSUTF8StringEncoding];
+    if (!sourceData) sourceData = [NSData data];
     rc = aqx_compile([job->engine UTF8String], cgPath, cgPath,
-                         (const unsigned char *)[job->source bytes],
-                         (size_t)[job->source length],
+                         (const unsigned char *)[sourceData bytes],
+                         (size_t)[sourceData length],
                          [job->texmf UTF8String], &r);
     out->exitCode = r.exit_code;
     out->texScale = r.tex_scale;
@@ -993,7 +1012,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         /* If the user is still typing, wait for the edit debounce before
            starting the follow-up compile so a slow warm compile cannot
            trigger back-to-back rebuilds under the keyboard. */
-        if (aqx_now_seconds() - lastEditTime < AQX_DEBOUNCE_SECONDS - 0.005)
+        if (aqx_now_seconds() - lastEditTime <
+                aqx_compile_debounce(typingBurst) - 0.005)
             [self scheduleCompile];
         else
             [self requestCompile];
@@ -1012,7 +1032,14 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (loading) return;
     wasDirty = dirty;
     dirty = YES;
-    lastEditTime = aqx_now_seconds();
+    {
+        double now = aqx_now_seconds();
+        if (lastEditTime > 0.0 && now - lastEditTime < AQX_TYPING_GAP_SECONDS)
+            typingBurst = YES;
+        else
+            typingBurst = NO;
+        lastEditTime = now;
+    }
     if (!wasDirty) [self updateTitle];
     /* Selection notifications already update the current line/ruler.
        Defer syntax highlighting so fast typing does not run a full
@@ -1127,6 +1154,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [self refreshEditorDecorations];
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [path copy];
+    typingBurst = NO;
     lastEditTime = aqx_now_seconds();
     [self requestCompile];
 }

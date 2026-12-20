@@ -12,7 +12,6 @@
 #include <CoreFoundation/CFBase.h>
 #include <string.h>
 #include <sys/time.h>
-#include <sys/resource.h>
 
 @interface AQXPreviewResult : NSObject
 {
@@ -450,7 +449,7 @@
     BOOL hasLoaded = NO;
 
     (void)unused;
-    setpriority(PRIO_PROCESS, 0, 10);
+    AQXLowerCurrentThreadPriority();
 
     for (;;) {
         NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
