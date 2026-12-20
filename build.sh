@@ -57,7 +57,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
 cp Info.plist "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-CORE_CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -O2 -g -I$FW \
+CORE_CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -DAQX_PUMA=1 -DAQX_HEADLESS=1 -O2 -g -I$FW \
     -I$ROOT/compat/mupdf-shim/include \
     -I$ROOT/vendor/texpresso/src/include \
     -I$ROOT/vendor/texpresso/src/dvi \
@@ -79,9 +79,16 @@ CORE_SRCS="
     vendor/texpresso/src/dvi/vstack.c
     vendor/texpresso/src/dvi/pdf_lexer.c
     vendor/texpresso/src/frontend/incdvi.c
+    vendor/texpresso/src/frontend/state.c
+    vendor/texpresso/src/frontend/fs.c
+    vendor/texpresso/src/frontend/sprotocol.c
+    vendor/texpresso/src/frontend/myabort.c
+    vendor/texpresso/src/frontend/synctex.c
+    vendor/texpresso/src/frontend/engine_tex.c
     compat/mupdf-shim/src/shim.c
     compat/puma-libc/compat.c
     src/aqx_xdv.c
+    src/aqx_sync.c
     src/aqx_compile.c
     src/aqx_format.c
     src/aqx_log.c

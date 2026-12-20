@@ -39,6 +39,14 @@
     BOOL stopping;
     id delegate;
 
+    /* Forward-search target (page points, top-left origin). */
+    BOOL hasPendingTarget;
+    int pendingPage;
+    NSPoint pendingTarget;
+    int markerPage;
+    NSPoint markerPoint;
+    BOOL markerVisible;
+
     /* Request state shared with the render thread. */
     NSConditionLock *workerLock;     /* 0: idle, 1: work/stop */
     NSConditionLock *workerDoneLock; /* 1: worker exited */
@@ -68,6 +76,7 @@
 - (int)pageNumber;
 - (void)nextPage;
 - (void)previousPage;
+- (void)showPage:(int)page atPagePoint:(NSPoint)pt;
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)zoomToFit;

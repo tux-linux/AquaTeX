@@ -1,8 +1,18 @@
 #ifndef EDITOR_H_
 #define EDITOR_H_
 
+#ifdef AQX_HEADLESS
+#include <stdbool.h>
+#include <mupdf/fitz/context.h>
+enum editor_protocol
+{
+  EDITOR_SEXP,
+  EDITOR_JSON,
+};
+#else
 #include "driver.h"
 #include "vstack.h"
+#endif
 
 void editor_set_protocol(enum editor_protocol protocol);
 void editor_set_line_output(bool line);
@@ -139,10 +149,14 @@ struct editor_command
   };
 };
 
+#ifndef AQX_HEADLESS
+struct editor_command;
+
 bool editor_parse(fz_context *ctx,
                   vstack *stack,
                   val command,
                   struct editor_command *out);
+#endif
 
 // Sending message
 

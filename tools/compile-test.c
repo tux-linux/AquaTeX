@@ -64,6 +64,13 @@ int main(int argc, char **argv)
       f = fopen("/tmp/aqx-compile-test.xdv", "wb");
       if (f) { fwrite(r.xdv, 1, r.xdv_len, f); fclose(f); }
     }
+    if (r.synctex)
+    {
+      f = fopen("/tmp/aqx-compile-test.synctex", "wb");
+      if (f) { fwrite(r.synctex, 1, r.synctex_len, f); fclose(f); }
+      fprintf(stderr, "synctex=%lu scale=%f\n",
+              (unsigned long)r.synctex_len, (double)r.tex_scale);
+    }
     if (r.log) fwrite(r.log, 1, r.log_len, stderr);
     aqx_compile_result_free(&r);
   }

@@ -261,6 +261,11 @@ static void txp_flush_file(txp_client *io, txp_file_id file)
 static void txp_flush_pending(txp_client *io)
 {
   int i;
+  if (io->seen_pos != 0)
+  {
+    txp_io_seen(io, io->seen_file, io->seen_pos);
+    io->seen_pos = 0;
+  }
   for (i = 0; i < PENDING_SLOTS; i++)
   {
     if (io->pending[i].active)
@@ -297,7 +302,12 @@ static txp_pending *txp_pending_alloc(txp_client *io, txp_file_id file)
 
 void txp_seen(txp_client *io, txp_file_id file, uint32_t pos)
 {
-  io->seen_file = file;
+  if (io->seen_file != file)
+  {
+    if (io->seen_pos != 0)
+      txp_flush_pending(io);
+    io->seen_file = file;
+  }
   if (io->seen_pos < pos)
     io->seen_pos = pos;
 }

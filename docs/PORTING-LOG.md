@@ -2036,3 +2036,90 @@ building of the driver.  Recommended approach: port the headless
 `engine_tex`/`state`/`fs`/`sprotocol`/`synctex` driver with small Puma shims,
 keep the existing `aqx_xdv` renderer, then add SyncTeX cursor forwarding and
 big-document latency tests.  A full SDL2/MuPDF frontend port is not required.
+
+### Step 49 - Headless TeXpresso driver integrated into aqx_compile
+
+The hand-written protocol client in `src/aqx_compile.c` was replaced by the
+vendored TeXpresso driver (`engine_tex.c` + `state.c`/`fs.c`/`sprotocol.c`/
+`synctex.c`).  `AQXPreviewView`/`aqx_xdv` remain the renderer.
+
+- `build.sh` compiles the driver sources with `-DAQX_PUMA=1
+  -DAQX_HEADLESS=1`; `compat/mupdf-shim` gained display-list stubs and a few
+  fitz helpers, and `myabort.c` got an empty `print_backtrace()` for Puma.
+- `aqx_compile()` keeps its public API but now drives a persistent
+  `txp_engine`: it chdirs to the document directory, seeds the root entry's
+  `edit_data`, runs `begin_changes` / `notify_file_changes` / `end_changes`,
+  steps until the run terminates, then loops finishing passes until aux files
+  are byte-stable (max 5 reruns).
+- Engine processes are tracked (`aqx_note_engine_pid`) and killed on
+  shutdown so no `texpresso-xetex` is left behind.
+- XDV, log and SyncTeX output are read back through small accessors added to
+  `engine_tex.c` (`txp_engine_document_data`, `txp_engine_stdout_data`,
+  `txp_engine_last_converged`, `txp_engine_clear_aux_dirty`).
+
+### Step 50 - Incremental warm compiles: SEEN regression and convergence fixes
+
+Warm compiles initially returned stale output or restarted from scratch.
+Three separate causes were found and fixed:
+
+1. **Dropped SEEN messages (engine protocol).**  The batched-output
+   optimisation in `texpresso_protocol.c` stopped flushing `seen_pos`, so the
+   frontend never learned how far a file had been read.  Rollback then could
+   not find a valid snapshot.  `txp_flush_pending()` sends SEEN again and
+   `txp_seen()` flushes when the file changes.  The deployed engine binary
+   predates this source fix, so `engine_tex.c` also derives a conservative
+   read position from READ requests until the engine is rebuilt.
+2. **Dead top process in rollback.**  `process_pending_messages()` returned
+   "ready" for a dead process without setting `rollback.flush`, so
+   `rollback_end()` skipped the rewind.  It now sets the flag.
+3. **Convergence always re-ran the whole document.**  The first finishing
+   pass had no aux snapshot to compare against, so it always triggered a full
+   re-run.  The converged aux stash now survives edits (it is released with
+   the engine), so an edit that leaves aux files unchanged converges at once.
+   The convergence branch also no longer pops the final process stack (which
+   rolled the VFS back to the restart mark and destroyed the converged XDV,
+   forcing yet another run).
+
+Measured on the Puma VM with a 25-page document (`exercices.tex`, 68 KB):
+
+| Case | Before | After |
+|---|---|---|
+| Cold compile | 81-85 s | 81-85 s |
+| Warm edit (aux unchanged) | 42.7 s | **1.27 s** |
+| `simple.tex` warm edit | 5.2 s | 2.6 s |
+
+The cold time is unchanged (two full passes are needed for refs/TOC).  When an
+edit does change aux files, one full convergence re-run is still needed (the
+restarted process has to re-read aux from the beginning).
+
+Correctness check: after a warm edit, the produced XDV is byte-identical to a
+fresh compile of the same source (25-page document, 125301 bytes both).
+
+### Step 51 - SyncTeX forward search in the preview
+
+- `aqx_compile_result` now carries the raw `.synctex` records and the TeX
+  scale factor (scaled points to 72 dpi points).
+- `src/aqx_sync.[ch]` wraps the synctex parser with a small C89 API:
+  `aqx_sync_forward(path, line, current_page, &page, &x, &y)` returns the
+  page and the position in page points.
+- `AQXPreviewView` gained `showPage:atPagePoint:`: it switches page,
+  re-centers the target and draws a small triangle in the page margin.
+- The controller queries on a 0.25 s debounce after caret moves and after
+  each successful compile, matching the root document by base name.
+- Verified on the VM with a 3-page document: caret on line 5 selects page 2
+  and positions the marker.
+
+### Step 52 - App build, highlighting recheck
+
+- Full `./build.sh` on the Puma VM builds the app with the new driver,
+  SyncTeX support and the preview/controller changes; deployed to
+  `~/Development/aqx/AquaTeX.app` on the VM.
+- The reported syntax-highlighting cutoff could not be reproduced with the
+  current build: colors were present around line 600 of the 25-page
+  `exercices.tex` and at line 2000 of a synthetic 4000-line document.  It was
+  most likely fixed by the earlier highlighting rework (Steps 40-42).
+
+**Open items.**  Rebuild `texpresso-xetex` from the current vendored sources
+to drop the READ-position workaround; deploy to the PowerBook when available;
+test error recovery and a preamble edit (full restart path) with the new
+driver.

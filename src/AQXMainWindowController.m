@@ -15,6 +15,7 @@
 #import "AQXPreferencesController.h"
 #import "AQXCompat.h"
 #include "aqx_compile.h"
+#include "aqx_sync.h"
 #include "aqx_xdv.h"
 #include "aqx_format.h"
 #include "aqx_log.h"
@@ -86,6 +87,8 @@ static BOOL aqx_format_cache_ready(void)
     BOOL ok;
     int exitCode;
     NSData *xdv;
+    NSData *synctex;
+    float texScale;
     NSString *message;
     NSString *log;
 }
@@ -95,6 +98,7 @@ static BOOL aqx_format_cache_ready(void)
 - (void)dealloc
 {
     [xdv release];
+    [synctex release];
     [message release];
     [log release];
     [super dealloc];
@@ -207,6 +211,9 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)loadPath:(NSString *)path;
 - (void)refreshEditorDecorations;
 - (void)updateCurrentLine;
+- (void)syncPreviewToCaret;
+- (void)scheduleSyncPreview;
+- (void)syncTimerFired:(NSTimer *)timer;
 - (void)setErrors:(NSArray *)errors;
 - (void)setErrorPanelVisible:(BOOL)visible;
 - (void)clearErrors;
@@ -676,6 +683,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         [highlightTimer invalidate];
         highlightTimer = nil;
     }
+    if (syncTimer) {
+        [syncTimer invalidate];
+        syncTimer = nil;
+    }
     [self stopFormatWaitTimer];
     if (completion) [completion closePopup];
     if (previewView) {
@@ -855,9 +866,13 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
                          (size_t)[job->source length],
                          [job->texmf UTF8String], &r);
     out->exitCode = r.exit_code;
+    out->texScale = r.tex_scale;
     if (rc == 0 && r.ok && r.xdv && r.xdv_len > 0) {
         out->ok = YES;
         out->xdv = [[NSData alloc] initWithBytes:r.xdv length:r.xdv_len];
+        if (r.synctex && r.synctex_len > 0)
+            out->synctex = [[NSData alloc] initWithBytes:r.synctex
+                                                 length:r.synctex_len];
     } else {
         out->ok = NO;
         if (r.error) {
@@ -926,9 +941,18 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     double secs;
     [self stopFormatWaitTimer];
     compiling = NO;
+    if (syncTimer) { [syncTimer invalidate]; syncTimer = nil; }
+    if (syncState) {
+        aqx_sync_free((aqx_sync *)syncState);
+        syncState = NULL;
+    }
     if (outcome->ok) {
         NSArray *errs = aqx_errors_from_log(outcome->log, nil);
         BOOL queued;
+        if (outcome->synctex && [outcome->synctex length] > 0)
+            syncState = aqx_sync_new([outcome->synctex bytes],
+                                     [outcome->synctex length],
+                                     outcome->texScale);
         if ([errs count] > 0)
             [self setErrors:errs];
         else
@@ -939,6 +963,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
                              texmfRoot:[texmfRoot UTF8String]];
         if (queued) {
             awaitingPreviewStatus = YES;
+            [self syncPreviewToCaret];
             if (!needsRecompile) [self setStatus:@"Rendering preview..."];
         } else {
             awaitingPreviewStatus = NO;
@@ -990,6 +1015,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 {
     (void)notification;
     [self updateCurrentLine];
+    [self scheduleSyncPreview];
     if (completion) [completion selectionDidChange];
 }
 
@@ -1024,10 +1050,51 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [textView refreshCurrentLineHighlight];
 }
 
+- (void)scheduleSyncPreview
+{
+    if (!syncState || !previewView) return;
+    if (syncTimer) [syncTimer invalidate];
+    syncTimer = [NSTimer scheduledTimerWithTimeInterval:0.25
+                                                target:self
+                                              selector:@selector(syncTimerFired:)
+                                              userInfo:nil
+                                               repeats:NO];
+}
+
+- (void)syncTimerFired:(NSTimer *)timer
+{
+    (void)timer;
+    syncTimer = nil;
+    [self syncPreviewToCaret];
+}
+
+- (void)syncPreviewToCaret
+{
+    NSRange sel;
+    int line, page;
+    float x = 0.0f, y = 0.0f;
+    NSString *name;
+    if (!syncState || !previewView || !textView || !filePath) return;
+    if (loading) return;
+    sel = [textView selectedRange];
+    line = [textView lineNumberForLocation:sel.location];
+    name = [filePath lastPathComponent];
+    page = [previewView pageNumber] - 1;
+    if (page < 0) page = 0;
+    if (aqx_sync_forward((aqx_sync *)syncState, [name UTF8String], line,
+                         page, &page, &x, &y))
+        [previewView showPage:page atPagePoint:NSMakePoint(x, y)];
+}
+
 - (void)loadPath:(NSString *)path
 {
     NSString *contents;
     loading = YES;
+    if (syncTimer) { [syncTimer invalidate]; syncTimer = nil; }
+    if (syncState) {
+        aqx_sync_free((aqx_sync *)syncState);
+        syncState = NULL;
+    }
     contents = aqx_read_text_file(path);
     if (!contents) {
         loading = NO;

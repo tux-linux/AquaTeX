@@ -27,8 +27,14 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
-#include <poll.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
+#ifdef AQX_PUMA
+#include <sys/select.h>
+#include <sys/time.h>
+#else
+#include <poll.h>
+#endif
 
 #define BUF_SIZE 4096
 
@@ -434,6 +440,32 @@ bool channel_has_pending_query(channel_t *t, int fd, int timeout)
 {
   if (t->input.pos != t->input.len) return 1;
 
+#ifdef AQX_PUMA
+  /* Mac OS X 10.1 has no poll(); use select() on the engine socket. */
+  fd_set rfds;
+  struct timeval tv;
+  int n;
+  while (1)
+  {
+    FD_ZERO(&rfds);
+    if (fd < 0 || fd >= FD_SETSIZE)
+    {
+      fprintf(stderr, "[sproto] invalid fd %d for select\n", fd);
+      return 1;
+    }
+    FD_SET(fd, &rfds);
+    tv.tv_sec = timeout / 1000;
+    tv.tv_usec = (timeout % 1000) * 1000;
+    n = select(fd + 1, &rfds, NULL, NULL, &tv);
+    if (!(n == -1 && errno == EINTR))
+      break;
+  }
+  if (n == -1)
+    pabort();
+  if (n == 0)
+    return 0;
+  return 1;
+#else
   struct pollfd pfd;
   int n;
   while(1)
@@ -453,6 +485,7 @@ bool channel_has_pending_query(channel_t *t, int fd, int timeout)
   if (pfd.revents & (POLLERR|POLLHUP|POLLNVAL))
     fprintf(stderr, "[sproto] poll revents=%x fd=%d\n", pfd.revents, fd);
   return 1;
+#endif
 }
 
 enum query channel_peek_query(channel_t *t, int fd)

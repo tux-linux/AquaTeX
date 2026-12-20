@@ -296,7 +296,8 @@ static void synctex_process_line(fz_context *ctx, synctex_t *stx, int offset, co
     case '/':
     {
       if (!(bol = string_parse_int(bol, &index))) break;
-      fprintf(stderr, "[synctex] Closed input: %d\n", index);
+      if (getenv("AQX_SYNCTEX_DEBUG"))
+        fprintf(stderr, "[synctex] Closed input: %d\n", index);
       index -= 1;
       if (index < 0 || index >= stx->input_off.len) myabort();
       if (synctex_input_closed(ctx, stx, index))

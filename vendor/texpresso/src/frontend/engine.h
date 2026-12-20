@@ -26,9 +26,14 @@
 #define GENERIC_ENGINE_H_
 
 #include "state.h"
+#include <sys/types.h>
 #include <mupdf/fitz/display-list.h>
 #include "synctex.h"
 #include "mydvi.h"
+
+/* AquaTeX headless process tracking hooks (implemented by src/aqx_compile.c). */
+void aqx_note_engine_pid(pid_t pid);
+void aqx_forget_engine_pid(pid_t pid);
 
 #define send(method, ...) \
   (send__extract_first(__VA_ARGS__, NULL)->_class->method((txp_engine*)__VA_ARGS__))
@@ -36,6 +41,12 @@
 #define send__extract_first(x, ...) (x)
 
 typedef struct txp_engine_s txp_engine;
+
+/* Direct access to the incremental output buffers for the headless driver. */
+fz_buffer *txp_engine_document_data(txp_engine *eng);
+fz_buffer *txp_engine_stdout_data(txp_engine *eng);
+bool txp_engine_last_converged(txp_engine *eng);
+void txp_engine_clear_aux_dirty(txp_engine *eng);
 
 txp_engine *txp_create_tex_engine(fz_context *ctx,
                                   const char *engine_path,

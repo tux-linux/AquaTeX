@@ -148,7 +148,7 @@ static void texmf_free_hook(fz_context *ctx, void *env)
   free(env);
 }
 
-static dvi_reshooks make_hooks(const char *root)
+dvi_reshooks aqx_texmf_hooks(const char *root)
 {
   texmf_env *env = (texmf_env *)malloc(sizeof(texmf_env));
   dvi_reshooks hooks;
@@ -160,6 +160,8 @@ static dvi_reshooks make_hooks(const char *root)
   hooks.free_env = texmf_free_hook;
   return hooks;
 }
+
+#define make_hooks aqx_texmf_hooks
 
 aqx_xdv *aqx_xdv_open(const unsigned char *xdv, size_t len,
                       const char *texmf_root)

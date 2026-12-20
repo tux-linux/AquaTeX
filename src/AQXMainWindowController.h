@@ -51,6 +51,8 @@
     double compileStartTime;
     double lastEditTime;
     NSString *pendingIndexPath;
+    void *syncState; /* aqx_sync *, rebuilt after each successful compile */
+    NSTimer *syncTimer;
 }
 
 - (id)initWithEnginePath:(NSString *)engine texmfRoot:(NSString *)texmf;

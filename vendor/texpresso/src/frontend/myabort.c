@@ -30,6 +30,10 @@ static void backtrace_symbols_fd(void *const *b, int s, int fd) { (void)b; (void
 
 #define BT_BUF_SIZE 100
 
+void print_backtrace(void)
+{
+}
+
 void myabort_(const char *file, int line, const char *msg, uint32_t code)
 {
   if (code == 42424242)

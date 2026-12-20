@@ -3,6 +3,7 @@
  * buffers, geometry, FreeType-backed fonts, and a CoreGraphics device.
  */
 #include <mupdf/fitz.h>
+#include <mupdf/fitz/display-list.h>
 #include <mupdf/pdf.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -342,6 +343,47 @@ void fz_trim_buffer(fz_context *ctx, fz_buffer *buf)
   }
 }
 
+fz_buffer *fz_keep_buffer(fz_context *ctx, fz_buffer *buf)
+{
+  (void)ctx;
+  if (buf) buf->refs++;
+  return buf;
+}
+
+void fz_append_data(fz_context *ctx, fz_buffer *buf, const void *data, size_t len)
+{
+  if (!buf || !data || len == 0) return;
+  buffer_grow(ctx, buf, buf->len + len + 1);
+  memcpy(buf->data + buf->len, data, len);
+  buf->len += len;
+  buf->data[buf->len] = 0;
+}
+
+fz_buffer *fz_new_buffer_from_copied_data(fz_context *ctx,
+                                          const unsigned char *data,
+                                          size_t len)
+{
+  fz_buffer *buf = fz_new_buffer(ctx, len + 1);
+  if (data && len > 0)
+  {
+    memcpy(buf->data, data, len);
+    buf->len = len;
+    buf->data[len] = 0;
+  }
+  return buf;
+}
+
+fz_buffer *fz_read_file(fz_context *ctx, const char *filename)
+{
+  fz_stream *stm = fz_open_file(ctx, filename);
+  fz_buffer *buf;
+  if (!stm)
+    fz_throw(ctx, 0, "cannot open file: %s", filename);
+  buf = fz_read_all(ctx, stm, 4096);
+  fz_drop_stream(ctx, stm);
+  return buf;
+}
+
 /* ---------- streams ---------- */
 
 enum { STREAM_FILE, STREAM_LEECH };
@@ -427,6 +469,21 @@ size_t fz_skip(fz_context *ctx, fz_stream *stm, size_t len)
     n++;
   }
   return n;
+}
+
+fz_rect fz_make_rect(float x0, float y0, float x1, float y1)
+{
+  fz_rect r;
+  r.x0 = x0;
+  r.y0 = y0;
+  r.x1 = x1;
+  r.y1 = y1;
+  return r;
+}
+
+int fz_is_point_inside_irect(int x, int y, fz_irect r)
+{
+  return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1;
 }
 
 /* ---------- paths ---------- */
@@ -982,6 +1039,41 @@ void fz_fill_image(fz_context *ctx, fz_device *dev, fz_image *image,
   if (alpha < 1.0f) CGContextSetAlpha(cg, alpha);
   CGContextDrawImage(cg, CGRectMake(0, 0, 1, 1), (CGImageRef)image->cg_image);
   CGContextRestoreGState(cg);
+}
+
+/* ---------- display lists (no-op) ---------- */
+
+struct fz_display_list
+{
+  int refs;
+  fz_rect mediabox;
+};
+
+fz_display_list *fz_new_display_list(fz_context *ctx, fz_rect mediabox)
+{
+  fz_display_list *dl = (fz_display_list *)fz_calloc(ctx, 1, sizeof(fz_display_list));
+  dl->refs = 1;
+  dl->mediabox = mediabox;
+  return dl;
+}
+
+void fz_drop_display_list(fz_context *ctx, fz_display_list *list)
+{
+  if (!list) return;
+  if (--list->refs > 0) return;
+  fz_free(ctx, list);
+}
+
+fz_device *fz_new_list_device(fz_context *ctx, fz_display_list *list)
+{
+  (void)list;
+  return fz_new_cg_device(ctx, NULL);
+}
+
+void fz_close_device(fz_context *ctx, fz_device *dev)
+{
+  (void)ctx;
+  (void)dev;
 }
 
 /* ---------- PDF stubs ---------- */

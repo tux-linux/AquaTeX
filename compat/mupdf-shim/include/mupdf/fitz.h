@@ -230,6 +230,22 @@ void fz_drop_image(fz_context *ctx, fz_image *image);
 void fz_fill_image(fz_context *ctx, fz_device *dev, fz_image *image,
                    fz_matrix ctm, float alpha, fz_color_params params);
 
+/* Additional MuPDF APIs used by TeXpresso's headless engine driver. */
+void fz_append_data(fz_context *ctx, fz_buffer *buf, const void *data, size_t len);
+fz_buffer *fz_keep_buffer(fz_context *ctx, fz_buffer *buf);
+fz_buffer *fz_new_buffer_from_copied_data(fz_context *ctx,
+                                          const unsigned char *data, size_t len);
+fz_buffer *fz_read_file(fz_context *ctx, const char *filename);
+int fz_is_point_inside_irect(int x, int y, fz_irect r);
+fz_rect fz_make_rect(float x0, float y0, float x1, float y1);
+
+#ifndef fz_maxi
+#define fz_maxi(a, b) ((a) > (b) ? (a) : (b))
+#endif
+#ifndef fz_mini
+#define fz_mini(a, b) ((a) < (b) ? (a) : (b))
+#endif
+
 /* Device lifetime and CoreGraphics bridge. */
 fz_device *fz_new_cg_device(fz_context *ctx, void *cg_context);
 fz_device *fz_keep_device(fz_context *ctx, fz_device *dev);

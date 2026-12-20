@@ -25,6 +25,9 @@ typedef struct
   size_t xdv_len;
   char *log;              /* owned; TeX stdout transcript, NUL-terminated */
   size_t log_len;
+  unsigned char *synctex; /* owned; raw .synctex records */
+  size_t synctex_len;
+  float tex_scale;        /* XDV scaled points to 72 dpi points */
   char *error;            /* owned; setup/protocol error, or NULL */
 } aqx_compile_result;
 

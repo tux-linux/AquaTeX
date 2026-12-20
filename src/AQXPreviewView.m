@@ -72,6 +72,12 @@
         hasDocument = NO;
         stopping = NO;
         delegate = nil;
+        hasPendingTarget = NO;
+        pendingPage = -1;
+        pendingTarget = NSZeroPoint;
+        markerPage = -1;
+        markerPoint = NSZeroPoint;
+        markerVisible = NO;
 
         workerLock = [[NSConditionLock alloc] initWithCondition:0];
         workerDoneLock = [[NSConditionLock alloc] initWithCondition:0];
@@ -276,6 +282,26 @@
     [self setPageIndex:pageIndex - 1];
 }
 
+/* Point is in page points with a top-left origin (SyncTeX convention). */
+- (void)showPage:(int)page atPagePoint:(NSPoint)pt
+{
+    if (page < 0) page = 0;
+    pendingPage = page;
+    pendingTarget = pt;
+    hasPendingTarget = YES;
+    markerPage = page;
+    markerPoint = pt;
+    markerVisible = YES;
+    if (pageCount > 0) {
+        int p = page < pageCount ? page : pageCount - 1;
+        if (p != pageIndex) {
+            pageIndex = p;
+            panX = panY = 0.0f;
+        }
+    }
+    [self invalidateRender];
+}
+
 - (void)zoomIn
 {
     float cur = fitToWindow ? [self fitZoom] : zoom;
@@ -345,6 +371,45 @@
             if (provider) CGDataProviderRelease(provider);
             if (cs) CGColorSpaceRelease(cs);
             imageRect = res->imageRect;
+        }
+    }
+    if (hasPendingTarget && res->ok) {
+        int want = pendingPage;
+        if (want >= res->pageCount) want = res->pageCount - 1;
+        if (want < 0) want = 0;
+        if (want != res->pageIndex) {
+            /* Stale page count when the target was requested: retry. */
+            pageIndex = want;
+            panX = panY = 0.0f;
+            [self invalidateRender];
+        } else if (pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
+            NSRect b = [self bounds];
+            float vx, vy, ux, uy, nx, ny, limx, limy;
+            vx = pageRect.origin.x +
+                 (pageWidth > 0.0f ? pendingTarget.x / pageWidth : 0.0f) *
+                     pageRect.size.width;
+            vy = pageRect.origin.y + pageRect.size.height -
+                 (pageHeight > 0.0f ? pendingTarget.y / pageHeight : 0.0f) *
+                     pageRect.size.height;
+            /* pageRect already includes the current pan: undo, then recenter. */
+            ux = vx - panX;
+            uy = vy - panY;
+            nx = b.size.width * 0.5f - ux;
+            ny = b.size.height * 0.5f - uy;
+            limx = (pageRect.size.width - b.size.width) * 0.5f;
+            limy = (pageRect.size.height - b.size.height) * 0.5f;
+            if (limx < 0.0f) limx = 0.0f;
+            if (limy < 0.0f) limy = 0.0f;
+            if (nx < -limx) nx = -limx;
+            if (nx > limx) nx = limx;
+            if (ny < -limy) ny = -limy;
+            if (ny > limy) ny = limy;
+            hasPendingTarget = NO;
+            if (nx != panX || ny != panY) {
+                panX = nx;
+                panY = ny;
+                [self scheduleRender];
+            }
         }
     }
     [self setNeedsDisplay:YES];
@@ -612,6 +677,20 @@
                                               imageRect.size.width,
                                               imageRect.size.height),
                                (CGImageRef)image);
+        }
+        if (markerVisible && markerPage == pageIndex &&
+            pageWidth > 0.0f && pageHeight > 0.0f) {
+            float my;
+            my = pageRect.origin.y + pageRect.size.height -
+                 (markerPoint.y / pageHeight) * pageRect.size.height;
+            /* Small triangle in the left margin, pointing at the target
+               line, so it never covers the typeset text. */
+            CGContextSetRGBFillColor(cg, 0.85f, 0.10f, 0.10f, 0.85f);
+            CGContextMoveToPoint(cg, pageRect.origin.x - 10.0f, my - 4.0f);
+            CGContextAddLineToPoint(cg, pageRect.origin.x - 10.0f, my + 4.0f);
+            CGContextAddLineToPoint(cg, pageRect.origin.x - 3.0f, my);
+            CGContextClosePath(cg);
+            CGContextFillPath(cg);
         }
     }
     CGContextRestoreGState(cg);

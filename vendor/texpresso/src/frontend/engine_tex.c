@@ -31,6 +31,7 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
+#include <sys/resource.h>
 #include <signal.h>
 #include "engine.h"
 #include "incdvi.h"
@@ -102,6 +103,7 @@ struct tex_engine
 
   bool aux_dirty;
   bool finishing;
+  bool last_converged;
 };
 
 // Backtrackable process state & VFS representation
@@ -173,6 +175,7 @@ static pid_t exec_xelatex_generic(char **args, int *fd)
     /* CHILD */
     if (close(sockets[0]) != 0)
       mabort();
+    setpriority(PRIO_PROCESS, 0, 10);
     // Redirect stdout to stderr
     dup2(STDERR_FILENO, STDOUT_FILENO);
     execvp(args[0], args);
@@ -183,6 +186,7 @@ static pid_t exec_xelatex_generic(char **args, int *fd)
   if (close(sockets[1]) != 0)
     mabort();
   *fd = sockets[0];
+  aqx_note_engine_pid(pid);
   return pid;
 }
 
@@ -226,6 +230,7 @@ static void close_process(process_t *p)
   {
     fprintf(stderr, "[engine_tex] closing process pid=%d fd=%d\n", p->pid, p->fd);
     kill(p->pid, SIGTERM);
+    aqx_forget_engine_pid(p->pid);
     close(p->fd);
     p->fd = -1;
   }
@@ -340,6 +345,7 @@ static void engine_destroy(txp_engine *_self, fz_context *ctx)
   SELF;
   while (self->process_count > 0)
     pop_process(ctx, self);
+  clear_convergence_stash(ctx, self);
   incdvi_free(ctx, self->dvi);
   synctex_free(ctx, self->stex);
   fz_free(ctx, self->name);
@@ -764,6 +770,13 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
         else
           fprintf(stderr, "read = %d\n", (int)n);
       }
+      // The engine binary may not report SEEN positions (the engine-side
+      // flush was lost in the batched-output optimisation). A READ request
+      // proves the engine consumed everything before q->read.pos, and it
+      // can consume at most n more bytes from this answer: record that
+      // upper bound so rollback knows which snapshots are invalid.
+      if ((int)(q->read.pos + n) > e->seen)
+        record_seen(self, e, q->read.pos + n, q->time);
       channel_write_answer(self->c, p->fd, &a);
       break;
     }
@@ -965,6 +978,7 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
       p->snap = log_snapshot(ctx, self->log);
       p2->fd = q->chld.fd;
       p2->pid = q->chld.pid;
+      aqx_note_engine_pid(q->chld.pid);
       p2->trace_len = p->trace_len;
       a.tag = A_DONE;
       channel_write_answer(self->c, p->fd, &a);
@@ -989,7 +1003,12 @@ static void revert_trace(trace_entry_t *te)
 static void rollback_processes(fz_context *ctx, struct tex_engine *self, int reverted, int trace)
 {
   self->deferred.active = false;
-  clear_convergence_stash(ctx, self);
+  // Keep the converged aux snapshot across edits: it lets the next run
+  // converge immediately when the edit leaves aux files unchanged, and it
+  // seeds any rerun with the best known aux state.  It is released when the
+  // engine is destroyed.
+  self->aux_dirty = false;
+  self->finishing = false;
 
   fprintf(
     stderr,
@@ -1333,7 +1352,10 @@ static bool process_pending_messages(fz_context *ctx, struct tex_engine *self)
 
   // If process is dead, nothing has been missed
   if (p->fd == -1)
+  {
+    self->rollback.flush = 1;
     return 1;
+  }
 
   // Synchronize with the child process:
   // - kill if stuck
@@ -1483,6 +1505,7 @@ static void engine_finish_convergence(txp_engine *_self, fz_context *ctx)
     return;
 
   self->finishing = false;
+  self->last_converged = false;
 
   bool converged = true;
   fileentry_t *e;
@@ -1505,21 +1528,12 @@ static void engine_finish_convergence(txp_engine *_self, fz_context *ctx)
 
   if (converged)
   {
+    self->last_converged = true;
     fprintf(stderr, "[rerun] aux byte-stable, convergence reached\n");
-    // Finishing left the latest process dead (fd=-1) at the top of the
-    // snapshot stack. Strip dead processes so get_process() returns a
-    // live snapshot the next user edit can roll back into.
-    while (self->process_count > 0 && get_process(self)->fd == -1)
-      pop_process(ctx, self);
-    if (self->process_count == 0)
-    {
-      reset_seen_for_respawn(self);
-      incdvi_reset(self->dvi);
-      synctex_rollback(ctx, self->stex, 0);
-      editor_truncate(BUF_OUT, output_data(self->st.stdout_cell.entry));
-      editor_truncate(BUF_LOG, output_data(self->st.log.entry));
-      prepare_process(ctx, self);
-    }
+    // Keep the finished process stack as-is (even when its top process is
+    // dead): popping the last process would roll the VFS back to the restart
+    // mark and destroy the converged output.  The next edit's rollback pops
+    // whatever it needs.
     self->aux_dirty = false;
     return;
   }
@@ -1610,6 +1624,30 @@ static synctex_t *engine_synctex(txp_engine *_self, fz_buffer **buf)
   return self->stex;
 }
 
+fz_buffer *txp_engine_document_data(txp_engine *_self)
+{
+  SELF;
+  return output_data(self->st.document.entry);
+}
+
+fz_buffer *txp_engine_stdout_data(txp_engine *_self)
+{
+  SELF;
+  return output_data(self->st.stdout_cell.entry);
+}
+
+bool txp_engine_last_converged(txp_engine *_self)
+{
+  SELF;
+  return self->last_converged;
+}
+
+void txp_engine_clear_aux_dirty(txp_engine *_self)
+{
+  SELF;
+  self->aux_dirty = false;
+}
+
 static fileentry_t *engine_find_file(txp_engine *_self, fz_context *ctx, const char *path)
 {
   SELF;
@@ -1647,6 +1685,7 @@ txp_engine *txp_create_tex_engine(fz_context *ctx,
   self->stex = synctex_new(ctx);
   self->rollback.trace_len = NOT_IN_TRANSACTION;
   self->deferred.active = false;
+  self->last_converged = false;
 
   return (txp_engine*)self;
 }
