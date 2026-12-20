@@ -2123,3 +2123,21 @@ fresh compile of the same source (25-page document, 125301 bytes both).
 to drop the READ-position workaround; deploy to the PowerBook when available;
 test error recovery and a preamble edit (full restart path) with the new
 driver.
+
+### Step 53 - Warm-edit latency breakdown in the app
+
+Instrumented the app (compile thread + preview worker timestamps) on the Puma
+VM with a 3-page document:
+
+- Warm edit that can roll back into a live snapshot: compile 0.18 s, page
+  rasterization 18 ms, preview updated 0.37 s after the edit.  Meets the
+  0.4 s target.
+- Warm edit that empties the process stack (for example an edit at the end of
+  the document): 2.7 s.  The rollback goes to trace 0, all processes are
+  popped, and a fresh `texpresso-xetex` reloads the format before running the
+  document again.
+
+The restart cost is engine startup, not rasterization.  Avoiding it would
+need a live trace-0 snapshot; forking before fonts are loaded is known to
+break TeXpresso on macOS, so no safe cheap fix was found.  The UI stays
+responsive either way because compiles run on the worker thread.
