@@ -19,6 +19,7 @@
     NSParagraphStyle *editorPara;
     int indentWidth;
     BOOL wrapEnabled;
+    float editorLineSpacing;
 }
 
 /* Undoable programmatic replacement.  Clears snippet tab stops unless
@@ -32,6 +33,7 @@
 - (void)insertSnippet:(NSString *)template replacingRange:(NSRange)range;
 
 - (void)setEditorWrapsLines:(BOOL)wrap font:(NSFont *)font;
+- (void)setEditorLineSpacing:(float)spacing;
 - (void)setIndentWidth:(int)width;
 - (int)indentWidth;
 - (void)setSnippetStops:(NSArray *)absoluteLocations;

@@ -1,0 +1,26 @@
+/*
+ * AQXPreferencesController.h -- Settings dialog for AquaTeX.
+ */
+#ifndef AQX_PREFERENCES_CONTROLLER_H
+#define AQX_PREFERENCES_CONTROLLER_H
+
+#import <Cocoa/Cocoa.h>
+
+@class AQXMainWindowController;
+
+@interface AQXPreferencesController : NSWindowController
+{
+    AQXMainWindowController *controller;
+    NSPopUpButton *fontPopup;
+    NSComboBox *sizeCombo;
+    NSComboBox *lineSpacingCombo;
+    NSPopUpButton *indentPopup;
+    NSButton *wrapCheck;
+}
+
+- (id)initWithController:(AQXMainWindowController *)c;
+- (void)showPreferences:(id)sender;
+
+@end
+
+#endif /* AQX_PREFERENCES_CONTROLLER_H */

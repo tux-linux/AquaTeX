@@ -136,6 +136,13 @@
     [self setTypingAttributes:ta];
 }
 
+- (void)setEditorLineSpacing:(float)spacing
+{
+    if (spacing < 0.0f) spacing = 0.0f;
+    if (spacing > 24.0f) spacing = 24.0f;
+    editorLineSpacing = spacing;
+}
+
 - (void)setEditorWrapsLines:(BOOL)wrap font:(NSFont *)font
 {
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
@@ -163,6 +170,7 @@
     [style setTabStops:tabs];
     [style setLineBreakMode:(wrap ? NSLineBreakByCharWrapping :
                                     NSLineBreakByClipping)];
+    [style setLineSpacing:editorLineSpacing];
     [editorPara release];
     editorPara = [style copy];
     [style release];

@@ -98,6 +98,7 @@ OBJC_SRCS="
     src/AQXCompletionController.m
     src/AQXLineNumberRuler.m
     src/AQXErrorPanel.m
+    src/AQXPreferencesController.m
 "
 
 CORE_OBJS=""

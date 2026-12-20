@@ -1836,3 +1836,16 @@ preview).  Fixes:
   persisted in `NSUserDefaults`, a View > Indent Width submenu, and wired it
   through tab stops, Tab/auto-indent/outdent/environment templates, and the
   native formatter indent size.
+
+### Step 41 — Settings dialog and further latency measurement
+
+- **Settings dialog.**  Added `AQXPreferencesController` (nibless, AquaTerm-
+  style) with font family, font size, line spacing, indent width, and wrap
+  toggle.  Settings apply live and persist in `NSUserDefaults`
+  (`AQXFontName`, `AQXFontSize`, `AQXLineSpacing`, `AQXIndentWidth`,
+  `AQXWrapLines`).  Replaced the View-menu indent-width submenu with
+  `AquaTeX > Preferences...` (Cmd-,); wrap is now a settings option.
+- **Latency probe on Puma VM.**  A synthetic 80-keystroke burst into the live
+  app measured 0.465 s total (5.8 ms/char including 4 ms test sleep), i.e.
+  ~1.8 ms app overhead/char on the VM.  Real PowerBook remains the authoritative
+  test; the new build was deployed to `/tmp/AquaTeX.app` on 192.168.1.103.

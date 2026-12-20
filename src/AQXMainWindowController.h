@@ -9,6 +9,7 @@
 @class AQXLineNumberRulerView;
 @class AQXCompletionController;
 @class AQXErrorPanel;
+@class AQXPreferencesController;
 
 @interface AQXMainWindowController : NSObject
 {
@@ -22,6 +23,7 @@
     AQXLineNumberRulerView *lineRuler; /* owned by editorScroll */
     AQXCompletionController *completion;
     AQXErrorPanel *errorPanel;
+    AQXPreferencesController *prefsController;
     NSArray *texErrors;
     int currentErrorIndex;
     NSRange highlightedLineRange;
@@ -33,6 +35,9 @@
     BOOL dirty;
     BOOL wrapLines;
     int indentWidth;
+    float editorFontSize;
+    float editorLineSpacing;
+    NSString *editorFontName;
     BOOL loading;
     BOOL compiling;
     BOOL errorPanelVisible;
@@ -62,6 +67,8 @@
 - (void)setIndentWidth4:(id)sender;
 - (void)setIndentWidth8:(id)sender;
 - (void)formatDocument:(id)sender;
+- (void)showPreferences:(id)sender;
+- (void)applyPreferences;
 - (void)showErrors:(id)sender;
 - (void)nextError:(id)sender;
 - (void)previousError:(id)sender;

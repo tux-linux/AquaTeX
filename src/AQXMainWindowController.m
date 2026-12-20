@@ -12,6 +12,7 @@
 #import "AQXCompletionController.h"
 #import "AQXLineNumberRuler.h"
 #import "AQXErrorPanel.h"
+#import "AQXPreferencesController.h"
 #import "AQXCompat.h"
 #include "aqx_compile.h"
 #include "aqx_xdv.h"
@@ -345,9 +346,15 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         id v = [ud objectForKey:@"AQXWrapLines"];
         id iw = [ud objectForKey:@"AQXIndentWidth"];
+        id fn = [ud objectForKey:@"AQXFontName"];
+        float fs = [ud floatForKey:@"AQXFontSize"];
+        int ls = [ud integerForKey:@"AQXLineSpacing"];
         wrapLines = (v == nil) ? YES : [ud boolForKey:@"AQXWrapLines"];
         indentWidth = (iw == nil) ? 4 : [ud integerForKey:@"AQXIndentWidth"];
         if (indentWidth != 2 && indentWidth != 4 && indentWidth != 8) indentWidth = 4;
+        editorFontName = [(fn ? (NSString *)fn : @"Monaco") copy];
+        editorFontSize = (fs >= 9.0f && fs <= 72.0f) ? fs : 11.0f;
+        editorLineSpacing = (ls >= 0 && ls <= 24) ? (float)ls : 0.0f;
     }
     enginePath = [engine copy];
     texmfRoot = [texmf copy];
@@ -380,6 +387,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (window) [window setDelegate:nil];
     [completion release];
     [errorPanel release];
+    [prefsController release];
     [texErrors release];
     [window release];
     [lineRuler release];
@@ -397,6 +405,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [enginePath release];
     [texmfRoot release];
     [statusText release];
+    [editorFontName release];
     [super dealloc];
 }
 
@@ -418,7 +427,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [editorScroll setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 
     textView = [[AQXEditorTextView alloc] initWithFrame:NSMakeRect(0, 0, 390, 658)];
-    font = [NSFont userFixedPitchFontOfSize:11.0f];
+    font = [NSFont fontWithName:editorFontName size:editorFontSize];
+    if (!font) font = [NSFont userFixedPitchFontOfSize:editorFontSize];
+    if (!font) font = [NSFont userFixedPitchFontOfSize:11.0f];
     if (font) [textView setFont:font];
     [textView setEditable:YES];
     [textView setSelectable:YES];
@@ -433,6 +444,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [editorScroll setDocumentView:textView];
     [textView setDelegate:self];
     [textView setIndentWidth:indentWidth];
+    [textView setEditorLineSpacing:editorLineSpacing];
     [self applyEditorWrapConfiguration];
 
     lineRuler = [[AQXLineNumberRulerView alloc] initWithTextView:textView
@@ -566,6 +578,50 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 - (void)setIndentWidth2:(id)sender { (void)sender; [self setIndentWidthTo:2]; }
 - (void)setIndentWidth4:(id)sender { (void)sender; [self setIndentWidthTo:4]; }
 - (void)setIndentWidth8:(id)sender { (void)sender; [self setIndentWidthTo:8]; }
+
+- (void)applyPreferences
+{
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSString *fname = [ud stringForKey:@"AQXFontName"];
+    float fs = [ud floatForKey:@"AQXFontSize"];
+    int ls = [ud integerForKey:@"AQXLineSpacing"];
+    int iw = [ud integerForKey:@"AQXIndentWidth"];
+    id wrapObj = [ud objectForKey:@"AQXWrapLines"];
+    NSFont *font;
+    BOOL oldLoading = loading;
+
+    if (!fname || ![fname length]) fname = @"Monaco";
+    if (fs < 9.0f || fs > 72.0f) fs = 11.0f;
+    if (ls < 0) ls = 0; if (ls > 24) ls = 24;
+    if (iw != 2 && iw != 4 && iw != 8) iw = 4;
+
+    [editorFontName release];
+    editorFontName = [fname copy];
+    editorFontSize = fs;
+    editorLineSpacing = (float)ls;
+    indentWidth = iw;
+    wrapLines = (wrapObj == nil) ? YES : [ud boolForKey:@"AQXWrapLines"];
+
+    font = [NSFont fontWithName:editorFontName size:editorFontSize];
+    if (!font) font = [NSFont userFixedPitchFontOfSize:editorFontSize];
+    if (!font) font = [NSFont userFixedPitchFontOfSize:11.0f];
+    loading = YES;
+    if (font) [textView setFont:font];
+    [textView setIndentWidth:indentWidth];
+    [textView setEditorLineSpacing:editorLineSpacing];
+    [self applyEditorWrapConfiguration];
+    loading = oldLoading;
+    [self refreshEditorDecorations];
+    [self setStatus:@"Settings applied"];
+}
+
+- (void)showPreferences:(id)sender
+{
+    (void)sender;
+    if (!prefsController)
+        prefsController = [[AQXPreferencesController alloc] initWithController:self];
+    [prefsController showPreferences:nil];
+}
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item
 {

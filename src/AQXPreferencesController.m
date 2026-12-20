@@ -1,0 +1,206 @@
+/*
+ * AQXPreferencesController.m -- nibless settings dialog.
+ */
+#import "AQXPreferencesController.h"
+#import "AQXMainWindowController.h"
+
+@interface AQXPreferencesController (Private)
+- (void)buildUI;
+- (void)syncFromDefaults;
+- (void)applyLive:(id)sender;
+- (void)closePanel:(id)sender;
+@end
+
+static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
+{
+    NSTextField *l = [[NSTextField alloc] initWithFrame:frame];
+    [l setStringValue:text];
+    [l setEditable:NO];
+    [l setSelectable:NO];
+    [l setBezeled:NO];
+    [l setDrawsBackground:NO];
+    [l setFont:[NSFont systemFontOfSize:12.0f]];
+    [l setAlignment:NSRightTextAlignment];
+    [cv addSubview:l];
+    [l release];
+}
+
+@implementation AQXPreferencesController
+
+- (id)initWithController:(AQXMainWindowController *)c
+{
+    NSWindow *w;
+    NSRect frame = NSMakeRect(0, 0, 420, 260);
+    w = [[NSWindow alloc] initWithContentRect:frame
+                                     styleMask:(NSTitledWindowMask | NSClosableWindowMask)
+                                       backing:NSBackingStoreBuffered
+                                         defer:NO];
+    [w setTitle:@"AquaTeX Settings"];
+    [w setReleasedWhenClosed:NO];
+    [w center];
+    self = [super initWithWindow:w];
+    if (!self) { [w release]; return nil; }
+    controller = c; /* not retained; controller owns us */
+    [self buildUI];
+    [self syncFromDefaults];
+    return self;
+}
+
+- (void)dealloc
+{
+    [super dealloc];
+}
+
+- (void)buildUI
+{
+    NSView *cv = [[self window] contentView];
+    NSButton *closeBtn;
+
+    aqx_add_label(cv, @"Font:", NSMakeRect(20, 210, 100, 20));
+    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 206, 260, 26)
+                                            pullsDown:NO];
+    {
+        NSArray *families = [[NSFontManager sharedFontManager] availableFontFamilies];
+        NSMutableArray *fixed = [NSMutableArray array];
+        NSEnumerator *e = [families objectEnumerator];
+        NSString *name;
+        while ((name = [e nextObject])) {
+            NSFont *f = [[NSFontManager sharedFontManager]
+                fontWithFamily:name traits:0 weight:5 size:12.0f];
+            if (f && [f isFixedPitch]) [fixed addObject:name];
+        }
+        [fixed sortUsingSelector:@selector(caseInsensitiveCompare:)];
+        if ([fixed count] == 0) {
+            [fixed addObject:@"Monaco"];
+            [fixed addObject:@"Courier"];
+        }
+        e = [fixed objectEnumerator];
+        while ((name = [e nextObject])) [fontPopup addItemWithTitle:name];
+    }
+    [fontPopup setTarget:self];
+    [fontPopup setAction:@selector(applyLive:)];
+    [cv addSubview:fontPopup];
+    [fontPopup release];
+
+    aqx_add_label(cv, @"Size:", NSMakeRect(20, 174, 100, 20));
+    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 170, 90, 26)];
+    {
+        NSArray *sizes = [NSArray arrayWithObjects:@"9",@"10",@"11",@"12",@"13",@"14",@"16",@"18",@"20",@"24",nil];
+        [sizeCombo addItemsWithObjectValues:sizes];
+    }
+    [sizeCombo setTarget:self];
+    [sizeCombo setAction:@selector(applyLive:)];
+    [cv addSubview:sizeCombo];
+    [sizeCombo release];
+
+    aqx_add_label(cv, @"Line spacing:", NSMakeRect(20, 138, 100, 20));
+    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 134, 90, 26)];
+    {
+        NSArray *vals = [NSArray arrayWithObjects:@"0",@"1",@"2",@"3",@"4",@"6",@"8",nil];
+        [lineSpacingCombo addItemsWithObjectValues:vals];
+    }
+    [lineSpacingCombo setTarget:self];
+    [lineSpacingCombo setAction:@selector(applyLive:)];
+    [cv addSubview:lineSpacingCombo];
+    [lineSpacingCombo release];
+
+    aqx_add_label(cv, @"Indent width:", NSMakeRect(20, 102, 100, 20));
+    indentPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 98, 120, 26)
+                                             pullsDown:NO];
+    [indentPopup addItemWithTitle:@"2 spaces"];
+    [[indentPopup lastItem] setTag:2];
+    [indentPopup addItemWithTitle:@"4 spaces"];
+    [[indentPopup lastItem] setTag:4];
+    [indentPopup addItemWithTitle:@"8 spaces"];
+    [[indentPopup lastItem] setTag:8];
+    [indentPopup setTarget:self];
+    [indentPopup setAction:@selector(applyLive:)];
+    [cv addSubview:indentPopup];
+    [indentPopup release];
+
+    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(130, 66, 200, 20)];
+    [wrapCheck setButtonType:NSSwitchButton];
+    [wrapCheck setTitle:@"Wrap lines"];
+    [wrapCheck setTarget:self];
+    [wrapCheck setAction:@selector(applyLive:)];
+    [cv addSubview:wrapCheck];
+    [wrapCheck release];
+
+    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(300, 16, 90, 28)];
+    [closeBtn setTitle:@"Close"];
+    [closeBtn setTarget:self];
+    [closeBtn setAction:@selector(closePanel:)];
+    [closeBtn setKeyEquivalent:@"\r"];
+    [cv addSubview:closeBtn];
+    [closeBtn release];
+}
+
+- (void)syncFromDefaults
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSString *fontName = [d stringForKey:@"AQXFontName"];
+    float size = [d floatForKey:@"AQXFontSize"];
+    int ls = [d integerForKey:@"AQXLineSpacing"];
+    int iw = [d integerForKey:@"AQXIndentWidth"];
+    id wrapObj = [d objectForKey:@"AQXWrapLines"];
+
+    if (!fontName || ![fontName length]) fontName = @"Monaco";
+    if (size < 9.0f || size > 72.0f) size = 11.0f;
+    if (iw != 2 && iw != 4 && iw != 8) iw = 4;
+    if (ls < 0) ls = 0; if (ls > 24) ls = 24;
+
+    if ([fontPopup indexOfItemWithTitle:fontName] >= 0)
+        [fontPopup selectItemWithTitle:fontName];
+    else {
+        [fontPopup insertItemWithTitle:fontName atIndex:0];
+        [fontPopup selectItemAtIndex:0];
+    }
+    [sizeCombo setStringValue:[NSString stringWithFormat:@"%g", size]];
+    [lineSpacingCombo setStringValue:[NSString stringWithFormat:@"%d", ls]];
+    [indentPopup selectItemAtIndex:(iw == 2 ? 0 : (iw == 8 ? 2 : 1))];
+    [wrapCheck setState:((wrapObj == nil) ? YES : [d boolForKey:@"AQXWrapLines"]) ? NSOnState : NSOffState];
+}
+
+- (void)applyLive:(id)sender
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSString *fontName = [fontPopup titleOfSelectedItem];
+    float size = [sizeCombo floatValue];
+    int ls = [lineSpacingCombo intValue];
+    int iw = [[indentPopup selectedItem] tag];
+    BOOL wrap = ([wrapCheck state] == NSOnState);
+    (void)sender;
+
+    if (!fontName || ![fontName length]) fontName = @"Monaco";
+    if (size < 9.0f) size = 9.0f;
+    if (size > 72.0f) size = 72.0f;
+    if (ls < 0) ls = 0;
+    if (ls > 24) ls = 24;
+    if (iw != 2 && iw != 4 && iw != 8) iw = 4;
+
+    [d setObject:fontName forKey:@"AQXFontName"];
+    [d setFloat:size forKey:@"AQXFontSize"];
+    [d setInteger:ls forKey:@"AQXLineSpacing"];
+    [d setInteger:iw forKey:@"AQXIndentWidth"];
+    [d setBool:wrap forKey:@"AQXWrapLines"];
+
+    [controller applyPreferences];
+}
+
+- (void)showPreferences:(id)sender
+{
+    (void)sender;
+    [self syncFromDefaults];
+    [self showWindow:nil];
+    [[self window] makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (void)closePanel:(id)sender
+{
+    (void)sender;
+    [self applyLive:nil];
+    [[self window] close];
+}
+
+@end
