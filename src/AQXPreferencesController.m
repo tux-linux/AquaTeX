@@ -105,18 +105,15 @@ static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
     [lineSpacingCombo release];
 
     aqx_add_label(cv, @"Indent width:", NSMakeRect(20, 102, 100, 20));
-    indentPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 98, 120, 26)
-                                             pullsDown:NO];
-    [indentPopup addItemWithTitle:@"2 spaces"];
-    [[indentPopup lastItem] setTag:2];
-    [indentPopup addItemWithTitle:@"4 spaces"];
-    [[indentPopup lastItem] setTag:4];
-    [indentPopup addItemWithTitle:@"8 spaces"];
-    [[indentPopup lastItem] setTag:8];
-    [indentPopup setTarget:self];
-    [indentPopup setAction:@selector(applyLive:)];
-    [cv addSubview:indentPopup];
-    [indentPopup release];
+    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 100, 90, 26)];
+    {
+        NSArray *vals = [NSArray arrayWithObjects:@"2", @"4", @"8", nil];
+        [indentCombo addItemsWithObjectValues:vals];
+    }
+    [indentCombo setTarget:self];
+    [indentCombo setAction:@selector(applyLive:)];
+    [cv addSubview:indentCombo];
+    [indentCombo release];
 
     wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(130, 66, 200, 20)];
     [wrapCheck setButtonType:NSSwitchButton];
@@ -128,10 +125,12 @@ static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
 
     closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(300, 16, 90, 28)];
     [closeBtn setTitle:@"Close"];
+    [closeBtn setBezelStyle:NSRoundedBezelStyle];
     [closeBtn setTarget:self];
     [closeBtn setAction:@selector(closePanel:)];
     [closeBtn setKeyEquivalent:@"\r"];
     [cv addSubview:closeBtn];
+    [[self window] setDefaultButtonCell:[closeBtn cell]];
     [closeBtn release];
 }
 
@@ -157,7 +156,7 @@ static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
     }
     [sizeCombo setStringValue:[NSString stringWithFormat:@"%g", size]];
     [lineSpacingCombo setStringValue:[NSString stringWithFormat:@"%d", ls]];
-    [indentPopup selectItemAtIndex:(iw == 2 ? 0 : (iw == 8 ? 2 : 1))];
+    [indentCombo setStringValue:[NSString stringWithFormat:@"%d", iw]];
     [wrapCheck setState:((wrapObj == nil) ? YES : [d boolForKey:@"AQXWrapLines"]) ? NSOnState : NSOffState];
 }
 
@@ -167,7 +166,7 @@ static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
     NSString *fontName = [fontPopup titleOfSelectedItem];
     float size = [sizeCombo floatValue];
     int ls = [lineSpacingCombo intValue];
-    int iw = [[indentPopup selectedItem] tag];
+    int iw = [indentCombo intValue];
     BOOL wrap = ([wrapCheck state] == NSOnState);
     (void)sender;
 

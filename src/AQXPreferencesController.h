@@ -14,7 +14,7 @@
     NSPopUpButton *fontPopup;
     NSComboBox *sizeCombo;
     NSComboBox *lineSpacingCombo;
-    NSPopUpButton *indentPopup;
+    NSComboBox *indentCombo;
     NSButton *wrapCheck;
 }
 
