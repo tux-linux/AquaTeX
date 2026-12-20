@@ -789,8 +789,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     highlightTimer = nil;
     if (!loading) {
         [self refreshEditorDecorations];
-        if (textView)
+        if (pendingCaretScroll && textView) {
+            pendingCaretScroll = NO;
             [textView scrollRangeToVisible:[textView selectedRange]];
+        }
     }
 }
 
@@ -978,6 +980,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     /* Selection notifications already update the current line/ruler.
        Defer syntax highlighting so fast typing does not run a full
        visible-range highlight on every keystroke. */
+    pendingCaretScroll = YES;
     [self scheduleHighlight];
     if (completion) [completion textViewDidChange];
     [self scheduleCompile];
@@ -993,6 +996,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 - (void)editorBoundsDidChange:(NSNotification *)notification
 {
     (void)notification;
+    /* User scroll/resize invalidates any deferred caret-follow scroll. */
+    pendingCaretScroll = NO;
     if (textView) [lineRuler setNeedsDisplay:YES];
     [self scheduleHighlight];
 }

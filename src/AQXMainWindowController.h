@@ -43,6 +43,7 @@
     BOOL errorPanelVisible;
     BOOL needsRecompile;
     BOOL awaitingPreviewStatus;
+    BOOL pendingCaretScroll;
     NSTimer *debounceTimer;
     NSTimer *highlightTimer;
     NSTimer *formatWaitTimer;

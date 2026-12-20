@@ -1947,3 +1947,15 @@ preview).  Fixes:
   `Décomposition mathématique: à, é, è, ç, ù, ô, î.`: both editor and preview
   display the accents correctly.  Updated VM app deployed to
   `~/Development/aqx/AquaTeX.app`.
+
+### Step 47 — Stop scrollbar snapping back to caret
+
+- **Cause:** `editorBoundsDidChange:` scheduled the highlight timer on every
+  scroll/bounds change, and `highlightTimerFired:` unconditionally called
+  `scrollRangeToVisible:[textView selectedRange]`.  Releasing the scrollbar
+  fired a bounds notification, then the timer dragged the view back to the
+  caret.
+- **Fix:** only schedule the caret-follow scroll after actual text edits via
+  `pendingCaretScroll`; clear that flag on scroll/bounds changes.  Scrolling
+  still schedules deferred syntax highlighting but no longer moves the view.
+- Updated VM app deployed to `~/Development/aqx/AquaTeX.app`.
