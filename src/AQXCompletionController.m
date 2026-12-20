@@ -411,7 +411,7 @@ static AQXCompletionItem *make_item(NSString *title, NSString *key,
 
 @interface AQXCompletionController (Private)
 - (void)updateContextAllowOpen:(BOOL)allowOpen;
-- (void)positionPopup;
+- (NSPoint)originForPopupSize:(NSSize)size;
 - (void)closePopup;
 - (void)acceptIndex:(int)idx;
 - (void)indexFinished:(NSDictionary *)result;
@@ -711,7 +711,7 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
     indexGeneration = 0;
     listView = nil;
 
-    popup = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 100)
+    popup = [[NSWindow alloc] initWithContentRect:NSMakeRect(-10000, -10000, 300, 100)
                                         styleMask:NSBorderlessWindowMask
                                           backing:NSBackingStoreBuffered
                                             defer:NO];
@@ -1181,25 +1181,33 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
         }
         if (maxW > width) width = maxW;
         if (width > 520.0f) width = 520.0f;
-        [popup setFrame:NSMakeRect(0, 0, width, height) display:NO];
+        {
+            NSPoint popupOrigin = [self originForPopupSize:NSMakeSize(width, height)];
+            NSRect target = NSMakeRect(popupOrigin.x, popupOrigin.y,
+                                       width, height);
+            if (!NSEqualRects([popup frame], target))
+                [popup setFrame:target display:NO];
+        }
         [listView setFrame:NSMakeRect(0, 0, width, height)];
     }
-    [self positionPopup];
     [listView reload];
-    [popup orderFrontRegardless];
+    if ([popup isVisible])
+        [popup displayIfNeeded];
+    else
+        [popup orderFrontRegardless];
 }
 
-- (void)positionPopup
+- (NSPoint)originForPopupSize:(NSSize)size
 {
     NSLayoutManager *lm;
     NSTextContainer *tc;
     unsigned int caret, len, glyph;
     NSRect rect;
     NSPoint origin, wpt, spt;
-    NSRect screenFrame, pf;
+    NSRect screenFrame;
     float w, h;
 
-    if (!textView || !hostWindow || !popup) return;
+    if (!textView || !hostWindow) return NSMakePoint(0.0f, 0.0f);
     lm = [textView layoutManager];
     tc = [textView textContainer];
     caret = [textView selectedRange].location;
@@ -1227,9 +1235,8 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
     wpt = [textView convertPoint:wpt toView:nil];
     spt = [hostWindow convertBaseToScreen:wpt];
     screenFrame = [[hostWindow screen] visibleFrame];
-    pf = [popup frame];
-    w = pf.size.width;
-    h = pf.size.height;
+    w = size.width;
+    h = size.height;
     spt.x -= 4.0f;
     spt.y -= h;
     if (spt.y < screenFrame.origin.y)
@@ -1238,7 +1245,7 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
         spt.x = screenFrame.origin.x + screenFrame.size.width - w - 2.0f;
     if (spt.x < screenFrame.origin.x + 2.0f)
         spt.x = screenFrame.origin.x + 2.0f;
-    [popup setFrameOrigin:spt];
+    return spt;
 }
 
 - (void)textViewDidChange

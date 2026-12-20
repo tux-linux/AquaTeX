@@ -1922,3 +1922,15 @@ preview).  Fixes:
   type `x` → backspace stays alive; engine/app remain running and show the
   normal empty-document compile error instead of quitting.  Updated VM app
   deployed to `~/Development/aqx/AquaTeX.app`.
+
+### Step 45 — Prevent completion popup flashing at bottom-left
+
+- **Cause:** while the completion window was already visible, each candidate
+  refresh called `setFrame:` with origin `(0, 0)` and only then moved the
+  popup to the caret, briefly showing it in the bottom-left corner.  The
+  popup was also initially created at `(0, 0)`.
+- **Fix:** create the popup offscreen, compute the final caret-relative frame
+  before changing it, set the final frame in one operation, and only call
+  `orderFrontRegardless` when hidden (`displayIfNeeded` when already visible).
+- **Verified:** built and deployed to Puma VM; typing `\sec` shows the popup
+  at the caret without process errors.
