@@ -892,25 +892,49 @@ int synctex_find_target(fz_context *ctx, synctex_t *stx, fz_buffer *buf, int *pa
   if (!stx || !stx->target_path[0])
     return 0;
 
-  if (!synctex_find_input(ctx, stx, buf))
-    return 0;
-
-  int pages = synctex_page_count(stx);
   int updated_candidate = 0;
-  while (stx->target_path[0] && stx->scanned_pages < pages)
+  int best_page = -1, best_x = 0, best_y = 0;
+  for (;;)
   {
-    synctex_backscan_page(ctx, stx, buf, stx->scanned_pages, &updated_candidate);
-    stx->scanned_pages += 1;
+    if (!synctex_find_input(ctx, stx, buf))
+      break;
+
+    int pages = synctex_page_count(stx);
+    int updated = 0;
+    while (stx->target_path[0] && stx->scanned_pages < pages)
+    {
+      synctex_backscan_page(ctx, stx, buf, stx->scanned_pages, &updated);
+      stx->scanned_pages += 1;
+    }
+    if (updated)
+    {
+      updated_candidate = 1;
+      best_page = stx->candidate_page;
+      best_x = stx->candidate_x;
+      best_y = stx->candidate_y;
+    }
+
+    if (!stx->target_path[0])
+      break;
+
+    /* Several SyncTeX input entries can share the same path (the synthetic
+       barrier splits the root into a preamble head and a body, both renamed
+       back to the root basename).  If this entry produced no definitive
+       match, continue with the next matching input entry. */
+    stx->input_tag += 1;
+    stx->input_found = 0;
+    stx->candidate_page = -1;
   }
 
   if (updated_candidate)
   {
-    if (page) *page = stx->candidate_page;
-    if (x) *x = stx->candidate_x;
-    if (y) *y = stx->candidate_y;
+    if (page) *page = best_page;
+    if (x) *x = best_x;
+    if (y) *y = best_y;
   }
 
-  if (synctex_input_closed(ctx, stx, stx->input_tag))
+  if (stx->input_tag < stx->input_off.len &&
+      synctex_input_closed(ctx, stx, stx->input_tag))
     synctex_clear_search(stx);
 
   return updated_candidate;

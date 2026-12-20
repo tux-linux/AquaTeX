@@ -77,6 +77,19 @@ under `build/`. It never bundles the format cache and rejects archives
 containing `__MACOSX`, `._*`, `PaxHeader`, `.DS_Store`, or
 `cache/texpresso/format`.
 
+### Tests
+
+On the Puma VM, after setting the same toolchain variables as the build
+(`AQX_GNUPREFIX` etc.), run the regression tests:
+
+```sh
+sh tests/run_tests.sh
+```
+
+This builds the current core sources, runs the SyncTeX unit test and the
+formatter/log-parser test, and runs the compile/SyncTeX integration test when
+an engine and TeX tree are available (`AQX_ENGINE` / `AQX_TEXMF`).
+
 ### TeX subset helpers
 
 - `scripts/make-tex-subset.sh <document.fls> <texmf-dist-root> <out-texmf>`

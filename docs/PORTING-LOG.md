@@ -2275,3 +2275,32 @@ Per instruction, the PowerBook was left untouched this round and all tests
 ran on the Puma VM.  The updated build was deployed to the VM's
 `~/Development/aqx/AquaTeX.app`; further preview-latency tuning can continue
 from here.
+
+### Step 56 - Fix SyncTeX forward search across the barrier and add regression tests
+
+The snapshot barrier split the root document into two SyncTeX inputs: the
+synthetic preamble head kept the real document filename, and the barrier body
+filename was rewritten to the same basename.  Forward search matched the first
+`Input:` entry with that name (the empty preamble head) and stopped, so every
+document line reported no match and preview navigation/marker stopped working.
+
+- Fixed `synctex_find_target()` in `vendor/texpresso/src/frontend/synctex.c`
+  to keep searching later input entries with the same path when an entry has
+  no records, while preserving the best candidate found so far.
+- Added `tests/test_synctex.c`: a pure SyncTeX unit test with two inputs named
+  `dup.tex` (empty first entry, records in the second) that asserts lines 7
+  and 9 map to pages 0 and 1 and unknown paths do not match.
+- Added `tests/test_compile_synctex.c`: an integration test that compiles the
+  three-page fixture through `aqx_compile`, checks that logs/SyncTeX hide
+  `aqx-snapshot-barrier`, verifies lines 3/5/7 map to pages 0/1/2, performs a
+  warm edit, rechecks the same mappings, and checks the XDV changed.
+- Added `tests/run_tests.sh` to build current core/test objects with the Puma
+  toolchain and run the SyncTeX unit test, the existing formatter/log-parser
+  test (`tools/editor-c-test.c`), and the engine integration test when
+  `AQX_ENGINE`/`AQX_TEXMF` are available (defaults to the VM paths).
+
+VM results: `TESTS_RC=0`; all SyncTeX unit checks and all cold/warm
+compile/SyncTeX checks passed.  Rebuilt app verified visually on the VM:
+moving the caret to line 7 of `multi.tex` switches the preview to page 3
+(`Third page gamma.`) and draws the red forward-search marker.  PowerBook was
+left untouched.
