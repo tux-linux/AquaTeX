@@ -20,9 +20,9 @@ AquaTeX is now a working Puma application (not just a design spike):
   dependency is needed.
 - TeXpresso engine integration: bundled `texpresso-xetex`, persistent warm
   preamble snapshot, per-edit forked compilation, in-memory unsaved buffer
-  serving, and no `~/.cache` format bundled in the app.
-- First run builds the XeLaTeX format cache in `~/.cache/texpresso` (or
-  `$XDG_CACHE_HOME`), with status-bar progress such as
+  serving, and no prebuilt format cache bundled in the app.
+- First run builds the XeLaTeX format cache in the engine cache directory
+  (or `$XDG_CACHE_HOME` if set), with status-bar progress such as
   `Building TeX format cache (first run; may take several minutes)...`.
   This can take several minutes on a PowerBook and is expected.
 - Completion popup for commands, environments, labels, citations, packages,
@@ -41,8 +41,8 @@ still pending; current packaged builds use the staged Puma TeX subset.
 ## Current limitations / next work
 
 - Reproducible TeX Live bootstrap/import script (declarative package/font
-  profiles + probe `.fls` closure, staged outside git); the staged Puma
-  `~/Development/aqx/texmf` tree is currently packaged into the app.
+  profiles + probe `.fls` closure, staged outside git); a staged Puma TeX
+  tree is currently packaged into the app.
 - Tiger validation/build target.
 - Requested UI backlog: light/dark theme synchronization, preview
   crop-to-content (`c` toggle), zoom shortcuts/slider, and further PowerBook
@@ -53,14 +53,13 @@ still pending; current packaged builds use the staged Puma TeX subset.
 ## Building on Puma
 
 The build runs on the Puma VM using its stock Objective-C/Cocoa compiler plus
-the GCC 3.3.6 toolchain and FreeType archive prepared under
-`~/Development/aqx/toolchain`:
+a GCC 3.3.6 toolchain, FreeType archive, and framework header tree configured
+through environment variables. Run from the repository root:
 
 ```sh
-cd ~/Development/aqx/xdv-src
-AQX_TOOLCHAIN=$HOME/Development/aqx/toolchain \
-AQX_GNUPREFIX=$HOME/Development/aqx/toolchain \
-AQX_FRAMEWORKS_DIR=/tmp/aqx-frameworks \
+AQX_TOOLCHAIN=/path/to/toolchain \
+AQX_GNUPREFIX=/path/to/freetype-prefix \
+AQX_FRAMEWORKS_DIR=/path/to/framework-headers \
 sh build.sh
 ```
 
@@ -72,10 +71,10 @@ sh scripts/package-puma-app.sh
 # -> build/AquaTeX.app.tar.gz
 ```
 
-`scripts/package-puma-app.sh` uses the newest
-`~/Development/aqx/builds/texpresso-xetex-*`, `~/Development/aqx/texmf`, and
-writes the archive under `build/`. It never bundles the format cache and
-rejects archives containing `__MACOSX`, `._*`, `PaxHeader`, `.DS_Store`, or
+`scripts/package-puma-app.sh` uses the newest engine build from the configured
+build directory and the configured staged `texmf` tree, and writes the archive
+under `build/`. It never bundles the format cache and rejects archives
+containing `__MACOSX`, `._*`, `PaxHeader`, `.DS_Store`, or
 `cache/texpresso/format`.
 
 ### TeX subset helpers
@@ -95,8 +94,7 @@ rejects archives containing `__MACOSX`, `._*`, `PaxHeader`, `.DS_Store`, or
 - `compat/` — Puma/Tiger compatibility shims and minimal MuPDF API shim used
   by the XDV renderer.
 - `vendor/texpresso/` — vendored TeXpresso hard fork (base commit `213d3aa`
-  on branch `tiger`; provenance in `vendor/texpresso/UPSTREAM.md`). The
-  original working repo remains at `~/Development/texpresso` for history.
+  on branch `tiger`; provenance in `vendor/texpresso/UPSTREAM.md`).
 - `scripts/` — build/packaging, TeX subset and Puma helper scripts.
 - `tools/` — small diagnostic/test programs used during porting.
 - `docs/PORTING-LOG.md` — chronological porting log: environment probes,
@@ -113,7 +111,8 @@ rejects archives containing `__MACOSX`, `._*`, `PaxHeader`, `.DS_Store`, or
   pitfalls.
 - `vendor/texpresso/EDITOR-PROTOCOL.md` — editor command/message description.
 - `vendor/texpresso/SERVER-PROTOCOL.md` — engine/server protocol.
-- `~/Development/latex-docs` — sample LaTeX documents and target preamble.
+- Local sample LaTeX documents and the target preamble used during
+  development (not vendored in this repository).
 
 ## Name
 
