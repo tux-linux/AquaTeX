@@ -69,6 +69,13 @@ every command, result, version rationale and open item.
   `<Model Name> <model@users.noreply.github.com>`. The committer is
   `Nicolas Mailloux <nicolecrivain@gmail.com>`. Never reuse another model's
   or previous session's authoring name.
+  - The identity is the one given in the model's own system prompt. Do not
+    copy it from `git log` or from a checkpoint: for example, `DeepSeek V4.1
+    Flash 1214 Fast` authored an earlier commit and must not be reused.
+  - Set both identities explicitly:
+    `GIT_AUTHOR_NAME=... GIT_AUTHOR_EMAIL=... GIT_COMMITTER_NAME="Nicolas Mailloux" GIT_COMMITTER_EMAIL=nicolecrivain@gmail.com git commit ...`
+  - `git commit --amend` keeps the old author unless `--reset-author` is
+    passed.
 
 ## Ordered next tasks
 
