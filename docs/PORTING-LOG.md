@@ -1904,3 +1904,21 @@ preview).  Fixes:
   `editorFont`; verified on Puma that after `setString:@""` + first
   `insertText:@"x"` the storage font is `Monaco`, and a fresh GUI launch +
   typing `Hello` renders in Monaco.
+
+### Step 44 — Fix crash when deleting the last character
+
+- **Crash cause.**  The line-number cache added in Step 42 stored a location
+  (1) for the single-character document.  On backspace, `textStorage`
+  replacement triggered a selection-change notification before
+  `applyReplacementRange` invalidated the cache; `lineNumberForLocation:`
+  then read the cache location against the now-empty string / iterated past
+  its end and crashed.  This also reproduced as `\` + backspace (the document
+  became empty and then compiled), but any last-character deletion triggered it.
+- **Fix.**  Invalidate the line-number cache before replacing storage when the
+  edit occurs before the cached location, and defensively reject/reset the
+  cache inside `lineNumberForLocation:` if the cached location exceeds the
+  current string length.
+- **Verified on Puma VM.**  Fresh launch → type `\` → backspace stays alive;
+  type `x` → backspace stays alive; engine/app remain running and show the
+  normal empty-document compile error instead of quitting.  Updated VM app
+  deployed to `~/Development/aqx/AquaTeX.app`.

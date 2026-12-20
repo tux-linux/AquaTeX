@@ -296,6 +296,8 @@
         }
     }
 
+    if (lineCacheValid && range.location < lineCacheLocation)
+        lineCacheValid = NO;
     if ([self shouldChangeTextInRange:range replacementString:string]) {
         [storage replaceCharactersInRange:range withString:string];
         if (editorPara && [string length] > 0 &&
@@ -306,8 +308,6 @@
                 [storage addAttribute:NSFontAttributeName value:editorFont
                                 range:NSMakeRange(range.location, [string length])];
         }
-        if (lineCacheValid && range.location < lineCacheLocation)
-            lineCacheValid = NO;
         [self setSelectedRange:newSelection];
         delta = (int)[storage length] - (int)oldLen;
         [self adjustStopsForRange:range delta:delta];
@@ -903,6 +903,8 @@ static void aqx_mark_category(unsigned char *cats, unsigned int visStart,
     unsigned int len = [str length], i;
     int line = 1;
     if (location > len) location = len;
+    if (lineCacheValid && lineCacheLocation > len)
+        lineCacheValid = NO;
     if (lineCacheValid) {
         if (location >= lineCacheLocation) {
             line = lineCacheLine;
