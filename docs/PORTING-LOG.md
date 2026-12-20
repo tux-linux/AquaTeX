@@ -1670,3 +1670,34 @@ preview).  Fixes:
   550 MHz Titanium G4 is likely comparable or faster for this CPU-bound warm
   path, though not guaranteed until measured on that machine.  On Puma warm
   keystroke-to-visible-preview is now ~0.3–0.36 s end-to-end.
+
+### Step 37 — Editor line wrapping with tab-aware layout and self-contained Puma app bundle
+
+- **Tab-aware line wrapping.**  `AQXEditorTextView` now creates an explicit
+  paragraph style for the editor: tab stops every four monospace character
+  widths (512 stops), `NSLineBreakByCharWrapping` when wrapping is enabled,
+  and applies it to the text storage and typing attributes.  `setString:` and
+  programmatic replacements reapply the style, so loaded, edited, formatted,
+  and pasted text all wrap with tabs accounted for.  `View > Wrap Lines`
+  (`Cmd+Option+L`) toggles wrapping, persists `AQXWrapLines` in
+  `NSUserDefaults` (default ON for fresh installs), and updates a checkmark
+  via `validateMenuItem:`.  When wrapping is off, the editor enables the
+  horizontal scroller, makes the text view horizontally resizable, stops
+  width tracking, and gives the text container a large width so long lines
+  scroll horizontally instead of clipping silently.  Verified on Puma with a
+  document containing both a leading tab and an embedded tab plus a very long
+  unbroken token: wrap ON wraps at the editor edge with continuation lines
+  unnumbered; wrap OFF shows the horizontal scroller and keeps each logical
+  line on one row.
+- **Self-contained app bundle.**  `AQXAppDelegate` now prefers
+  `Contents/Resources/texpresso-xetex` and `Contents/Resources/texmf` from
+  the app bundle (environment overrides remain first; dev build path is a
+  fallback).  Packaged the built Puma app with the final `fc2` engine and the
+  staged ~44 MB texmf under `Contents/Resources`: bundle ~57 MB, compressed
+  `AquaTeX.app.tar.gz` 23 MB, `AquaTeX.app.zip` 25 MB.  Verified on Puma that
+  the launched app runs the bundled engine (`.../AquaTeX.app/Contents/Resources/texpresso-xetex`),
+  loads the bundled texmf, defaults to wrapping on, and renders previews.
+  Deliverables placed in `~/Development/AquaTeX-dist/AquaTeX.app`,
+  `AquaTeX.app.tar.gz`, and `AquaTeX.app.zip`.  This is the staged-tree
+  package; the online TeX Live download/bootstrap script remains the next
+  build-system task.

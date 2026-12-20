@@ -16,6 +16,7 @@
 {
     NSMutableArray *snippetStops; /* sorted absolute caret positions */
     NSRange lastCurrentLineRange;
+    NSParagraphStyle *editorPara;
 }
 
 /* Undoable programmatic replacement.  Clears snippet tab stops unless
@@ -28,6 +29,7 @@
    marks subsequent Tab stops.  Stops are recorded as absolute positions. */
 - (void)insertSnippet:(NSString *)template replacingRange:(NSRange)range;
 
+- (void)setEditorWrapsLines:(BOOL)wrap font:(NSFont *)font;
 - (void)setSnippetStops:(NSArray *)absoluteLocations;
 - (void)clearSnippetStops;
 - (BOOL)jumpToNextSnippetStop;

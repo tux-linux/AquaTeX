@@ -29,7 +29,67 @@
 - (void)dealloc
 {
     [snippetStops release];
+    [editorPara release];
     [super dealloc];
+}
+
+- (void)applyEditorParagraphStyle
+{
+    NSTextStorage *ts = [self textStorage];
+    NSMutableDictionary *ta;
+    unsigned int len;
+    if (!editorPara) return;
+    len = ts ? [ts length] : 0;
+    if (len > 0) {
+        [ts beginEditing];
+        [ts addAttribute:NSParagraphStyleAttributeName value:editorPara
+                    range:NSMakeRange(0, len)];
+        [ts endEditing];
+    }
+    ta = [NSMutableDictionary dictionary];
+    if ([self typingAttributes])
+        [ta addEntriesFromDictionary:[self typingAttributes]];
+    if ([self font])
+        [ta setObject:[self font] forKey:NSFontAttributeName];
+    [ta setObject:editorPara forKey:NSParagraphStyleAttributeName];
+    [self setTypingAttributes:ta];
+}
+
+- (void)setEditorWrapsLines:(BOOL)wrap font:(NSFont *)font
+{
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    NSMutableArray *tabs = [NSMutableArray arrayWithCapacity:512];
+    NSDictionary *attrs;
+    float cw = 6.6f;
+    float tabWidth;
+    int i;
+
+    if (font) {
+        attrs = [NSDictionary dictionaryWithObject:font
+                                            forKey:NSFontAttributeName];
+        cw = [@"00000000" sizeWithAttributes:attrs].width / 8.0f;
+        if (cw < 1.0f) cw = 6.6f;
+    }
+    tabWidth = cw * 4.0f;
+    for (i = 1; i <= 512; i++) {
+        NSTextTab *tab = [[NSTextTab alloc]
+            initWithType:NSLeftTabStopType location:tabWidth * (float)i];
+        [tabs addObject:tab];
+        [tab release];
+    }
+    [style setTabStops:tabs];
+    [style setLineBreakMode:(wrap ? NSLineBreakByCharWrapping :
+                                    NSLineBreakByClipping)];
+    [editorPara release];
+    editorPara = [style copy];
+    [style release];
+    [self applyEditorParagraphStyle];
+}
+
+- (void)setString:(NSString *)string
+{
+    [super setString:string];
+    [self applyEditorParagraphStyle];
 }
 
 - (void)clearSnippetStops
@@ -106,6 +166,11 @@
 
     if ([self shouldChangeTextInRange:range replacementString:string]) {
         [storage replaceCharactersInRange:range withString:string];
+        if (editorPara && [string length] > 0 &&
+            range.location + [string length] <= [storage length]) {
+            [storage addAttribute:NSParagraphStyleAttributeName value:editorPara
+                            range:NSMakeRange(range.location, [string length])];
+        }
         [self setSelectedRange:newSelection];
         delta = (int)[storage length] - (int)oldLen;
         [self adjustStopsForRange:range delta:delta];

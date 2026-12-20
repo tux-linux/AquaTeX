@@ -37,15 +37,18 @@
     NSString *p;
     const char *env = getenv("AQX_ENGINE");
     NSFileManager *fm = [NSFileManager defaultManager];
+    NSBundle *bundle = [NSBundle mainBundle];
     if (env && *env) {
         p = [[NSString stringWithUTF8String:env] stringByExpandingTildeInPath];
         if ([fm fileExistsAtPath:p]) return p;
     }
+    p = [[bundle resourcePath] stringByAppendingPathComponent:@"texpresso-xetex"];
+    if (p && [fm fileExistsAtPath:p]) return p;
+    p = [bundle pathForResource:@"texpresso-xetex" ofType:nil];
+    if (p && [fm fileExistsAtPath:p]) return p;
     p = [@"~/Development/aqx/builds/texpresso-xetex-2026-12-19"
             stringByExpandingTildeInPath];
     if ([fm fileExistsAtPath:p]) return p;
-    p = [[NSBundle mainBundle] pathForResource:@"texpresso-xetex" ofType:nil];
-    if (p && [fm fileExistsAtPath:p]) return p;
     p = @"/usr/local/bin/texpresso-xetex";
     if ([fm fileExistsAtPath:p]) return p;
     return @"texpresso-xetex";
@@ -54,9 +57,14 @@
 - (NSString *)findTexmfRoot
 {
     const char *env = getenv("AQX_TEXMF");
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *bundled;
     if (!env || !*env) env = getenv("AQ_TEXMF");
     if (env && *env)
         return [[NSString stringWithUTF8String:env] stringByExpandingTildeInPath];
+    bundled = [[[NSBundle mainBundle] resourcePath]
+                  stringByAppendingPathComponent:@"texmf"];
+    if (bundled && [fm fileExistsAtPath:bundled]) return bundled;
     return [@"~/Development/aqx/texmf" stringByExpandingTildeInPath];
 }
 
@@ -135,6 +143,9 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     addItem(viewMenu, @"Zoom In", @selector(zoomIn:), @"=", c, cmd);
     addItem(viewMenu, @"Zoom Out", @selector(zoomOut:), @"-", c, cmd);
     addItem(viewMenu, @"Zoom to Fit", @selector(zoomToFit:), @"0", c, cmd);
+    [viewMenu addItem:[NSMenuItem separatorItem]];
+    addItem(viewMenu, @"Wrap Lines", @selector(toggleWrapLines:),
+            @"l", c, (cmd | NSAlternateKeyMask));
     viewItem = [[NSMenuItem alloc] initWithTitle:@"View" action:NULL
                                   keyEquivalent:@""];
     [mainMenu addItem:viewItem];

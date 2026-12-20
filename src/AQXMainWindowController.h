@@ -31,6 +31,7 @@
     NSString *statusText;
     BOOL untitled;
     BOOL dirty;
+    BOOL wrapLines;
     BOOL loading;
     BOOL compiling;
     BOOL errorPanelVisible;
@@ -52,6 +53,7 @@
 - (void)saveDocument:(id)sender;
 - (void)saveDocumentAs:(id)sender;
 - (void)compileDocument:(id)sender;
+- (void)toggleWrapLines:(id)sender;
 - (void)formatDocument:(id)sender;
 - (void)showErrors:(id)sender;
 - (void)nextError:(id)sender;

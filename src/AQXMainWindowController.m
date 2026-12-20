@@ -156,6 +156,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 @interface AQXMainWindowController (Private)
 - (void)buildContent;
 - (void)layoutViews;
+- (void)applyEditorWrapConfiguration;
+- (void)syncEditorWidth;
 - (void)updateTitle;
 - (void)setStatus:(NSString *)s;
 - (void)scheduleCompile;
@@ -316,6 +318,11 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 {
     self = [super init];
     if (!self) return nil;
+    {
+        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+        id v = [ud objectForKey:@"AQXWrapLines"];
+        wrapLines = (v == nil) ? YES : [ud boolForKey:@"AQXWrapLines"];
+    }
     enginePath = [engine copy];
     texmfRoot = [texmf copy];
     window = [[NSWindow alloc]
@@ -391,6 +398,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [[textView textContainer] setWidthTracksTextView:YES];
     [editorScroll setDocumentView:textView];
     [textView setDelegate:self];
+    [self applyEditorWrapConfiguration];
 
     lineRuler = [[AQXLineNumberRulerView alloc] initWithTextView:textView
                                                       scrollView:editorScroll];
@@ -440,11 +448,79 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (splitH < 0.0f) splitH = 0.0f;
     [splitView setFrame:NSMakeRect(0, statusH + panelH, b.size.width, splitH)];
     [splitView adjustSubviews];
+    [self syncEditorWidth];
     if (errorPanel)
         [errorPanel setFrame:NSMakeRect(0, statusH, b.size.width, panelH)];
     if (statusBar)
         [statusBar setFrame:NSMakeRect(0, 0, b.size.width, statusH)];
     [statusField setFrame:NSMakeRect(10, 3, b.size.width - 20, statusH - 6)];
+}
+
+- (void)applyEditorWrapConfiguration
+{
+    if (!editorScroll || !textView) return;
+    [editorScroll setHasHorizontalScroller:!wrapLines];
+    [textView setVerticallyResizable:YES];
+    [textView setMinSize:NSMakeSize(0.0f, 0.0f)];
+    [textView setMaxSize:NSMakeSize(1000000.0f, 1000000.0f)];
+    if (wrapLines) {
+        [textView setHorizontallyResizable:NO];
+        [[textView textContainer] setWidthTracksTextView:YES];
+    } else {
+        [[textView textContainer] setWidthTracksTextView:NO];
+        [[textView textContainer] setContainerSize:NSMakeSize(1000000.0f,
+                                                              1000000.0f)];
+        [textView setHorizontallyResizable:YES];
+    }
+    [textView setEditorWrapsLines:wrapLines font:[textView font]];
+    [self syncEditorWidth];
+    [textView setNeedsDisplay:YES];
+}
+
+- (void)syncEditorWidth
+{
+    NSSize cs;
+    NSRect frame;
+    if (!editorScroll || !textView) return;
+    cs = [[editorScroll contentView] bounds].size;
+    if (cs.width < 1.0f) cs.width = 390.0f;
+    frame = [textView frame];
+    if (wrapLines) {
+        [[textView textContainer] setContainerSize:NSMakeSize(cs.width,
+                                                              1000000.0f)];
+        if (frame.size.width != cs.width) {
+            frame.size.width = cs.width;
+            [textView setFrameSize:frame.size];
+        }
+    } else {
+        if (frame.size.width < cs.width) {
+            frame.size.width = cs.width;
+            [textView setFrameSize:frame.size];
+        }
+    }
+}
+
+- (void)toggleWrapLines:(id)sender
+{
+    BOOL oldLoading = loading;
+    (void)sender;
+    wrapLines = !wrapLines;
+    [[NSUserDefaults standardUserDefaults] setBool:wrapLines
+                                             forKey:@"AQXWrapLines"];
+    loading = YES;
+    [self applyEditorWrapConfiguration];
+    loading = oldLoading;
+    [self refreshEditorDecorations];
+    [self setStatus:wrapLines ? @"Line wrapping on" : @"Line wrapping off"];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+    if ([item action] == @selector(toggleWrapLines:)) {
+        [item setState:(wrapLines ? NSOnState : NSOffState)];
+        return YES;
+    }
+    return YES;
 }
 
 - (void)windowDidResize:(NSNotification *)notification
