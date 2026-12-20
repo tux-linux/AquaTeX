@@ -1934,3 +1934,16 @@ preview).  Fixes:
   `orderFrontRegardless` when hidden (`displayIfNeeded` when already visible).
 - **Verified:** built and deployed to Puma VM; typing `\sec` shows the popup
   at the caret without process errors.
+
+### Step 46 — Read documents as UTF-8
+
+- **Accented characters fixed.**  On Puma 10.1, `NSString +stringWithContentsOfFile:`
+  decoded UTF-8 source as MacRoman, turning `é` into two mojibake characters
+  in the editor and LaTeX input.  Added a helper that reads file bytes with
+  `NSData` and decodes as `NSUTF8StringEncoding` (falling back to the legacy
+  API if needed), used for document loading and the completion project index
+  (`.tex`/`.bib` scans).
+- **Verified on Puma VM** with a UTF-8 document containing
+  `Décomposition mathématique: à, é, è, ç, ù, ô, î.`: both editor and preview
+  display the accents correctly.  Updated VM app deployed to
+  `~/Development/aqx/AquaTeX.app`.

@@ -134,6 +134,18 @@ static double aqx_now_seconds(void)
     return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
 }
 
+static NSString *aqx_read_text_file(NSString *path)
+{
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    NSString *s = nil;
+    if (data) {
+        s = [[[NSString alloc] initWithData:data
+                                   encoding:NSUTF8StringEncoding] autorelease];
+    }
+    if (!s) s = [NSString stringWithContentsOfFile:path];
+    return s;
+}
+
 static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 {
     const char *p, *end, *line, *best = NULL;
@@ -1011,7 +1023,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 {
     NSString *contents;
     loading = YES;
-    contents = [NSString stringWithContentsOfFile:path];
+    contents = aqx_read_text_file(path);
     if (!contents) {
         loading = NO;
         NSRunAlertPanel(@"AquaTeX", @"Could not read %@", @"OK", nil, nil, path);

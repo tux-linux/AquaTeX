@@ -489,6 +489,18 @@ static NSString *trim_ws(NSString *s)
     return [s substringWithRange:NSMakeRange(a, b - a)];
 }
 
+static NSString *read_utf8_text_file(NSString *path)
+{
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    NSString *s = nil;
+    if (data) {
+        s = [[[NSString alloc] initWithData:data
+                                   encoding:NSUTF8StringEncoding] autorelease];
+    }
+    if (!s) s = [NSString stringWithContentsOfFile:path];
+    return s;
+}
+
 static void scan_tex_string(NSString *text, NSMutableArray *labels,
                             NSMutableArray *bibitems, NSMutableArray *pkgs,
                             NSMutableArray *macros)
@@ -1295,16 +1307,14 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
 
     scan_directory(dir, dir, 0, texFiles, bibFiles, imgList, &budget);
     for (i = 0; i < [texFiles count]; i++) {
-        NSString *txt = [[NSString alloc] initWithContentsOfFile:
-            [texFiles objectAtIndex:i]];
+        NSString *txt = [read_utf8_text_file([texFiles objectAtIndex:i]) retain];
         if (txt) {
             scan_tex_string(txt, labs, bibs, pkgs, macs);
             [txt release];
         }
     }
     for (i = 0; i < [bibFiles count]; i++) {
-        NSString *txt = [[NSString alloc] initWithContentsOfFile:
-            [bibFiles objectAtIndex:i]];
+        NSString *txt = [read_utf8_text_file([bibFiles objectAtIndex:i]) retain];
         if (txt) {
             scan_bib_string(txt, bibs);
             [txt release];
