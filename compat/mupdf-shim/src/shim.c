@@ -574,6 +574,22 @@ void fz_rectto(fz_context *ctx, fz_path *path, float x0, float y0, float x1, flo
 
 static FT_Library aqx_ft_library;
 
+typedef struct
+{
+  unsigned char op; /* 0 = move, 1 = line, 2 = cubic curve */
+  float p[6];
+} glyph_cmd;
+
+typedef struct glyph_outline
+{
+  int gid;
+  int count, cap;
+  glyph_cmd *cmds;
+  struct glyph_outline *next;
+} glyph_outline;
+
+#define AQX_GLYPH_BUCKETS 128
+
 struct fz_font
 {
   int refs;
@@ -581,6 +597,7 @@ struct fz_font
   size_t len;
   FT_Face face;
   int em;
+  glyph_outline *glyph_cache[AQX_GLYPH_BUCKETS];
 };
 
 static FT_Library get_ft_library(fz_context *ctx)
@@ -633,8 +650,20 @@ fz_font *fz_keep_font(fz_context *ctx, fz_font *font)
 
 void fz_drop_font(fz_context *ctx, fz_font *font)
 {
+  int b;
   if (!font) return;
   if (--font->refs > 0) return;
+  for (b = 0; b < AQX_GLYPH_BUCKETS; ++b)
+  {
+    glyph_outline *g = font->glyph_cache[b];
+    while (g)
+    {
+      glyph_outline *next = g->next;
+      free(g->cmds);
+      free(g);
+      g = next;
+    }
+  }
   if (font->face)
     FT_Done_Face(font->face);
   fz_free(ctx, font->data);
@@ -873,20 +902,48 @@ void fz_pop_clip(fz_context *ctx, fz_device *dev)
 
 typedef struct
 {
-  CGContextRef cg;
+  glyph_outline *out;
   float scale;
   float curx, cury;
   int has_cur;
+  int oom;
 } outline_ctx;
+
+static int outline_emit(outline_ctx *o, unsigned char op,
+                        float x0, float y0, float x1, float y1,
+                        float x2, float y2)
+{
+  glyph_outline *out = o->out;
+  glyph_cmd *c;
+  if (o->oom) return 1;
+  if (out->count == out->cap)
+  {
+    int cap = out->cap ? out->cap * 2 : 16;
+    glyph_cmd *nc = (glyph_cmd *)realloc(out->cmds,
+                                         (size_t)cap * sizeof(glyph_cmd));
+    if (!nc)
+    {
+      o->oom = 1;
+      return 1;
+    }
+    out->cmds = nc;
+    out->cap = cap;
+  }
+  c = &out->cmds[out->count++];
+  c->op = op;
+  c->p[0] = x0; c->p[1] = y0;
+  c->p[2] = x1; c->p[3] = y1;
+  c->p[4] = x2; c->p[5] = y2;
+  return 0;
+}
 
 static int outline_move_to(const FT_Vector *to, void *user)
 {
   outline_ctx *o = (outline_ctx *)user;
   float x = (float)to->x * o->scale;
   float y = (float)to->y * o->scale;
-  CGContextMoveToPoint(o->cg, x, y);
   o->curx = x; o->cury = y; o->has_cur = 1;
-  return 0;
+  return outline_emit(o, 0, x, y, 0, 0, 0, 0);
 }
 
 static int outline_line_to(const FT_Vector *to, void *user)
@@ -894,9 +951,8 @@ static int outline_line_to(const FT_Vector *to, void *user)
   outline_ctx *o = (outline_ctx *)user;
   float x = (float)to->x * o->scale;
   float y = (float)to->y * o->scale;
-  CGContextAddLineToPoint(o->cg, x, y);
   o->curx = x; o->cury = y; o->has_cur = 1;
-  return 0;
+  return outline_emit(o, 1, x, y, 0, 0, 0, 0);
 }
 
 static int outline_conic_to(const FT_Vector *control, const FT_Vector *to,
@@ -911,9 +967,8 @@ static int outline_conic_to(const FT_Vector *control, const FT_Vector *to,
   float y1 = o->cury + (cy - o->cury) * 2.0f / 3.0f;
   float x2 = tx + (cx - tx) * 2.0f / 3.0f;
   float y2 = ty + (cy - ty) * 2.0f / 3.0f;
-  CGContextAddCurveToPoint(o->cg, x1, y1, x2, y2, tx, ty);
   o->curx = tx; o->cury = ty; o->has_cur = 1;
-  return 0;
+  return outline_emit(o, 2, x1, y1, x2, y2, tx, ty);
 }
 
 static int outline_cubic_to(const FT_Vector *c1, const FT_Vector *c2,
@@ -926,68 +981,112 @@ static int outline_cubic_to(const FT_Vector *c1, const FT_Vector *c2,
   float y2 = (float)c2->y * o->scale;
   float tx = (float)to->x * o->scale;
   float ty = (float)to->y * o->scale;
-  CGContextAddCurveToPoint(o->cg, x1, y1, x2, y2, tx, ty);
   o->curx = tx; o->cury = ty; o->has_cur = 1;
-  return 0;
+  return outline_emit(o, 2, x1, y1, x2, y2, tx, ty);
 }
 
-static int cg_build_glyph(CGContextRef cg, glyph_item *g)
+static glyph_outline *get_glyph_outline(fz_font *font, int gid)
 {
   FT_Face face;
-  outline_ctx o;
   FT_Outline_Funcs funcs;
+  outline_ctx o;
+  glyph_outline *entry;
+  unsigned int bucket;
   FT_Error err;
-  if (!g->font || !g->font->face) return 0;
-  face = g->font->face;
-  err = FT_Load_Glyph(face, (FT_UInt)g->gid,
+
+  if (!font || !font->face) return NULL;
+  bucket = ((unsigned int)gid) & (AQX_GLYPH_BUCKETS - 1);
+  for (entry = font->glyph_cache[bucket]; entry; entry = entry->next)
+    if (entry->gid == gid)
+      return entry;
+  entry = (glyph_outline *)calloc(1, sizeof(*entry));
+  if (!entry) return NULL;
+  entry->gid = gid;
+  entry->next = font->glyph_cache[bucket];
+  font->glyph_cache[bucket] = entry;
+
+  face = font->face;
+  err = FT_Load_Glyph(face, (FT_UInt)gid,
                       FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING |
                       FT_LOAD_NO_BITMAP);
-  if (err != 0) return 0;
-  if (face->glyph->format != FT_GLYPH_FORMAT_OUTLINE)
-    return 0;
-  if (face->glyph->outline.n_contours <= 0 || face->glyph->outline.n_points <= 0)
-    return 0;
+  if (err != 0 || face->glyph->format != FT_GLYPH_FORMAT_OUTLINE ||
+      face->glyph->outline.n_contours <= 0 ||
+      face->glyph->outline.n_points <= 0)
+    return entry;
 
-  CGContextBeginPath(cg);
   funcs.move_to = outline_move_to;
   funcs.line_to = outline_line_to;
   funcs.conic_to = outline_conic_to;
   funcs.cubic_to = outline_cubic_to;
   funcs.shift = 0;
   funcs.delta = 0;
-  o.cg = cg;
-  o.scale = 1.0f / (float)g->font->em;
+  o.out = entry;
+  o.scale = 1.0f / (float)font->em;
   o.curx = 0; o.cury = 0; o.has_cur = 0;
+  o.oom = 0;
   FT_Outline_Decompose(&face->glyph->outline, &funcs, &o);
-  return 1;
+  if (o.oom)
+  {
+    free(entry->cmds);
+    entry->cmds = NULL;
+    entry->count = 0;
+    entry->cap = 0;
+  }
+  return entry;
 }
 
 static void cg_draw_text(CGContextRef cg, fz_text *text, fz_matrix ctm,
                          const float color[3], float alpha,
                          int stroke_mode, const fz_stroke_state *stroke)
 {
-  int i;
+  int i, any = 0;
+  if (!text || text->len <= 0) return;
+  if (stroke_mode)
+  {
+    cg_set_stroke_color(cg, color, alpha);
+    cg_set_stroke_state(cg, stroke);
+  }
+  else
+    cg_set_fill_color(cg, color, alpha);
+  CGContextBeginPath(cg);
   for (i = 0; i < text->len; ++i)
   {
     glyph_item *g = &text->glyphs[i];
     fz_matrix m = fz_concat(g->trm, ctm);
-    CGContextSaveGState(cg);
-    CGContextConcatCTM(cg, cg_affine(m));
-    if (cg_build_glyph(cg, g))
+    glyph_outline *out = get_glyph_outline(g->font, g->gid);
+    int k;
+    if (!out || out->count <= 0) continue;
+    for (k = 0; k < out->count; ++k)
     {
-      if (stroke_mode)
+      glyph_cmd *cmd = &out->cmds[k];
+      if (cmd->op == 2)
       {
-        cg_set_stroke_color(cg, color, alpha);
-        cg_set_stroke_state(cg, stroke);
-        CGContextStrokePath(cg);
+        float x1 = m.a * cmd->p[0] + m.c * cmd->p[1] + m.e;
+        float y1 = m.b * cmd->p[0] + m.d * cmd->p[1] + m.f;
+        float x2 = m.a * cmd->p[2] + m.c * cmd->p[3] + m.e;
+        float y2 = m.b * cmd->p[2] + m.d * cmd->p[3] + m.f;
+        float x3 = m.a * cmd->p[4] + m.c * cmd->p[5] + m.e;
+        float y3 = m.b * cmd->p[4] + m.d * cmd->p[5] + m.f;
+        CGContextAddCurveToPoint(cg, x1, y1, x2, y2, x3, y3);
       }
       else
       {
-        cg_set_fill_color(cg, color, alpha);
-        CGContextFillPath(cg);
+        float x = m.a * cmd->p[0] + m.c * cmd->p[1] + m.e;
+        float y = m.b * cmd->p[0] + m.d * cmd->p[1] + m.f;
+        if (cmd->op == 0)
+          CGContextMoveToPoint(cg, x, y);
+        else
+          CGContextAddLineToPoint(cg, x, y);
       }
     }
-    CGContextRestoreGState(cg);
+    any = 1;
+  }
+  if (any)
+  {
+    if (stroke_mode)
+      CGContextStrokePath(cg);
+    else
+      CGContextFillPath(cg);
   }
 }
 

@@ -69,7 +69,7 @@ static void aqx_source_perform(void *info)
 void AQXLowerCurrentThreadPriority(void)
 {
     thread_precedence_policy_data_t info;
-    info.importance = -10;
+    info.importance = -1;
     (void)thread_policy_set(mach_thread_self(), THREAD_PRECEDENCE_POLICY,
                             (thread_policy_t)&info,
                             THREAD_PRECEDENCE_POLICY_COUNT);

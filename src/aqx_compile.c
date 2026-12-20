@@ -350,6 +350,14 @@ static const char barrier_prelude[] =
       "\\fi"
       "\\endgroup"
   "}"
+  "\\def\\aqxRefreshAuxDirect{"
+    "\\begingroup"
+      "\\let\\@writefile\\@gobbletwo"
+      "\\let\\@newl@bel\\aqx@labeldef"
+      "\\makeatletter"
+      "\\@@input\\jobname.aux"
+    "\\endgroup"
+  "}"
   "\\makeatother";
 
 static unsigned char *build_barrier_head(const unsigned char *root,
@@ -383,18 +391,44 @@ static unsigned char *build_barrier_head(const unsigned char *root,
 
 static unsigned char *build_barrier_body(const unsigned char *root,
                                          size_t root_len, size_t split,
+                                         const char *refresh,
+                                         const unsigned char *aux,
+                                         size_t aux_len,
                                          size_t *out_len)
 {
-  static const char refresh[] = "\\aqxRefreshAux{}";
-  size_t rlen = sizeof(refresh) - 1;
+  static const char aux_begin[] =
+    "\\begingroup\\makeatletter"
+    "\\let\\@writefile\\@gobbletwo"
+    "\\let\\@newl@bel\\aqx@labeldef ";
+  static const char aux_end[] = " \\endgroup";
+  size_t rlen = refresh ? strlen(refresh) : 0;
+  size_t alen = aux ? aux_len : 0;
+  size_t begin_len = aux ? sizeof(aux_begin) - 1 : 0;
+  size_t end_len = aux ? sizeof(aux_end) - 1 : 0;
   size_t pad = count_source_lines(root, split);
   size_t rest = root_len - split;
-  size_t total = rlen + pad + rest;
+  size_t total = begin_len + alen + end_len + rlen + pad + rest;
   unsigned char *body = (unsigned char *)malloc(total ? total : 1);
   size_t i = 0;
   if (!body) return NULL;
-  memcpy(body + i, refresh, rlen);
-  i += rlen;
+  if (aux)
+  {
+    size_t k;
+    memcpy(body + i, aux_begin, begin_len);
+    i += begin_len;
+    for (k = 0; k < alen; k++)
+    {
+      unsigned char ch = aux[k];
+      body[i++] = (ch == '\n' || ch == '\r') ? ' ' : ch;
+    }
+    memcpy(body + i, aux_end, end_len);
+    i += end_len;
+  }
+  if (rlen > 0)
+  {
+    memcpy(body + i, refresh, rlen);
+    i += rlen;
+  }
   if (pad > 0)
   {
     memset(body + i, '\n', pad);
@@ -664,6 +698,8 @@ int aqx_compiler_compile(aqx_compiler *c,
     }
   }
 
+  txp_engine_set_doc_size(c->engine, root_len > 0 ? (int)root_len : 0);
+
   {
     static const char bname[] = "aqx-snapshot-barrier";
     size_t split = 0, mark_start = 0;
@@ -679,8 +715,40 @@ int aqx_compiler_compile(aqx_compiler *c,
     used_barrier = use_barrier;
     if (use_barrier)
     {
+      const char *refresh = "\\aqxRefreshAux{}";
+      const unsigned char *aux = NULL;
+      size_t aux_len = 0;
+      int aux_state = txp_engine_root_aux_state(c->engine);
+      if (aux_state == 2)
+      {
+        const unsigned char *data = txp_engine_root_aux_data(c->engine,
+                                                             &aux_len);
+        int embed = data && aux_len > 0 && aux_len <= 8192;
+        size_t k;
+        if (embed)
+        {
+          for (k = 0; k < aux_len; k++)
+          {
+            if (data[k] == '%' || data[k] == 0)
+            {
+              embed = 0;
+              break;
+            }
+          }
+        }
+        if (embed)
+        {
+          aux = data;
+          refresh = "";
+        }
+        else
+          refresh = "\\aqxRefreshAuxDirect{}";
+      }
+      else if (aux_state == 1)
+        refresh = "";
       head = build_barrier_head(root, mark_start, split, &head_len);
-      body = build_barrier_body(root, root_len, split, &body_len);
+      body = build_barrier_body(root, root_len, split, refresh,
+                                aux, aux_len, &body_len);
       if (!head || !body)
       {
         if (head) free(head);
@@ -915,6 +983,11 @@ int aqx_compile(const char *engine_path, const char *doc_path,
   }
   set_error(result, "compile session failed");
   return -1;
+}
+
+void aqx_compile_abort_engines(void)
+{
+  kill_tracked_engines();
 }
 
 void aqx_compile_shutdown(void)

@@ -56,6 +56,11 @@ int aqx_compile(const char *engine_path, const char *doc_path,
                 const unsigned char *override_data, size_t override_len,
                 const char *texmf_root, aqx_compile_result *result);
 
+/* Kill any live TeXpresso engine processes without closing the cached
+   session.  Used to abort an in-flight compile cleanly before joining the
+   compile worker at shutdown. */
+void aqx_compile_abort_engines(void);
+
 /* Release the cached session used by aqx_compile(). */
 void aqx_compile_shutdown(void);
 

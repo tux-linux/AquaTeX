@@ -210,7 +210,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)setStatus:(NSString *)s;
 - (void)scheduleCompile;
 - (void)requestCompile;
-- (void)compileThread:(AQXCompileJob *)job;
+- (void)compileWorkerMain:(id)unused;
+- (void)runCompileJob:(AQXCompileJob *)job;
 - (void)compileFinished:(AQXCompileOutcome *)outcome;
 - (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error;
 - (void)debounceFired:(NSTimer *)timer;
@@ -403,6 +404,14 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
                                             jumpAction:@selector(jumpToLineNumber:)];
     [[window contentView] addSubview:errorPanel];
     [self layoutViews];
+    compileLock = [[NSConditionLock alloc] initWithCondition:0];
+    compileDoneLock = [[NSConditionLock alloc] initWithCondition:0];
+    compileJob = nil;
+    compileStop = NO;
+    compileWorkerStarted = YES;
+    [NSThread detachNewThreadSelector:@selector(compileWorkerMain:)
+                             toTarget:self
+                           withObject:nil];
     return self;
 }
 
@@ -434,6 +443,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [texmfRoot release];
     [statusText release];
     [editorFontName release];
+    if (compileJob) { [compileJob release]; compileJob = nil; }
+    [compileLock release];
+    [compileDoneLock release];
     [super dealloc];
 }
 
@@ -702,6 +714,17 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         [previewView setDelegate:nil];
         [previewView shutdown];
     }
+    if (compileWorkerStarted) {
+        [compileLock lock];
+        compileStop = YES;
+        [compileLock unlockWithCondition:1];
+        /* Abort any in-flight engine so the worker returns promptly, then
+           wait for it before freeing the cached compile session. */
+        aqx_compile_abort_engines();
+        [compileDoneLock lockWhenCondition:1];
+        [compileDoneLock unlock];
+        compileWorkerStarted = NO;
+    }
     aqx_compile_shutdown();
 }
 
@@ -863,23 +886,48 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     } else {
         [self setStatus:@"Compiling..."];
     }
-    [job retain];
-    [NSThread detachNewThreadSelector:@selector(compileThread:)
-                             toTarget:self
-                           withObject:job];
+    [compileLock lock];
+    [compileJob release];
+    compileJob = [job retain];
+    [compileLock unlockWithCondition:1];
     [job release];
 }
 
-- (void)compileThread:(AQXCompileJob *)job
+- (void)compileWorkerMain:(id)unused
 {
-    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSAutoreleasePool *outer = [[NSAutoreleasePool alloc] init];
+    (void)unused;
+    AQXLowerCurrentThreadPriority();
+    for (;;) {
+        NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+        AQXCompileJob *job;
+        [compileLock lockWhenCondition:1];
+        if (compileStop) {
+            [compileLock unlockWithCondition:0];
+            [pool release];
+            break;
+        }
+        job = [compileJob retain];
+        [compileJob release];
+        compileJob = nil;
+        [compileLock unlockWithCondition:0];
+        [self runCompileJob:job];
+        [job release];
+        [pool release];
+    }
+    [compileDoneLock lock];
+    [compileDoneLock unlockWithCondition:1];
+    [outer release];
+}
+
+- (void)runCompileJob:(AQXCompileJob *)job
+{
     aqx_compile_result r;
     AQXCompileOutcome *out = [[AQXCompileOutcome alloc] init];
     NSData *sourceData;
     const char *cgPath = [job->path UTF8String];
     int rc;
 
-    AQXLowerCurrentThreadPriority();
     sourceData = [job->sourceText dataUsingEncoding:NSUTF8StringEncoding];
     if (!sourceData) sourceData = [NSData data];
     rc = aqx_compile([job->engine UTF8String], cgPath, cgPath,
@@ -914,8 +962,6 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
                            withObject:out
                         waitUntilDone:NO];
     [out release];
-    [pool release];
-    [job release];
 }
 
 - (void)stopFormatWaitTimer
@@ -1047,7 +1093,15 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     pendingCaretScroll = YES;
     [self scheduleHighlight];
     if (completion) [completion textViewDidChange];
-    [self scheduleCompile];
+    if (!typingBurst && !compiling) {
+        if (debounceTimer) {
+            [debounceTimer invalidate];
+            debounceTimer = nil;
+        }
+        [self requestCompile];
+    } else {
+        [self scheduleCompile];
+    }
 }
 
 - (void)textViewDidChangeSelection:(NSNotification *)notification

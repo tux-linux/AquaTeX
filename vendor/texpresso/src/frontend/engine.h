@@ -47,6 +47,9 @@ fz_buffer *txp_engine_document_data(txp_engine *eng);
 fz_buffer *txp_engine_stdout_data(txp_engine *eng);
 bool txp_engine_last_converged(txp_engine *eng);
 void txp_engine_clear_aux_dirty(txp_engine *eng);
+void txp_engine_set_doc_size(txp_engine *eng, int len);
+int txp_engine_root_aux_state(txp_engine *eng);
+const unsigned char *txp_engine_root_aux_data(txp_engine *eng, size_t *len);
 
 txp_engine *txp_create_tex_engine(fz_context *ctx,
                                   const char *engine_path,

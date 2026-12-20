@@ -2304,3 +2304,46 @@ compile/SyncTeX checks passed.  Rebuilt app verified visually on the VM:
 moving the caret to line 7 of `multi.tex` switches the preview to page 3
 (`Third page gamma.`) and draws the red forward-search marker.  PowerBook was
 left untouched.
+
+### Step 57 - Warm-edit latency pass: glyph cache, aux embedding, snapshot budget
+
+Goal: bring a warm edit in the app from ~0.7 s toward 0.2 s.  Measured on
+the Puma VM (`multi.tex`, 3 pages):
+
+- **Snapshot budget for small documents.**  Keeping every snapshot process
+  alive after the barrier costs more than replaying a short body.  Warm
+  `multi.tex` compiles dropped from 0.30 s to **0.18 s** by suppressing
+  additional snapshots when the root document is 16 KiB or less
+  (`txp_engine_set_doc_size`).  Larger documents keep the full snapshot
+  chain.
+- **Embed the root aux in the barrier body.**  Instead of the body opening
+  `\jobname.aux` (two protocol opens plus a probe), the previous aux is
+  inlined as `\@writefile`-suppressed lines under a group when it is
+  present, non-empty and free of `%`/NUL (up to 8 KiB).  `refs.tex` warm
+  compiles stayed at ~0.20 s and its warm XDV still matched a fresh compile.
+- **Glyph outline cache in the MuPDF shim.**  `cg_build_glyph` re-loaded and
+  re-decomposed every glyph outline on every draw.  Outlines are now cached
+  per `fz_font` (hash buckets, freed with the font) and each text batch is
+  filled as one path.  A `sample` during preview redraws showed
+  `FT_Load_Glyph`/CFF decoding dominating before the change.
+- **Persistent compile worker thread.**  The controller now keeps one
+  worker thread fed by an `NSConditionLock` job slot instead of detaching a
+  thread per compile; the job carries an immutable `NSString` snapshot that
+  is converted to UTF-8 on the worker.
+- **Per-thread worker precedence instead of process nice.**  On Puma
+  `setpriority(PRIO_PROCESS, ...)` is process-wide, so nicing the preview
+  worker niced the whole app including the UI thread.  `AQXCompat` now uses
+  Mach `THREAD_PRECEDENCE_POLICY` on the calling thread only (importance
+  -1); `ps` shows the app at nice 0 while the engine child stays nice 10.
+- **Adaptive compile debounce.**  0.05 s for an isolated edit after idle,
+  0.25 s while edits keep arriving within 0.40 s (typing burst); follow-up
+  compiles wait only the remaining idle delay.  A first edit with no burst
+  starts compiling immediately, so a single warm keystroke does not pay the
+  debounce.
+
+Final VM numbers: headless warm compile 0.17-0.18 s (was 0.30 s); app
+single-character warm edit to preview status **0.33 s**; a 7-character
+phrase edit 0.59 s; all 25 regression checks (`tests/run_tests.sh`) pass.
+The remaining app-side gap over the headless compile is the engine fork plus
+preview rasterization.  PowerBook was left untouched per instruction; the
+final build is deployed to the VM only.

@@ -106,6 +106,7 @@ struct tex_engine
   bool finishing;
   bool last_converged;
   bool barrier_pending;
+  int doc_size;
 };
 
 // Backtrackable process state & VFS representation
@@ -493,19 +494,26 @@ static bool is_barrier_path(const char *path)
   return path && strstr(path, "aqx-snapshot-barrier") != NULL;
 }
 
-static bool is_root_aux_path(struct tex_engine *self, const char *path)
+static bool root_aux_name(struct tex_engine *self, char *aux, size_t cap)
 {
-  char aux[512];
   const char *base = self->name;
-  const char *dot, *p;
+  const char *dot;
   size_t n;
-  if (!base || !path) return false;
+  if (!base || !aux) return false;
   base = strrchr(base, '/') ? strrchr(base, '/') + 1 : base;
   dot = strrchr(base, '.');
   n = dot ? (size_t)(dot - base) : strlen(base);
-  if (n == 0 || n + 5 > sizeof(aux)) return false;
+  if (n == 0 || n + 5 > cap) return false;
   memcpy(aux, base, n);
   memcpy(aux + n, ".aux", 5);
+  return true;
+}
+
+static bool is_root_aux_path(struct tex_engine *self, const char *path)
+{
+  char aux[512];
+  const char *p;
+  if (!path || !root_aux_name(self, aux, sizeof(aux))) return false;
   p = strrchr(path, '/');
   p = p ? p + 1 : path;
   return strcmp(p, aux) == 0;
@@ -537,6 +545,10 @@ static bool need_snapshot(fz_context *ctx, struct tex_engine *self, int time)
 
   if (process > 0)
   {
+    /* Small documents replay from the barrier checkpoint faster than the
+       cost of keeping extra snapshot processes alive on Puma. */
+    if (self->doc_size > 0 && self->doc_size <= 16384)
+      return 0;
     // There is already some snapshot, stop if no new event has been traced
     if (self->processes[process].trace_len == self->processes[process-1].trace_len)
       return 0;
@@ -1702,6 +1714,46 @@ void txp_engine_clear_aux_dirty(txp_engine *_self)
   self->aux_dirty = false;
 }
 
+void txp_engine_set_doc_size(txp_engine *_self, int len)
+{
+  SELF;
+  self->doc_size = len;
+}
+
+/* 0: aux absent or unknown (use the probing helper in the barrier body),
+   1: aux present but empty (no refresh needed),
+   2: aux present in the VFS (embed or load it directly). */
+int txp_engine_root_aux_state(txp_engine *_self)
+{
+  SELF;
+  char aux[512];
+  fileentry_t *e;
+  fz_buffer *b;
+  if (!root_aux_name(self, aux, sizeof(aux))) return 0;
+  e = filesystem_lookup(self->fs, aux);
+  if (!e) return 0;
+  b = entry_data(e);
+  if (!b) return 0;
+  if (b->len == 0) return 1;
+  return 2;
+}
+
+const unsigned char *txp_engine_root_aux_data(txp_engine *_self, size_t *len)
+{
+  SELF;
+  char aux[512];
+  fileentry_t *e;
+  fz_buffer *b;
+  if (len) *len = 0;
+  if (!root_aux_name(self, aux, sizeof(aux))) return NULL;
+  e = filesystem_lookup(self->fs, aux);
+  if (!e) return NULL;
+  b = entry_data(e);
+  if (!b || b->len <= 0) return NULL;
+  if (len) *len = (size_t)b->len;
+  return b->data;
+}
+
 static fileentry_t *engine_find_file(txp_engine *_self, fz_context *ctx, const char *path)
 {
   SELF;
@@ -1741,6 +1793,7 @@ txp_engine *txp_create_tex_engine(fz_context *ctx,
   self->deferred.active = false;
   self->last_converged = false;
   self->barrier_pending = false;
+  self->doc_size = 0;
 
   return (txp_engine*)self;
 }

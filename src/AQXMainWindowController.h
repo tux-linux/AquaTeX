@@ -54,6 +54,11 @@
     NSString *pendingIndexPath;
     void *syncState; /* aqx_sync *, rebuilt after each successful compile */
     NSTimer *syncTimer;
+    id compileLock;
+    id compileDoneLock;
+    id compileJob;
+    BOOL compileWorkerStarted;
+    BOOL compileStop;
 }
 
 - (id)initWithEnginePath:(NSString *)engine texmfRoot:(NSString *)texmf;
