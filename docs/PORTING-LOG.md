@@ -2141,3 +2141,94 @@ The restart cost is engine startup, not rasterization.  Avoiding it would
 need a live trace-0 snapshot; forking before fonts are loaded is known to
 break TeXpresso on macOS, so no safe cheap fix was found.  The UI stays
 responsive either way because compiles run on the worker thread.
+
+### Step 54 - Barrier snapshot: warm edits anywhere in the document
+
+Step 53's conclusion that an edit at the end of a small document must reload
+the engine was wrong.  The real cause was the snapshot policy in
+`engine_tex.c`: `need_snapshot()` required `incdvi_output_started()` under
+`__APPLE__`, so a short document produced its only snapshot after all source
+reads had happened.  Any root edit then rewound past trace 0, popped the
+entire process stack, and respawned `texpresso-xetex`.
+
+The working design ports the after-`\begin{document}` barrier from the earlier
+custom driver into the TeXpresso frontend:
+
+- `aqx_compile.c` splits the root source immediately after the active
+  `\begin{document}`.  The synthetic root head carries the preamble, a small
+  `\aqxPreload` font/box preload and `\input{aqx-snapshot-barrier}`; the
+  synthetic `aqx-snapshot-barrier.tex` carries the document body, starting
+  with `\aqxRefreshAux{}`.  That helper probes `\jobname.aux` with
+  `\openin`/`\ifeof` and loads it only when present, so no separate VFS
+  root-aux probe is needed.  The VFS suppresses the root `.aux` while no
+  barrier process is live so the helper reads the previous run's aux instead
+  of the half-written current output.
+- The frontend hides the root `.aux` while no barrier process is live and
+  forces a fork on the barrier's first read.  The paused parent becomes the
+  reusable barrier checkpoint.
+- The barrier open is deliberately not recorded as a trace entry (its `seen`
+  stays `-1`), so the barrier checkpoint's trace position precedes the body
+  read.  The first body read records the trace entry with previous `seen = -1`;
+  edits at offset 0 of the body therefore roll back cleanly to the barrier
+  checkpoint instead of underflowing the trace.
+- The barrier read forces a fresh fork from the paused checkpoint; fences and
+  later snapshots remain enabled for the body.  Rollback also guards against
+  walking past trace 0 and handles an empty previous trace in
+  `need_snapshot()`.  Barrier filenames in the result log and SyncTeX are
+  rewritten back to the real root document basename so error lines and
+  forward-search records never mention `aqx-snapshot-barrier.tex`.
+
+Measured on the Puma VM with the 3-page `multi.tex` (128 bytes unchanged;
+the earlier 157-byte note was stale):
+
+| Case | Time |
+|---|---|
+| Cold compile | 6.2-6.3 s |
+| Warm edit at document start | 0.293 s |
+| Warm edit at document middle | 0.297 s |
+| Warm edit at document end (before `\end{document}`) | 0.297-0.303 s |
+
+Each variant's warm XDV was byte-identical to a fresh compile of the same
+source.  `simple.tex` warm edits measured 0.313-0.320 s.  A document using
+`\tableofcontents` and `\label`/`\ref`/`\pageref` warmed in 0.49-0.52 s
+with aux convergence reached; all three warm outputs (1625, 1616 and 1616
+bytes) were byte-identical to fresh compiles of the same sources, with no
+undefined-reference warnings.  Filename rewriting was verified: SyncTeX
+records `Input:6:multi.tex` / `err.tex` and the error log mentions `err.tex`,
+not the hidden barrier name.
+
+Error-recovery and preamble-edit cycles were also exercised with the
+persistent engine.  An injected `\undefinedmacro` produced a reported
+compile error without a crash, and fixing the source recovered on the next
+warm run (6.64 s cold, 0.33 s error run, 0.29 s fixed run, no rerun on the
+unchanged source).  Editing the preamble rolled back cleanly (6.62 s cold,
+1.22 s warm) without crashing.
+
+A clean large-document end edit on the 25-page `exercices.tex` (68 KB) took
+0.69-0.72 s warm after a 95.9 s cold pass, producing a 122,928-byte, 25-page
+XDV.  (An earlier test that inserted text in the middle of an `align*` block
+injected hundreds of TeX errors and was discarded.)
+
+**App latency pass.**  On the Puma VM the final app build measured 7.53 s for
+a cold `multi.tex` open and 0.38-0.44 s from edit to preview for start, middle
+and end edits after warm-up.  To get there, the compile debounce was lowered
+from 0.20 s to 0.05 s (follow-up compiles now respect the same debounce while
+the user is still typing), SyncTeX/error parsing moved to the compile worker
+thread, and repeated no-error compiles skip the expensive empty error-table
+reload.  The status line now shows two decimal places.  Preview rendering and
+compilation remain off the main thread.  The 3-page preview displayed the
+correct page text/page count; injecting an undefined macro before
+`\end{document}` showed 1 TeX error in the status and `Build > Show Errors`
+listed `Line 3: Undefined control sequence.`.
+
+The rebuilt app was deployed to the Puma VM (`~/Development/aqx/AquaTeX.app`)
+and the new binary was copied into the existing packaged
+`/tmp/AquaTeX.app/Contents/MacOS/AquaTeX` on the real PowerBook (keeping its
+bundled engine/texmf resources to avoid a heavy transfer); the old PowerBook
+instance was killed and the new app relaunched successfully.
+
+**SSH note.** For the interactive Puma build/test loop, establish one
+persistent OpenSSH master socket with the legacy algorithms
+(`ssh -M -S <socket> -o ControlPersist=3600 ... -f -N`) and reuse it for
+subsequent commands and file copies instead of opening a new authenticated
+connection per command.

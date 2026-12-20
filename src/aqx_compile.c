@@ -245,6 +245,170 @@ static void run_until_done(aqx_compiler *c)
   }
 }
 
+/* ---------------------- after-\\begin{document} barrier --------------- */
+
+/* Snapshot after the preamble: find the active \begin{document} and return
+   the offset just past it.  Comments are skipped so a commented-out
+   \begin{document} does not become the split point. */
+static size_t snapshot_split(const unsigned char *data, size_t len,
+                             size_t *out_start)
+{
+  static const char marker[] = "\\begin{document}";
+  size_t mlen = sizeof(marker) - 1;
+  size_t i, bs;
+
+  *out_start = 0;
+  if (!data || len < mlen) return 0;
+  for (i = 0; i < len; i++)
+  {
+    unsigned char ch = data[i];
+    if (ch == '%')
+    {
+      bs = 0;
+      while (i > bs && data[i - bs - 1] == '\\') bs++;
+      if ((bs & 1) == 0)
+      {
+        while (i < len && data[i] != '\n' && data[i] != '\r') i++;
+        if (i >= len) break;
+      }
+      continue;
+    }
+    if (ch == '\\' && i + mlen <= len &&
+        memcmp(data + i, marker, mlen) == 0)
+    {
+      *out_start = i;
+      return i + mlen;
+    }
+  }
+  return 0;
+}
+
+static size_t count_source_lines(const unsigned char *data, size_t len)
+{
+  size_t i, n = 0;
+  for (i = 0; i < len; i++)
+  {
+    if (data[i] == '\n') n++;
+    else if (data[i] == '\r')
+    {
+      n++;
+      if (i + 1 < len && data[i + 1] == '\n') i++;
+    }
+  }
+  return n;
+}
+
+static const char barrier_prelude[] =
+  "\\makeatletter"
+  "\\newbox\\aqx@preloadbox"
+  "\\def\\aqxPreload{"
+    "\\begingroup"
+    "\\@ifundefined{bfseries}{\\let\\bfseries\\relax}{}"
+    "\\@ifundefined{itshape}{\\let\\itshape\\relax}{}"
+    "\\@ifundefined{slshape}{\\let\\slshape\\relax}{}"
+    "\\@ifundefined{scshape}{\\let\\scshape\\relax}{}"
+    "\\@ifundefined{LARGE}{\\let\\LARGE\\relax}{}"
+    "\\@ifundefined{large}{\\let\\large\\relax}{}"
+    "\\@ifundefined{Large}{\\let\\Large\\relax}{}"
+    "\\@ifundefined{footnotesize}{\\let\\footnotesize\\relax}{}"
+    "\\@ifundefined{displaystyle}{\\let\\displaystyle\\relax}{}"
+    "\\@ifundefined{textstyle}{\\let\\textstyle\\relax}{}"
+    "\\@ifundefined{scriptstyle}{\\let\\scriptstyle\\relax}{}"
+    "\\@ifundefined{scriptscriptstyle}{\\let\\scriptscriptstyle\\relax}{}"
+    "\\setbox\\aqx@preloadbox=\\hbox{"
+      "\\everyhbox{}\\everymath{}\\everydisplay{}"
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+      "{\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\itshape abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\slshape abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\scshape abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\LARGE abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\LARGE\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\large\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\Large\\bfseries abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "{\\footnotesize abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}"
+      "$\\displaystyle a^2+b_3+\\alpha\\beta\\gamma"
+        "\\sum_{i=1}^{n}\\int_0^\\infty\\frac{1}{2}\\sqrt{x}$"
+      "$\\textstyle a^2+b_3+\\alpha\\beta\\gamma"
+        "\\sum_{i=1}^{n}\\int_0^\\infty\\frac{1}{2}\\sqrt{x}$"
+      "$\\scriptstyle a^2+b_3+\\alpha\\beta\\gamma$"
+      "$\\scriptscriptstyle a^2+b_3+\\alpha\\beta\\gamma$"
+    "}"
+    "\\endgroup"
+  "}"
+  "\\def\\aqx@labeldef#1#2#3{\\global\\@namedef{#1@#2}{#3}}"
+  "\\def\\aqxRefreshAux{"
+    "\\begingroup"
+      "\\let\\@writefile\\@gobbletwo"
+      "\\let\\@newl@bel\\aqx@labeldef"
+      "\\makeatletter"
+      "\\openin\\@inputcheck\\jobname.aux\\relax"
+      "\\ifeof\\@inputcheck"
+      "\\else"
+        "\\closein\\@inputcheck"
+        "\\@@input\\jobname.aux"
+      "\\fi"
+      "\\endgroup"
+  "}"
+  "\\makeatother";
+
+static unsigned char *build_barrier_head(const unsigned char *root,
+                                         size_t mark_start, size_t mark_end,
+                                         size_t *out_len)
+{
+  static const char cmd[] =
+    "\n\\aqxPreload\n\\input{aqx-snapshot-barrier}\n";
+  size_t plen = sizeof(barrier_prelude) - 1;
+  size_t clen = sizeof(cmd) - 1;
+  size_t total = mark_start + plen + (mark_end - mark_start) + clen;
+  unsigned char *head = (unsigned char *)malloc(total ? total : 1);
+  size_t i = 0;
+  if (!head) return NULL;
+  if (mark_start > 0)
+  {
+    memcpy(head, root, mark_start);
+    i = mark_start;
+  }
+  memcpy(head + i, barrier_prelude, plen);
+  i += plen;
+  if (mark_end > mark_start)
+  {
+    memcpy(head + i, root + mark_start, mark_end - mark_start);
+    i += mark_end - mark_start;
+  }
+  memcpy(head + i, cmd, clen);
+  *out_len = total;
+  return head;
+}
+
+static unsigned char *build_barrier_body(const unsigned char *root,
+                                         size_t root_len, size_t split,
+                                         size_t *out_len)
+{
+  static const char refresh[] = "\\aqxRefreshAux{}";
+  size_t rlen = sizeof(refresh) - 1;
+  size_t pad = count_source_lines(root, split);
+  size_t rest = root_len - split;
+  size_t total = rlen + pad + rest;
+  unsigned char *body = (unsigned char *)malloc(total ? total : 1);
+  size_t i = 0;
+  if (!body) return NULL;
+  memcpy(body + i, refresh, rlen);
+  i += rlen;
+  if (pad > 0)
+  {
+    memset(body + i, '\n', pad);
+    i += pad;
+  }
+  if (rest > 0)
+  {
+    memcpy(body + i, root + split, rest);
+    i += rest;
+  }
+  *out_len = i;
+  return body;
+}
+
 static int update_root_entry(aqx_compiler *c, fileentry_t *e,
                              const unsigned char *data, size_t len)
 {
@@ -292,6 +456,74 @@ static void copy_buffer_out(fz_buffer *buf, unsigned char **out, size_t *out_len
   if (nul_terminate) copy[n] = 0;
   *out = copy;
   *out_len = n;
+}
+
+static unsigned char *replace_bytes(const unsigned char *in, size_t len,
+                                    const char *needle, const char *repl,
+                                    size_t *out_len, int nul_terminate)
+{
+  size_t nlen = strlen(needle), rlen = strlen(repl);
+  size_t count = 0, i = 0, o = 0, newlen;
+  unsigned char *out;
+  if (!in || !len || !nlen) return NULL;
+  while (i + nlen <= len)
+  {
+    if (memcmp(in + i, needle, nlen) == 0)
+    {
+      count++;
+      i += nlen;
+    }
+    else
+      i++;
+  }
+  if (!count) return NULL;
+  newlen = len - count * nlen + count * rlen;
+  out = (unsigned char *)malloc(newlen + (nul_terminate ? 1 : 0));
+  if (!out) return NULL;
+  i = 0;
+  while (i < len)
+  {
+    if (i + nlen <= len && memcmp(in + i, needle, nlen) == 0)
+    {
+      if (rlen > 0) memcpy(out + o, repl, rlen);
+      o += rlen;
+      i += nlen;
+    }
+    else
+      out[o++] = in[i++];
+  }
+  if (nul_terminate) out[o] = 0;
+  *out_len = o;
+  return out;
+}
+
+static void rewrite_barrier_refs(aqx_compile_result *r, const char *doc_name)
+{
+  static const char hidden[] = "aqx-snapshot-barrier.tex";
+  size_t n = 0;
+  unsigned char *p;
+  if (!r || !doc_name || !*doc_name) return;
+  if (r->log && r->log_len > 0)
+  {
+    p = replace_bytes((const unsigned char *)r->log, r->log_len,
+                      hidden, doc_name, &n, 1);
+    if (p)
+    {
+      free(r->log);
+      r->log = (char *)p;
+      r->log_len = n;
+    }
+  }
+  if (r->synctex && r->synctex_len > 0)
+  {
+    p = replace_bytes(r->synctex, r->synctex_len, hidden, doc_name, &n, 0);
+    if (p)
+    {
+      free(r->synctex);
+      r->synctex = p;
+      r->synctex_len = n;
+    }
+  }
 }
 
 /* ----------------------------- public API ------------------------------- */
@@ -402,6 +634,7 @@ int aqx_compiler_compile(aqx_compiler *c,
   int changed;
   int restarted;
   int reruns;
+  int used_barrier = 0;
   fz_buffer *docbuf;
   fz_buffer *outbuf;
 
@@ -431,20 +664,87 @@ int aqx_compiler_compile(aqx_compiler *c,
     }
   }
 
-  send(begin_changes, c->engine, c->ctx);
-
-  entry = send(find_file, c->engine, c->ctx, c->doc_name);
-  if (!entry)
   {
-    send(end_changes, c->engine, c->ctx);
-    if (owned) free(owned);
-    set_error(result, "could not create root document entry");
-    return -1;
+    static const char bname[] = "aqx-snapshot-barrier";
+    size_t split = 0, mark_start = 0;
+    unsigned char *head = NULL, *body = NULL;
+    size_t head_len = 0, body_len = 0;
+    int use_barrier = 0;
+
+    if (root_len > 0)
+    {
+      split = snapshot_split(root, root_len, &mark_start);
+      use_barrier = split > 0;
+    }
+    used_barrier = use_barrier;
+    if (use_barrier)
+    {
+      head = build_barrier_head(root, mark_start, split, &head_len);
+      body = build_barrier_body(root, root_len, split, &body_len);
+      if (!head || !body)
+      {
+        if (head) free(head);
+        if (body) free(body);
+        if (owned) free(owned);
+        set_error(result, "out of memory building snapshot barrier");
+        return -1;
+      }
+    }
+
+    send(begin_changes, c->engine, c->ctx);
+
+    entry = send(find_file, c->engine, c->ctx, c->doc_name);
+    if (!entry)
+    {
+      send(end_changes, c->engine, c->ctx);
+      if (head) free(head);
+      if (body) free(body);
+      if (owned) free(owned);
+      set_error(result, "could not create root document entry");
+      return -1;
+    }
+    changed = update_root_entry(c, entry,
+                                use_barrier ? head : root,
+                                use_barrier ? head_len : root_len);
+    if (changed >= 0)
+      send(notify_file_changes, c->engine, c->ctx, entry, changed);
+
+    if (use_barrier)
+    {
+      char bpath[64];
+      fileentry_t *be;
+      strcpy(bpath, bname);
+      be = send(find_file, c->engine, c->ctx, bpath);
+      if (!be)
+      {
+        send(end_changes, c->engine, c->ctx);
+        free(head); free(body);
+        if (owned) free(owned);
+        set_error(result, "could not create barrier entry");
+        return -1;
+      }
+      changed = update_root_entry(c, be, body, body_len);
+      if (changed >= 0)
+        send(notify_file_changes, c->engine, c->ctx, be, changed);
+
+      strcat(bpath, ".tex");
+      be = send(find_file, c->engine, c->ctx, bpath);
+      if (!be)
+      {
+        send(end_changes, c->engine, c->ctx);
+        free(head); free(body);
+        if (owned) free(owned);
+        set_error(result, "could not create barrier entry");
+        return -1;
+      }
+      changed = update_root_entry(c, be, body, body_len);
+      if (changed >= 0)
+        send(notify_file_changes, c->engine, c->ctx, be, changed);
+    }
+    if (head) free(head);
+    if (body) free(body);
+    restarted = send(end_changes, c->engine, c->ctx);
   }
-  changed = update_root_entry(c, entry, root, root_len);
-  if (changed >= 0)
-    send(notify_file_changes, c->engine, c->ctx, entry, changed);
-  restarted = send(end_changes, c->engine, c->ctx);
 
   if (restarted)
     send(step, c->engine, c->ctx, true);
@@ -500,6 +800,8 @@ int aqx_compiler_compile(aqx_compiler *c,
     result->log = xstrdup("");
     result->log_len = 0;
   }
+  if (used_barrier)
+    rewrite_barrier_refs(result, c->doc_name);
 
   result->exit_code = (result->xdv && result->xdv_len > 0) ? 0 : 1;
   result->ok = (result->xdv && result->xdv_len > 0) ? 1 : 0;

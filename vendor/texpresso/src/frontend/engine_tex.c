@@ -57,6 +57,7 @@ typedef struct
   int pid, fd;
   int trace_len;
   mark_t snap;
+  bool is_barrier;
 } process_t;
 
 enum
@@ -104,6 +105,7 @@ struct tex_engine
   bool aux_dirty;
   bool finishing;
   bool last_converged;
+  bool barrier_pending;
 };
 
 // Backtrackable process state & VFS representation
@@ -215,6 +217,7 @@ static void prepare_process(fz_context *ctx, struct tex_engine *self)
     process_t *p = get_process(self);
     p->pid = exec_xelatex(self->engine_path, self->use_texlive, self->name, &p->fd);
     p->trace_len = 0;
+    p->is_barrier = false;
     fprintf(stderr, "[engine_tex] started engine pid=%d fd=%d\n", p->pid, p->fd);
     if (!channel_handshake(self->c, p->fd))
       mabort();
@@ -447,10 +450,15 @@ static void record_seen(struct tex_engine *self, fileentry_t *entry, int seen, i
 
 static fz_buffer *entry_data(fileentry_t *e)
 {
-  if (e->saved.data)
-    return e->saved.data;
+  /* Prefer the editor/stashed content over in-progress write output.
+     A LaTeX run opens .aux/.toc for writing early and then reads the
+     previous run's copy from the barrier body (\aqxRefreshAux), so the
+     read side must see edit_data while Q_APND keeps appending to
+     saved.data. */
   if (e->edit_data)
     return e->edit_data;
+  if (e->saved.data)
+    return e->saved.data;
   return e->fs_data;
 }
 
@@ -480,6 +488,43 @@ lookup_path(struct tex_engine *self, const char *path, char buf[1024], struct st
   return fs_path;
 }
 
+static bool is_barrier_path(const char *path)
+{
+  return path && strstr(path, "aqx-snapshot-barrier") != NULL;
+}
+
+static bool is_root_aux_path(struct tex_engine *self, const char *path)
+{
+  char aux[512];
+  const char *base = self->name;
+  const char *dot, *p;
+  size_t n;
+  if (!base || !path) return false;
+  base = strrchr(base, '/') ? strrchr(base, '/') + 1 : base;
+  dot = strrchr(base, '.');
+  n = dot ? (size_t)(dot - base) : strlen(base);
+  if (n == 0 || n + 5 > sizeof(aux)) return false;
+  memcpy(aux, base, n);
+  memcpy(aux + n, ".aux", 5);
+  p = strrchr(path, '/');
+  p = p ? p + 1 : path;
+  return strcmp(p, aux) == 0;
+}
+
+static bool barrier_live(struct tex_engine *self)
+{
+  int i;
+  for (i = 0; i < self->process_count; ++i)
+    if (self->processes[i].is_barrier)
+      return true;
+  return false;
+}
+
+static bool suppress_aux(struct tex_engine *self, fileentry_t *e)
+{
+  return is_root_aux_path(self, e->path) && !barrier_live(self);
+}
+
 static bool need_snapshot(fz_context *ctx, struct tex_engine *self, int time)
 {
   // Fences are pending: don't snapshot now
@@ -496,7 +541,10 @@ static bool need_snapshot(fz_context *ctx, struct tex_engine *self, int time)
     if (self->processes[process].trace_len == self->processes[process-1].trace_len)
       return 0;
 
-    last_time = self->trace[self->processes[process-1].trace_len - 1].time;
+    {
+      int prev_trace = self->processes[process-1].trace_len;
+      last_time = prev_trace > 0 ? self->trace[prev_trace - 1].time : 0;
+    }
 
     // TODO Alternative
     // Checking that some new event happened avoid entering an infinite fork
@@ -507,22 +555,13 @@ static bool need_snapshot(fz_context *ctx, struct tex_engine *self, int time)
   }
   else
   {
-    #ifdef __APPLE__
-    // Workaround for macOS
-    // Due to limitations in the implementation of fork on macOS, it is not
-    // possible to load system fonts after fork (without exec). This breaks
-    // TeXpresso sooner or later, and there is no obvious solution besides
-    // implementing XeTeX snapshotting without fork.
-    // The second best thing is to hopefully load all system fonts before the
-    // first fork.
-    // Therefore we delay forking until output started, hopping that all fonts
-    // have been specified at this point.
-    if (!incdvi_output_started(self->dvi))
-      return 0;
-    #endif
-
-    // No snapshot, measure time since root process started
-    last_time = 0;
+    // Snapshot on the first READ, before any source bytes are served.
+    // The format file is already loaded (it is read directly from disk, not
+    // through the protocol), so every later compile can fork here and replay
+    // the document from the top without reloading the 22 MB format.
+    // The macOS font-loading caveat does not apply to the Puma build, which
+    // disables CoreText and uses FreeType/fontconfig instead.
+    return 1;
   }
 
   return time > 500 + last_time;
@@ -594,7 +633,7 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
       log_filecell(ctx, self->log, cell);
       log_fileentry(ctx, self->log, e);
       cell->entry = e;
-      if (e->seen < 0)
+      if (e->seen < 0 && !is_barrier_path(e->path))
         record_seen(self, e, 0, q->time);
 
       enum accesslevel level =
@@ -734,6 +773,8 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
       ssize_t n = q->read.size;
       if (n > data->len - q->read.pos)
         n = data->len - q->read.pos;
+      if (suppress_aux(self, e))
+        n = 0;
 
       int fork = 0;
       if (self->fence_pos >= 0 &&
@@ -748,10 +789,17 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
         if (n < 0)
           mabort("n:%d fence_pos:%d read_pos:%d\n", (int)n, self->fences[self->fence_pos].position, q->read.pos);
       }
+      int barrier_read = is_barrier_path(e->path) && q->read.pos == 0;
+      int barrier_fork = barrier_read && (p->is_barrier || !barrier_live(self));
       if (fork)
       {
         a.tag = A_FORK;
         self->fence_pos -= 1;
+      }
+      else if (barrier_fork)
+      {
+        a.tag = A_FORK;
+        self->barrier_pending = true;
       }
       else if (need_snapshot(ctx, self, q->time))
       {
@@ -775,7 +823,7 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
       // proves the engine consumed everything before q->read.pos, and it
       // can consume at most n more bytes from this answer: record that
       // upper bound so rollback knows which snapshots are invalid.
-      if ((int)(q->read.pos + n) > e->seen)
+      if (a.tag == A_READ && (int)(q->read.pos + n) > e->seen)
         record_seen(self, e, q->read.pos + n, q->time);
       channel_write_answer(self->c, p->fd, &a);
       break;
@@ -882,7 +930,7 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
       fileentry_t *e = self->st.table[q->clos.fid].entry;
       if (e == NULL || e->saved.level < FILE_READ) mabort();
       a.tag = A_SIZE;
-      a.size.size = entry_data(e)->len;
+      a.size.size = suppress_aux(self, e) ? 0 : entry_data(e)->len;
       if (LOG)
         fprintf(stderr, "SIZE = %d (seen = %d)\n", a.size.size, e->seen);
       channel_write_answer(self->c, p->fd, &a);
@@ -973,11 +1021,17 @@ static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
         p = get_process(self);
       }
       channel_reset(self->c);
+      if (self->barrier_pending)
+      {
+        p->is_barrier = true;
+        self->barrier_pending = false;
+      }
       self->process_count += 1;
       process_t *p2 = get_process(self);
       p->snap = log_snapshot(ctx, self->log);
       p2->fd = q->chld.fd;
       p2->pid = q->chld.pid;
+      p2->is_barrier = false;
       aqx_note_engine_pid(q->chld.pid);
       p2->trace_len = p->trace_len;
       a.tag = A_DONE;
@@ -1414,7 +1468,7 @@ static void rollback_add_change(fz_context *ctx, struct tex_engine *self, fileen
   if (e->seen < changed)
     return;
 
-  while (e->seen >= changed)
+  while (trace_len > 0 && e->seen >= changed)
   {
     trace_len--;
     revert_trace(&self->trace[trace_len]);
@@ -1686,6 +1740,7 @@ txp_engine *txp_create_tex_engine(fz_context *ctx,
   self->rollback.trace_len = NOT_IN_TRANSACTION;
   self->deferred.active = false;
   self->last_converged = false;
+  self->barrier_pending = false;
 
   return (txp_engine*)self;
 }

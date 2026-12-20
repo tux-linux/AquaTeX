@@ -24,7 +24,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-#define AQX_DEBOUNCE_SECONDS 0.20
+#define AQX_DEBOUNCE_SECONDS 0.05
 
 static BOOL aqx_format_cache_ready(void)
 {
@@ -87,8 +87,9 @@ static BOOL aqx_format_cache_ready(void)
     BOOL ok;
     int exitCode;
     NSData *xdv;
-    NSData *synctex;
+    aqx_sync *sync;
     float texScale;
+    NSArray *errors;
     NSString *message;
     NSString *log;
 }
@@ -98,7 +99,8 @@ static BOOL aqx_format_cache_ready(void)
 - (void)dealloc
 {
     [xdv release];
-    [synctex release];
+    if (sync) aqx_sync_free(sync);
+    [errors release];
     [message release];
     [log release];
     [super dealloc];
@@ -871,8 +873,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         out->ok = YES;
         out->xdv = [[NSData alloc] initWithBytes:r.xdv length:r.xdv_len];
         if (r.synctex && r.synctex_len > 0)
-            out->synctex = [[NSData alloc] initWithBytes:r.synctex
-                                                 length:r.synctex_len];
+            out->sync = aqx_sync_new(r.synctex, r.synctex_len, r.tex_scale);
     } else {
         out->ok = NO;
         if (r.error) {
@@ -884,6 +885,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (r.log && r.log_len > 0) {
         out->log = [[NSString alloc] initWithUTF8String:r.log];
     }
+    /* Parse the transcript and SyncTeX here on the worker thread rather than
+       in compileFinished so the main thread only swaps in the result. */
+    out->errors = [aqx_errors_from_log(out->log,
+                       out->ok ? nil : out->message) retain];
     aqx_compile_result_free(&r);
 
     [self performSelectorOnMainThread:@selector(compileFinished:)
@@ -927,11 +932,11 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (secs < 0.0) secs = 0.0;
     if (count > 0 && texErrors && [texErrors count] > 0)
         [self setStatus:[NSString stringWithFormat:
-            @"Preview ready - page 1 of %d (%.1f s, %d TeX errors)",
+            @"Preview ready - page 1 of %d (%.2f s, %d TeX errors)",
             count, secs, (int)[texErrors count]]];
     else if (count > 0)
         [self setStatus:[NSString stringWithFormat:
-            @"Preview ready - page 1 of %d (%.1f s)", count, secs]];
+            @"Preview ready - page 1 of %d (%.2f s)", count, secs]];
     else
         [self setStatus:@"Compiled, but the document has no pages"];
 }
@@ -946,13 +951,14 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         aqx_sync_free((aqx_sync *)syncState);
         syncState = NULL;
     }
+    if (outcome->sync) {
+        syncState = outcome->sync;
+        outcome->sync = NULL;
+    }
     if (outcome->ok) {
-        NSArray *errs = aqx_errors_from_log(outcome->log, nil);
+        NSArray *errs = outcome->errors ? outcome->errors :
+                                            [NSArray array];
         BOOL queued;
-        if (outcome->synctex && [outcome->synctex length] > 0)
-            syncState = aqx_sync_new([outcome->synctex bytes],
-                                     [outcome->synctex length],
-                                     outcome->texScale);
         if ([errs count] > 0)
             [self setErrors:errs];
         else
@@ -971,7 +977,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         }
     } else {
         NSString *m = outcome->message ? outcome->message : @"Compile failed";
-        NSArray *errs = aqx_errors_from_log(outcome->log, m);
+        NSArray *errs = outcome->errors ? outcome->errors : [NSArray array];
         awaitingPreviewStatus = NO;
         secs = aqx_now_seconds() - compileStartTime;
         if (secs < 0.0) secs = 0.0;
@@ -984,7 +990,13 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     }
     if (needsRecompile) {
         needsRecompile = NO;
-        [self requestCompile];
+        /* If the user is still typing, wait for the edit debounce before
+           starting the follow-up compile so a slow warm compile cannot
+           trigger back-to-back rebuilds under the keyboard. */
+        if (aqx_now_seconds() - lastEditTime < AQX_DEBOUNCE_SECONDS - 0.005)
+            [self scheduleCompile];
+        else
+            [self requestCompile];
     } else if (pendingIndexPath) {
         NSString *p = pendingIndexPath;
         pendingIndexPath = nil;
@@ -1247,6 +1259,13 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)setErrors:(NSArray *)errors
 {
+    /* Repeated no-error compiles should not reload the error table or
+       re-copy an empty array; AppKit table reloads are expensive on Puma. */
+    if ([texErrors count] == 0 && (!errors || [errors count] == 0)) {
+        currentErrorIndex = 0;
+        if (errorPanelVisible) [self setErrorPanelVisible:NO];
+        return;
+    }
     [texErrors release];
     texErrors = errors ? [errors copy] : [[NSArray alloc] init];
     currentErrorIndex = ([texErrors count] > 0) ? -1 : 0;
