@@ -2373,3 +2373,28 @@ burst at 120 ms/key still processed all keys during compiles.
 One launch of the app died right after startup with the system
 "unexpectedly quit" dialog and no crash log; it did not reproduce on the
 following launches.
+
+### Step 59 - Big-document warm measurements (25 pages)
+
+With the GUI engine child at nice 0, the app and the headless test now agree
+on small documents (GUI warm compile 186-229 ms; headless 176-183 ms).  The
+25-page `exercices.tex` (68 KB) was then measured in both:
+
+- Headless repeated end edits: cold 95.6 s, **first warm run 27.0 s**, then
+  1.03 s, 0.59 s and 0.59-0.61 s for the following runs.
+- The first warm run's log shows a rollback from trace 500 to 290 that pops
+  the whole snapshot chain (132 engine processes closed, 135 CHLD events,
+  zero new forks).  Later runs start from the pruned chain and only handle
+  2 processes.
+- The same document in the GUI showed a warm compile of 30.2 s for the first
+  edit after the cold run, with the main thread taking 17 s before it could
+  even reach `requestCompile`, then the steady state again matched the
+  headless numbers.
+
+So the long tail is the engine's snapshot chain teardown after a long cold
+run, not the GUI: the stack of mid-document checkpoints is expensive to roll
+back, and it self-prunes after one compile.  Steady-state warm compiles for
+this document are ~0.6 s in both GUI and headless; 0.1-0.2 s for a 25-page
+document would need a different snapshot model (fewer, cheaper checkpoints),
+not a GUI fix.  A follow-up could decimate the chain more aggressively after
+convergence, before the first edit arrives.
