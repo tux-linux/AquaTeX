@@ -101,6 +101,7 @@ CORE_SRCS="
     src/aqx_compile.c
     src/aqx_format.c
     src/aqx_log.c
+    src/aqx_policy.c
 "
 
 OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$FW -Icompat/mupdf-shim/include"

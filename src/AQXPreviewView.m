@@ -584,7 +584,6 @@
     [self updateMarkerOverlay];
     [self notifyPageChanged];
     [self setNeedsDisplay:YES];
-    [self displayIfNeeded];
 }
 
 - (void)workerResultReady:(AQXPreviewResult *)res

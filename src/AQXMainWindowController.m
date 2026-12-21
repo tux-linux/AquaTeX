@@ -19,6 +19,7 @@
 #include "aqx_xdv.h"
 #include "aqx_format.h"
 #include "aqx_log.h"
+#include "aqx_policy.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -1889,7 +1890,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
        reschedules for the remaining delay, avoiding per-keystroke timer churn.
        Follow-up compiles after a busy compile also schedule only the rest of
        the idle delay instead of waiting a fresh full interval. */
-    double elapsed, delay;
+    double elapsed, delay, base;
     if (!livePreviewEnabled) {
         if (debounceTimer) {
             [debounceTimer invalidate];
@@ -1904,7 +1905,10 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     }
     if (debounceTimer) return;
     elapsed = aqx_now_seconds() - lastEditTime;
-    delay = (typingBurst ? typingDebounceSeconds : idleDebounceSeconds) - elapsed;
+    base = (double)aqx_effective_compile_delay(typingBurst ? 1 : 0,
+                                idleDebounceSeconds, typingDebounceSeconds,
+                                (float)lastCompileDurationSeconds);
+    delay = base - elapsed;
     if (delay < 0.01) delay = 0.01;
     debounceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
                                                     target:self
@@ -1934,7 +1938,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         return;
     }
     elapsed = aqx_now_seconds() - lastEditTime;
-    target = typingBurst ? typingDebounceSeconds : idleDebounceSeconds;
+    target = (double)aqx_effective_compile_delay(typingBurst ? 1 : 0,
+                                idleDebounceSeconds, typingDebounceSeconds,
+                                (float)lastCompileDurationSeconds);
     if (elapsed < target - 0.005) {
         wait = target - elapsed;
         if (wait < 0.01) wait = 0.01;
@@ -2230,6 +2236,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     double secs;
     [self stopFormatWaitTimer];
     compiling = NO;
+    lastCompileDurationSeconds = aqx_now_seconds() - compileStartTime;
+    if (lastCompileDurationSeconds < 0.0) lastCompileDurationSeconds = 0.0;
     [texLog release];
     texLog = [(outcome->log ? outcome->log : @"") copy];
     if (errorPanel) [errorPanel setLog:texLog];
@@ -2281,14 +2289,19 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         needsRecompile = NO;
         if (!livePreviewEnabled) {
             [self setStatus:@"Live preview paused - press Recompile"];
-        } else if (aqx_now_seconds() - lastEditTime <
-                ((typingBurst ? typingDebounceSeconds : idleDebounceSeconds) - 0.005)) {
-            /* If the user is still typing, wait for the edit debounce before
-               starting the follow-up compile so a slow warm compile cannot
-               trigger back-to-back rebuilds under the keyboard. */
-            [self scheduleCompile];
         } else {
-            [self requestCompile];
+            double target = (double)aqx_effective_compile_delay(
+                typingBurst ? 1 : 0, idleDebounceSeconds, typingDebounceSeconds,
+                (float)lastCompileDurationSeconds);
+            if (aqx_now_seconds() - lastEditTime < target - 0.005) {
+                /* If the user is still typing, wait for the edit debounce
+                   before starting the follow-up compile so a slow warm
+                   compile cannot trigger back-to-back rebuilds under the
+                   keyboard. */
+                [self scheduleCompile];
+            } else {
+                [self requestCompile];
+            }
         }
     } else if (pendingIndexPath) {
         NSString *p = pendingIndexPath;
@@ -2458,6 +2471,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self refreshEditorDecorations];
     [self updateEditorScrollerVisibility];
     [self noteRecentFile:path];
+    lastCompileDurationSeconds = 0.0;
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [path copy];
     typingBurst = NO;
@@ -2506,6 +2520,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self updateEditorScrollerVisibility];
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [filePath copy];
+    lastCompileDurationSeconds = 0.0;
     [self setStatus:@"New document"];
     [window makeFirstResponder:textView];
 }

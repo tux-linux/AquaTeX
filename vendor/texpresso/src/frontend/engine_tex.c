@@ -40,6 +40,7 @@
 #include "state.h"
 #include "synctex.h"
 #include "editor.h"
+#include "aqx_policy.h"
 
 typedef struct
 {
@@ -180,7 +181,7 @@ static pid_t exec_xelatex_generic(char **args, int *fd)
     /* CHILD */
     if (close(sockets[0]) != 0)
       mabort();
-    setpriority(PRIO_PROCESS, 0, 0);
+    setpriority(PRIO_PROCESS, 0, aqx_engine_child_nice_value());
     // Redirect stdout to stderr
     dup2(STDERR_FILENO, STDOUT_FILENO);
     execvp(args[0], args);

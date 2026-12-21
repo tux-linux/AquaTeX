@@ -6,7 +6,16 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TC=${AQX_TOOLCHAIN:-$HOME/Development/aqx/toolchain}
 GCC=${AQX_GCC:-$TC/bin/gcc}
-FT=${AQX_GNUPREFIX:-/tmp/aqx-prefix}
+if [ -z "$AQX_GNUPREFIX" ]; then
+    if [ -f /tmp/aqx-prefix/lib/libfreetype.a ]; then
+        AQX_GNUPREFIX=/tmp/aqx-prefix
+    elif [ -f "$HOME/Development/aqx/toolchain/lib/libfreetype.a" ]; then
+        AQX_GNUPREFIX="$HOME/Development/aqx/toolchain"
+    else
+        AQX_GNUPREFIX=/tmp/aqx-prefix
+    fi
+fi
+FT=$AQX_GNUPREFIX
 FTINC=$FT/include/freetype2
 FTLIB=$FT/lib/libfreetype.a
 FW=${AQX_FRAMEWORKS_DIR:-/tmp/aqx-frameworks}
@@ -70,6 +79,7 @@ CORE_SRCS="
     src/aqx_compile.c
     src/aqx_format.c
     src/aqx_log.c
+    src/aqx_policy.c
 "
 
 CORE_OBJS=""
@@ -93,10 +103,17 @@ echo "CC(test) tests/test_compile_synctex.c"
     $CORE_OBJS "$FTLIB" \
     -framework ApplicationServices -framework CoreFoundation -lm
 
+echo "CC(test) tests/test_policy.c"
+"$GCC" $CFLAGS -c "$ROOT/tests/test_policy.c" -o "$OUT/test_policy.o"
+"$CC" -o "$OUT/test_policy" "$OUT/test_policy.o" "$OUT/core_aqx_policy.o" -lm
+
 echo "CC(test) tools/editor-c-test.c"
 "$GCC" $CFLAGS -c "$ROOT/tools/editor-c-test.c" -o "$OUT/test_editor_c.o"
 "$CC" -o "$OUT/test_editor_c" "$OUT/test_editor_c.o" \
     "$OUT/core_aqx_format.o" "$OUT/core_aqx_log.o" -lm
+
+echo "== policy unit test =="
+"$OUT/test_policy"
 
 echo "== synctex unit test =="
 "$OUT/test_synctex"

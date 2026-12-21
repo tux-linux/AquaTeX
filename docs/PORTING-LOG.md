@@ -2853,3 +2853,39 @@ a different incremental typesetter or unsound page-level reuse.
   completion keys from `NSUserDefaults`, synchronizes, reloads the controls
   from defaults and re-applies settings live.  Close remains the default
   Return-key button.
+
+### Step 73 - Typing responsiveness with live preview (background engine priority, adaptive debounce)
+
+- Performance investigation: the compile worker thread was lowered with a
+  Mach precedence hint, but the actual XeTeX engine processes were still
+  spawned at BSD nice 0 (the child even called `setpriority(..., 0)`), so on
+  a single-CPU PowerBook a compile could starve AppKit typing/event handling.
+  In addition, an isolated keypress after a >0.4 s pause used the 0.05 s idle
+  delay and could launch a heavy big-document compile mid-typing; preview
+  results also forced a synchronous `displayIfNeeded` on the main thread.
+- **Code fixes**:
+  - `engine_tex.c` child processes now set `AQX_ENGINE_CHILD_NICE` (15)
+    before `execvp`; all engine/fork children inherit background priority,
+    so typing preempts compilation while an idle UI still gives the engine
+    the full CPU (compile time unchanged when not competing).
+  - Added pure `src/aqx_policy.c/h` with `aqx_effective_compile_delay()`.
+    If the previous compile took > `AQX_SLOW_COMPILE_SECONDS` (0.9 s), an
+    isolated edit also waits the typing debounce (e.g. 0.35 s) instead of the
+    0.05 s idle delay, preventing a heavy compile from starting on the first
+    keystroke after a thinking pause.  Fast documents retain the 0.05 s idle
+    latency.
+  - `compileFinished` records actual compile duration and uses the same
+    adaptive target when scheduling queued follow-up compiles.
+  - Preview result application no longer calls `displayIfNeeded` synchronously;
+    AppKit coalesces the repaint in the normal run loop.
+  - Altivec/vectorising text input was considered and rejected: Cocoa text
+    input/layout is inside AppKit, and our per-keystroke code is already
+    lightweight; the stalls were scheduler/contention and premature compile
+    starts, not arithmetic throughput.
+- **Tests**: added `tests/test_policy.c` (8 checks covering fast/slow document
+  delays, typing bursts, custom delays and threshold boundary; engine child
+  nice value).  Registered `src/aqx_policy.c` in `build.sh` and
+  `tests/run_tests.sh`; also gave `tests/run_tests.sh` the same FreeType
+  auto-detection as `build.sh`.  Plain `sh build.sh 10.1` and plain
+  `sh tests/run_tests.sh` now both succeed on the VM; total **39** checks pass.
+  Verified spawned `texpresso-xetex` processes report `NI=15` on the VM.

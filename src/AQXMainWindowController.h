@@ -61,6 +61,7 @@
     double formatWaitStart;
     double compileStartTime;
     double lastEditTime;
+    double lastCompileDurationSeconds;
     float idleDebounceSeconds;
     float typingDebounceSeconds;
     float completionDelaySeconds;

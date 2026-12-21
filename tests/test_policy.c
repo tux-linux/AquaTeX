@@ -1,0 +1,58 @@
+/* Regression tests for scheduling/debounce policy. */
+#include <stdio.h>
+#include "aqx_policy.h"
+
+static int failures = 0;
+
+static void check(int ok, const char *what)
+{
+    if (ok)
+        printf("ok %s\n", what);
+    else
+    {
+        printf("FAIL %s\n", what);
+        failures++;
+    }
+}
+
+int main(void)
+{
+    float d;
+
+    d = aqx_effective_compile_delay(0, 0.05f, 0.35f, 0.2f);
+    check(d > 0.049f && d < 0.051f, "fast doc isolated edit uses idle delay");
+
+    d = aqx_effective_compile_delay(1, 0.05f, 0.35f, 0.2f);
+    check(d > 0.349f && d < 0.351f, "fast doc typing burst uses typing delay");
+
+    d = aqx_effective_compile_delay(0, 0.05f, 0.35f, 1.3f);
+    check(d > 0.349f && d < 0.351f,
+          "slow doc isolated edit uses typing delay");
+
+    d = aqx_effective_compile_delay(0, 0.05f, 0.6f, 25.0f);
+    check(d > 0.599f && d < 0.601f,
+          "slow doc keeps larger custom typing delay");
+
+    d = aqx_effective_compile_delay(0, 0.5f, 0.2f, 2.0f);
+    check(d > 0.499f && d < 0.501f,
+          "slow doc does not override larger idle delay");
+
+    d = aqx_effective_compile_delay(0, 0.05f, 0.35f, 0.9f);
+    check(d > 0.049f && d < 0.051f,
+          "slow threshold excludes exactly 0.9s compile");
+
+    d = aqx_effective_compile_delay(0, 0.05f, 0.35f, 0.91f);
+    check(d > 0.349f && d < 0.351f,
+          "slow threshold applies above 0.9s compile");
+
+    check(aqx_engine_child_nice_value() == 15,
+          "engine child nice value is background priority");
+
+    if (failures)
+    {
+        printf("%d policy test(s) failed\n", failures);
+        return 1;
+    }
+    printf("all policy tests passed\n");
+    return 0;
+}
