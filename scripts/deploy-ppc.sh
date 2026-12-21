@@ -79,6 +79,11 @@ fi
 SSH="ssh -S $SOCK $SSH_OPTS"
 SCP="scp -O -o ControlPath=$SOCK $SSH_OPTS"
 
+echo "== building icon =="
+if [ -f assets/icon/AquaTeX.svg ] && command -v sips >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    sh scripts/build-icon.sh
+fi
+
 echo "== packing source =="
 (
     cd "$ROOT"

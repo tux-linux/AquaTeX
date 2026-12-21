@@ -4,6 +4,17 @@ AquaTeX builds natively on Mac OS X 10.1 (Puma) and 10.4 (Tiger) PowerPC
 hosts (VM, G3 iMac, PowerBook) and can also be cross-deployed from a modern
 Mac over SSH.  The build is self-contained: it needs no Git on the target.
 
+
+### Application icon
+
+`assets/icon/AquaTeX.svg` is the icon source. On a modern Mac with `sips` and
+`python3`, both `build.sh` and `scripts/deploy-ppc.sh` automatically regenerate
+`assets/icon/AquaTeX.icns` via `scripts/build-icon.sh` before building or
+packing the source. The generated ICNS contains legacy 16/32/48/128 px chunks
+with masks for Puma/Tiger as well as modern PNG chunks. On the Puma/Tiger
+build host itself, where `sips`/`python3` are unavailable, the already-generated
+`AquaTeX.icns` from the source tree is used.
+
 ## Requirements
 
 On a 10.1 Puma build/run host:

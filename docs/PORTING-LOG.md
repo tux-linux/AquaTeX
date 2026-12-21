@@ -3244,8 +3244,12 @@ a different incremental typesetter or unsound page-level reuse.
   generated `assets/icon/AquaTeX.icns` from transparent `sips` rasterizations
   at 16/32/48/128 px via Puma `tiffutil` + `tiff2icns` (legacy
   `is32/il32/ih32/it32` chunks plus 8-bit masks for Mac OS X 10.1/10.4).
-  `build.sh` copies the ICNS into `Contents/Resources/AquaTeX.icns` and
-  `Info.plist` sets `CFBundleIconFile = AquaTeX`.  Using `sips` (not
+  `scripts/build-icon.sh` regenerates the ICNS from the SVG on the modern
+  host (transparent `sips` rasterization plus legacy RLE/mask and modern PNG
+  ICNS chunks) and is invoked automatically by both `build.sh` and
+  `scripts/deploy-ppc.sh`; `build.sh` copies the ICNS into
+  `Contents/Resources/AquaTeX.icns` and `Info.plist` sets
+  `CFBundleIconFile = AquaTeX`.  Using `sips` (not
   `qlmanage`, whose SVG thumbnail is opaque white) preserves the transparent
   background and removes the white square/undersized look in the Dock.
 - **`.tex` document type**: `Info.plist` now declares `CFBundleDocumentTypes`

@@ -80,6 +80,14 @@ do
     ln -sfn "$h" "$FW/$name"
 done
 
+if [ -f assets/icon/AquaTeX.svg ] && command -v sips >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    sh scripts/build-icon.sh >/dev/null
+fi
+if [ ! -f assets/icon/AquaTeX.icns ]; then
+    echo "error: assets/icon/AquaTeX.icns missing (run scripts/build-icon.sh on macOS)" >&2
+    exit 1
+fi
+
 rm -rf "$APP" "$OBJ"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
 
