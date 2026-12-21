@@ -8,6 +8,7 @@
  */
 #import "AQXPreviewView.h"
 #import "AQXCompat.h"
+#include "aqx_policy.h"
 #include <CoreGraphics/CGContext.h>
 #include <CoreFoundation/CFBase.h>
 #include <string.h>
@@ -72,6 +73,7 @@
         cropFitWidth = YES;
         viewBoxX0 = viewBoxY0 = viewBoxX1 = viewBoxY1 = 0.0f;
         panX = panY = 0.0f;
+        panYLimit = 0.0f;
         imageRect = NSZeroRect;
         pageRect = NSZeroRect;
         dragPoint = NSZeroPoint;
@@ -101,6 +103,7 @@
         sharedCrop = NO;
         sharedCropFitWidth = YES;
         sharedPanX = sharedPanY = 0.0f;
+        sharedPanYLimit = 0.0f;
         sharedBoundsW = sharedBoundsH = 0.0f;
 
         workerStarted = YES;
@@ -181,6 +184,7 @@
     sharedCropFitWidth = cropFitWidth;
     sharedPanX = panX;
     sharedPanY = panY;
+    sharedPanYLimit = panYLimit;
     sharedBoundsW = (float)b.width;
     sharedBoundsH = (float)b.height;
     [workerLock unlockWithCondition:1];
@@ -203,6 +207,7 @@
     [super setFrameSize:newSize];
     if (oldSize.width != newSize.width || oldSize.height != newSize.height) {
         panX = panY = 0.0f;
+        panYLimit = 0.0f;
         [self invalidateRender];
     }
 }
@@ -214,6 +219,7 @@
     if (oldFrame.size.width != frame.size.width ||
         oldFrame.size.height != frame.size.height) {
         panX = panY = 0.0f;
+        panYLimit = 0.0f;
         [self invalidateRender];
     }
 }
@@ -254,10 +260,14 @@
         zoom = 1.0f;
         fitToWindow = YES;
         panX = panY = 0.0f;
+        panYLimit = 0.0f;
         markerVisible = NO;
     }
     if (page >= 0) {
-        if (page != pageIndex) panX = panY = 0.0f;
+        if (page != pageIndex) {
+            panX = panY = 0.0f;
+            panYLimit = 0.0f;
+        }
         pageIndex = page;
     }
     [workerLock lock];
@@ -276,6 +286,7 @@
     sharedCropFitWidth = cropFitWidth;
     sharedPanX = panX;
     sharedPanY = panY;
+    sharedPanYLimit = panYLimit;
     sharedBoundsW = (float)[self bounds].size.width;
     sharedBoundsH = (float)[self bounds].size.height;
     sharedSerial++;
@@ -305,6 +316,7 @@
     zoom = 1.0f;
     fitToWindow = YES;
     panX = panY = 0.0f;
+    panYLimit = 0.0f;
     markerVisible = NO;
     markerPage = -1;
     pageRect = NSZeroRect;
@@ -359,6 +371,7 @@
     cropToContent = flag;
     if (flag) { fitToWindow = YES; zoom = 1.0f; }
     panX = panY = 0.0f;
+    panYLimit = 0.0f;
     if (hasDocument) [self invalidateRender];
 }
 
@@ -372,6 +385,7 @@
     if (cropFitWidth == flag) return;
     cropFitWidth = flag;
     panY = 0.0f;
+    panYLimit = 0.0f;
     if (hasDocument) [self invalidateRender];
 }
 
@@ -388,6 +402,7 @@
     fitToWindow = NO;
     cropToContent = NO;
     panX = panY = 0.0f;
+    panYLimit = 0.0f;
     if (hasDocument) [self invalidateRender];
 }
 
@@ -415,6 +430,7 @@
     if (i == pageIndex) return;
     pageIndex = i;
     panX = panY = 0.0f;
+    panYLimit = 0.0f;
     [self updateMarkerOverlay];
     [self notifyPageChanged];
     [self invalidateRender];
@@ -451,6 +467,7 @@
         pageIndex = page;
         panX = 0.0f;
         panY = 0.0f;
+        panYLimit = 0.0f;
         markerVisible = NO;
         [self updateMarkerOverlay];
         [self notifyPageChanged];
@@ -503,6 +520,7 @@
     fitToWindow = NO;
     cropToContent = NO;
     panX = panY = 0.0f;
+    panYLimit = 0.0f;
     [self invalidateRender];
 }
 
@@ -514,6 +532,7 @@
     fitToWindow = NO;
     cropToContent = NO;
     panX = panY = 0.0f;
+    panYLimit = 0.0f;
     [self invalidateRender];
 }
 
@@ -522,6 +541,7 @@
     fitToWindow = YES;
     cropToContent = NO;
     panX = panY = 0.0f;
+    panYLimit = 0.0f;
     [self invalidateRender];
 }
 
@@ -549,6 +569,12 @@
     viewBoxY1 = res->boxY1;
     panX = res->panX;
     panY = res->panY;
+    {
+        float bh = [self bounds].size.height;
+        float h = (res->ok && res->pageCount > 0) ? res->pageRect.size.height
+                                                 : 0.0f;
+        panYLimit = (h > bh) ? (h - bh) * 0.5f : 0.0f;
+    }
     if (res->ok && res->pageCount > 0) {
         pageRect = res->pageRect;
         if (res->bitmap.pixels) {
@@ -633,7 +659,7 @@
         NSData *data;
         NSString *root;
         int reqPage;
-        float reqZoom, reqPanX, reqPanY, bw, bh;
+        float reqZoom, reqPanX, reqPanY, reqPanYLimit, bw, bh;
         BOOL reqFit, reqCrop, reqCropFitWidth, reqHasTarget, stop, skip;
         NSPoint reqTarget;
         AQXPreviewResult *res;
@@ -658,6 +684,7 @@
         reqCropFitWidth = sharedCropFitWidth;
         reqPanX = sharedPanX;
         reqPanY = sharedPanY;
+        reqPanYLimit = sharedPanYLimit;
         bw = sharedBoundsW;
         bh = sharedBoundsH;
         [workerLock unlockWithCondition:0];
@@ -793,9 +820,11 @@
                 }
                 pw = ew * dz;
                 ph = eh * dz;
-                if (reqCrop && reqCropFitWidth && reqFit &&
-                    ph > bH && pan_y == 0.0f)
-                    pan_y = -(ph - bH) * 0.5f;
+                if (reqCrop && reqCropFitWidth && reqFit) {
+                    float newlim = ph > bH ? (ph - bH) * 0.5f : 0.0f;
+                    pan_y = aqx_preserved_fit_pan_y(pan_y, reqPanYLimit,
+                                                    newlim);
+                }
                 if (pw <= bW) {
                     pan_x = 0.0f;
                 } else {

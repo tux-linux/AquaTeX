@@ -39,3 +39,14 @@ int aqx_engine_child_nice_value(void)
 {
     return AQX_ENGINE_CHILD_NICE;
 }
+
+float aqx_preserved_fit_pan_y(float pan_y, float old_limit, float new_limit)
+{
+    float frac;
+    if (new_limit <= 0.0f) return 0.0f;
+    if (old_limit <= 0.001f) return -new_limit; /* default: top-aligned */
+    frac = (pan_y + old_limit) / (2.0f * old_limit);
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    return -new_limit + frac * 2.0f * new_limit;
+}

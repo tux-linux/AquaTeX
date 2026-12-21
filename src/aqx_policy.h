@@ -30,6 +30,10 @@ float aqx_typing_delay_for_gap(float typing_seconds,
                                float last_edit_gap_seconds);
 int aqx_engine_child_nice_value(void);
 
+/* Preserve the vertical scroll position (as a fraction of the scrollable
+   range) when fit-to-width crop reflow changes the page height. */
+float aqx_preserved_fit_pan_y(float pan_y, float old_limit, float new_limit);
+
 #ifdef __cplusplus
 }
 #endif

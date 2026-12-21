@@ -60,6 +60,30 @@ int main(void)
     check(aqx_engine_child_nice_value() == 15,
           "engine child nice value is background priority");
 
+    d = aqx_preserved_fit_pan_y(-100.0f, 100.0f, 200.0f);
+    check(d < -199.9f && d > -200.1f,
+          "fit crop reflow keeps top-aligned scroll at top");
+
+    d = aqx_preserved_fit_pan_y(0.0f, 100.0f, 200.0f);
+    check(d > -0.1f && d < 0.1f,
+          "fit crop reflow keeps centered scroll centered");
+
+    d = aqx_preserved_fit_pan_y(100.0f, 100.0f, 200.0f);
+    check(d > 199.9f && d < 200.1f,
+          "fit crop reflow keeps bottom-aligned scroll at bottom");
+
+    d = aqx_preserved_fit_pan_y(-100.0f, 100.0f, 100.0f);
+    check(d < -99.9f && d > -100.1f,
+          "fit crop pan is unchanged when geometry is unchanged");
+
+    d = aqx_preserved_fit_pan_y(0.0f, 0.0f, 250.0f);
+    check(d < -249.9f && d > -250.1f,
+          "first tall fit crop result defaults to top-aligned");
+
+    d = aqx_preserved_fit_pan_y(-100.0f, 100.0f, 0.0f);
+    check(d > -0.01f && d < 0.01f,
+          "fit crop pan recenters when page fits viewport");
+
     if (failures)
     {
         printf("%d policy test(s) failed\n", failures);

@@ -39,6 +39,7 @@
     BOOL fitToWindow;
     float panX;
     float panY;
+    float panYLimit; /* scroll limit of the applied result */
     NSRect imageRect;
     NSRect pageRect;
     NSPoint dragPoint;
@@ -72,6 +73,7 @@
     BOOL sharedCropFitWidth;
     float sharedPanX;
     float sharedPanY;
+    float sharedPanYLimit;
     float sharedBoundsW;
     float sharedBoundsH;
 }

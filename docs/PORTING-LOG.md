@@ -2943,3 +2943,43 @@ a different incremental typesetter or unsound page-level reuse.
   at most 2 engine spawns across 6 rapid compile attempts, and the cooldown
   message appears.  `tests/test_synctex.c` supplies a no-op trap stub so the
   minimal SyncTeX unit test still links.  All **50** checks pass on the VM.
+
+### Step 76 - Fix blank white preview after adding `&` in `align*` (fit-width crop scroll preservation)
+
+- **Reproduction**: on the Puma VM, using the PowerBook test content
+  (three-line `align*`, with the last `\oint` row initially lacking `&`),
+  adding `&` before `=2\pi` on the `\oint` row left the preview pane completely
+  white while the status said `Preview ready (0.41 s)`.  Moving the cursor
+  (SyncTeX) made the formulas reappear.
+- **Root cause**: with Crop to Content + Fit Cropped Page to Width, the page
+  content bbox includes the page-number footer, so the cropped page is taller
+  than the viewport.  Adding `&` shrinks the align block's maximum width, so
+  fit-width zoom increases and the scaled page becomes much taller.  The
+  preview worker only top-aligned when `panY == 0`, but the previously applied
+  top-aligned result stored a nonzero `panY = -(old_height - view_height)/2`.
+  That old offset was reused under the new larger height, leaving the viewport
+  over the blank gap between the formulas and footer.  The worker did render a
+  bitmap (the page was simply blank there); SyncTeX `showPage:` then re-panned
+  to the caret and content appeared.
+- **Fix**:
+  - Added `aqx_preserved_fit_pan_y(pan_y, old_limit, new_limit)` in
+    `src/aqx_policy.c/h`: preserves the vertical scroll position as a fraction
+    of the scrollable range when geometry changes, so top stays top-aligned,
+    center stays centered, bottom stays at bottom, and unchanged geometry is an
+    identity.
+  - `AQXPreviewView` records `panYLimit` for the applied result and passes it
+    to the worker (`sharedPanYLimit`); crop/fit-width rendering uses the
+    helper instead of the old `panY == 0` special case.  All intentional pan
+    resets (new page, view reset, zoom, crop/fit toggles, resize) clear
+    `panYLimit` so page changes still default to top-aligned.
+  - Added six policy checks for the scroll-preservation cases; total **56**
+    checks pass on the VM.
+  - Re-verified on VM with the same document: adding `&` now shows the updated
+    formulas immediately (`Preview ready (0.46 s)`) without moving the cursor.
+- **Test tooling**: fixed `tools/puma-sendkeys.c` shifted-digit symbol mapping
+  (previously `&` sent the `6` keycode with Shift, producing `^`); `&` now
+  posts the `7` key with Shift as on the US layout.
+- **PowerBook deployment**: per request, deployed the fix with a small test
+  document (`/tmp/aquatex-align-test.tex`, 236 bytes) instead of the big
+  `exercices.tex`; it opens with the same three-line `align*` for testing
+  adding `&` on the integral row.

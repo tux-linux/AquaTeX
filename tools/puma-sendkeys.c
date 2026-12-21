@@ -95,12 +95,13 @@ static KeyInfo key_for_char(unsigned char c)
     case ' ': k.keycode = 49; break;
     default:
         if (c >= '!' && c <= ')') {
+            /* US layout: !..) are the 1..9,0 keys. */
             static const char shifted[] = "!@#$%^&*()";
             const char *p = strchr(shifted, (int)c);
             if (p) {
-                k.keycode = digit_codes[(int)(p - shifted)];
-                if (c == '!') k.keycode = digit_codes[1];
-                else if (c == ')') k.keycode = digit_codes[0];
+                int digit = (int)(p - shifted) + 1;
+                if (digit == 10) digit = 0;
+                k.keycode = digit_codes[digit];
                 k.shift = 1;
             }
         }
