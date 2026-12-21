@@ -66,7 +66,6 @@
     NSToolbar *toolbar;
     NSToolbarItem *syncToolbarItem;
     NSToolbarItem *cropToolbarItem;
-    NSPopUpButton *zoomPopup;
     BOOL synctexEnabled;
 }
 
@@ -98,6 +97,7 @@
 - (void)zoomOut:(id)sender;
 - (void)zoomToFit:(id)sender;
 - (void)toggleCropToContent:(id)sender;
+- (void)toggleCropFitWidth:(id)sender;
 - (void)toggleSyncTeX:(id)sender;
 
 @end

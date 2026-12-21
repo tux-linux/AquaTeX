@@ -148,6 +148,8 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     addItem(viewMenu, @"Zoom to Fit", @selector(zoomToFit:), @"0", c, cmd);
     addItem(viewMenu, @"Crop to Content", @selector(toggleCropToContent:), @"c",
             c, cmdShift);
+    addItem(viewMenu, @"Fit Cropped Page to Width",
+            @selector(toggleCropFitWidth:), @"w", c, cmdShift);
     addItem(viewMenu, @"Enable SyncTeX", @selector(toggleSyncTeX:), @"y",
             c, cmdShift);
 

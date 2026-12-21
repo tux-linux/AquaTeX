@@ -68,6 +68,7 @@
         zoom = 1.0f;
         fitToWindow = YES;
         cropToContent = NO;
+        cropFitWidth = YES;
         viewBoxX0 = viewBoxY0 = viewBoxX1 = viewBoxY1 = 0.0f;
         panX = panY = 0.0f;
         imageRect = NSZeroRect;
@@ -97,6 +98,7 @@
         sharedZoom = 1.0f;
         sharedFit = YES;
         sharedCrop = NO;
+        sharedCropFitWidth = YES;
         sharedPanX = sharedPanY = 0.0f;
         sharedBoundsW = sharedBoundsH = 0.0f;
 
@@ -175,6 +177,7 @@
     sharedZoom = zoom;
     sharedFit = fitToWindow;
     sharedCrop = cropToContent;
+    sharedCropFitWidth = cropFitWidth;
     sharedPanX = panX;
     sharedPanY = panY;
     sharedBoundsW = (float)b.width;
@@ -265,6 +268,7 @@
     sharedZoom = zoom;
     sharedFit = fitToWindow;
     sharedCrop = cropToContent;
+    sharedCropFitWidth = cropFitWidth;
     sharedPanX = panX;
     sharedPanY = panY;
     sharedBoundsW = (float)[self bounds].size.width;
@@ -350,6 +354,19 @@
     return cropToContent;
 }
 
+- (void)setCropFitWidth:(BOOL)flag
+{
+    if (cropFitWidth == flag) return;
+    cropFitWidth = flag;
+    panY = 0.0f;
+    if (hasDocument) [self invalidateRender];
+}
+
+- (BOOL)cropFitWidth
+{
+    return cropFitWidth;
+}
+
 - (void)setZoomFactor:(float)z
 {
     if (z < 0.05f) z = 0.05f;
@@ -371,6 +388,11 @@
     return pageIndex + 1;
 }
 
+- (NSSize)pageSize
+{
+    return NSMakeSize(pageWidth, pageHeight);
+}
+
 - (void)setPageIndex:(int)i
 {
     int n = [self pageCount];
@@ -380,6 +402,7 @@
     if (i == pageIndex) return;
     pageIndex = i;
     panX = panY = 0.0f;
+    [self updateMarkerOverlay];
     [self invalidateRender];
 }
 
@@ -596,7 +619,7 @@
         NSString *root;
         int reqPage;
         float reqZoom, reqPanX, reqPanY, bw, bh;
-        BOOL reqFit, reqCrop, reqHasTarget, stop, skip;
+        BOOL reqFit, reqCrop, reqCropFitWidth, reqHasTarget, stop, skip;
         NSPoint reqTarget;
         AQXPreviewResult *res;
 
@@ -617,6 +640,7 @@
         reqZoom = sharedZoom;
         reqFit = sharedFit;
         reqCrop = sharedCrop;
+        reqCropFitWidth = sharedCropFitWidth;
         reqPanX = sharedPanX;
         reqPanY = sharedPanY;
         bw = sharedBoundsW;
@@ -737,16 +761,25 @@
                 if (eh <= 0.0f) eh = phpt;
                 if (reqFit) {
                     float fw = (bW - 24.0f) / ew;
-                    float fh = (bH - 24.0f) / eh;
-                    dz = fw < fh ? fw : fh;
-                    if (dz < 0.1f) dz = 0.1f;
-                    if (reqCrop && dz > 6.0f) dz = 6.0f;
+                    if (reqCrop && reqCropFitWidth) {
+                        dz = fw;
+                        if (dz > 8.0f) dz = 8.0f;
+                        if (dz < 0.1f) dz = 0.1f;
+                    } else {
+                        float fh = (bH - 24.0f) / eh;
+                        dz = fw < fh ? fw : fh;
+                        if (dz < 0.1f) dz = 0.1f;
+                        if (reqCrop && dz > 6.0f) dz = 6.0f;
+                    }
                 } else {
                     dz = reqZoom;
                     if (dz < 0.05f) dz = 0.05f;
                 }
                 pw = ew * dz;
                 ph = eh * dz;
+                if (reqCrop && reqCropFitWidth && reqFit &&
+                    ph > bH && pan_y == 0.0f)
+                    pan_y = -(ph - bH) * 0.5f;
                 if (pw <= bW) {
                     pan_x = 0.0f;
                 } else {

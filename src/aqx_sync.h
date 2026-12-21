@@ -25,4 +25,14 @@ void aqx_sync_free(aqx_sync *s);
 int aqx_sync_forward(aqx_sync *s, const char *path, int line,
                      int current_page, int *page, float *x, float *y);
 
+/* Inverse search: source file path/line at page point (page points,
+   top-left origin, y downwards).  Returns 1 on match. */
+int aqx_sync_inverse(aqx_sync *s, int page, float px, float py,
+                     char *out_path, size_t out_cap,
+                     int *out_line, int *out_column);
+
+/* First source line on page for doc_name (base or full name). */
+int aqx_sync_page_first_line(aqx_sync *s, int page, const char *doc_name,
+                             int *out_line, int *out_column);
+
 #endif /* AQX_SYNC_H */

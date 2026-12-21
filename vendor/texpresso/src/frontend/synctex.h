@@ -44,4 +44,14 @@ int synctex_has_target(synctex_t *stx);
 void synctex_set_target(synctex_t *stx, int current_page, const char *path, int line);
 int synctex_find_target(fz_context *ctx, synctex_t *stx, fz_buffer *buf, int *page, int *x, int *y);
 
+/* Inverse search: source location for a point (SyncTeX units) on a page. */
+int synctex_inverse_search(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                           unsigned page, int x, int y,
+                           const char **path, int *path_len,
+                           int *line, int *column);
+/* First source line that produced content on a page (matching doc_name). */
+int synctex_page_first_line(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                            unsigned page, const char *doc_name,
+                            int *line, int *column);
+
 #endif // SYNCTEX_H_

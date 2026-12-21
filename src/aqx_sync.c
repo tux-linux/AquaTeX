@@ -70,3 +70,35 @@ int aqx_sync_forward(aqx_sync *s, const char *path, int line,
   if (y) *y = (float)py * s->tex_scale;
   return 1;
 }
+
+int aqx_sync_inverse(aqx_sync *s, int page, float px, float py,
+                     char *out_path, size_t out_cap,
+                     int *out_line, int *out_column)
+{
+  const char *fname = NULL;
+  int flen = 0, line = 0, col = 0;
+  int x, y;
+  if (!s || !s->stx || !s->buf || s->tex_scale <= 0.0f) return 0;
+  x = (int)(px / s->tex_scale + 0.5f);
+  y = (int)(py / s->tex_scale + 0.5f);
+  if (!synctex_inverse_search(s->ctx, s->stx, s->buf, (unsigned)page,
+                              x, y, &fname, &flen, &line, &col))
+    return 0;
+  if (out_line) *out_line = line;
+  if (out_column) *out_column = col;
+  if (out_path && out_cap > 0) {
+    size_t n = (flen > 0) ? (size_t)flen : 0;
+    if (n >= out_cap) n = out_cap - 1;
+    memcpy(out_path, fname, n);
+    out_path[n] = 0;
+  }
+  return 1;
+}
+
+int aqx_sync_page_first_line(aqx_sync *s, int page, const char *doc_name,
+                             int *out_line, int *out_column)
+{
+  if (!s || !s->stx || !s->buf || !doc_name) return 0;
+  return synctex_page_first_line(s->ctx, s->stx, s->buf, (unsigned)page,
+                                 doc_name, out_line, out_column);
+}

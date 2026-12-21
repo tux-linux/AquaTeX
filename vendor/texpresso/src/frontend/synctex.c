@@ -711,6 +711,84 @@ void synctex_scan(fz_context *ctx,
   }
 }
 
+int synctex_page_first_line(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                            unsigned page, const char *doc_name,
+                            int *out_line, int *out_column)
+{
+  int bop, eop;
+  const uint8_t *ptr, *end;
+  struct record r;
+  const char *base = doc_name;
+  size_t base_len;
+  int found = 0, best_y = 0, best_line = 0, best_col = 0;
+  if (!stx || !buf || !doc_name || synctex_page_count(stx) <= (int)page)
+    return 0;
+  {
+    const char *slash = strrchr(doc_name, '/');
+    if (slash) base = slash + 1;
+  }
+  base_len = strlen(base);
+  synctex_page_offset(ctx, stx, page, &bop, &eop);
+  ptr = &buf->data[bop];
+  end = &buf->data[eop];
+  for (;;) {
+    const uint8_t *next;
+    if (ptr >= end) break;
+    next = parse_line(ptr, &r);
+    if (!next) break;
+    ptr = next;
+    if ((r.kind == STEX_CURRENT || r.kind == STEX_KERN ||
+         r.kind == STEX_GLUE || r.kind == STEX_MATH) &&
+        r.link.tag > 0 && r.link.line > 0) {
+      const char *fname = NULL;
+      int flen = get_input(buf, stx, r.link.tag - 1, &fname);
+      if (flen >= (int)base_len &&
+          memcmp(fname + flen - base_len, base, base_len) == 0 &&
+          (flen == (int)base_len ||
+           fname[flen - (int)base_len - 1] == '/' ||
+           fname[flen - (int)base_len - 1] == '\\')) {
+        int y = r.point.y;
+        if (!found || y < best_y) {
+          found = 1;
+          best_y = y;
+          best_line = r.link.line;
+          best_col = r.link.column;
+        }
+      }
+    }
+  }
+  if (!found) return 0;
+  if (out_line) *out_line = best_line;
+  if (out_column) *out_column = best_col;
+  return 1;
+}
+
+int synctex_inverse_search(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                           unsigned page, int x, int y,
+                           const char **path, int *path_len,
+                           int *line, int *column)
+{
+  int bop, eop;
+  struct candidate c;
+  if (!stx || !buf || synctex_page_count(stx) <= (int)page)
+    return 0;
+  synctex_page_offset(ctx, stx, page, &bop, &eop);
+  memset(&c, 0, sizeof(c));
+  c.area = INFINITY;
+  parse_tree(stx, buf, &buf->data[bop], x, y, &c);
+  if (!c.link.tag)
+    return 0;
+  {
+    const char *fname;
+    int len = get_input(buf, stx, c.link.tag - 1, &fname);
+    if (line) *line = c.link.line;
+    if (column) *column = c.link.column;
+    if (path) *path = fname;
+    if (path_len) *path_len = len;
+  }
+  return 1;
+}
+
 void synctex_set_target(synctex_t *stx, int current_page, const char *path, int line)
 {
   if (!stx)

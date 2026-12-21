@@ -60,15 +60,19 @@ static BOOL aqx_format_cache_ready(void)
 @implementation AQXSplitView
 - (float)dividerThickness
 {
-    return 9.0f;
+    return 12.0f;
 }
 - (void)drawDividerInRect:(NSRect)rect
 {
     float cy;
-    NSColor *base = [NSColor colorWithCalibratedWhite:0.22f alpha:1.0f];
-    NSColor *edge = [NSColor colorWithCalibratedWhite:0.13f alpha:1.0f];
+    NSColor *base = [NSColor colorWithCalibratedWhite:0.77f alpha:1.0f];
+    NSColor *edge = [NSColor colorWithCalibratedWhite:0.58f alpha:1.0f];
+    NSColor *shine = [NSColor colorWithCalibratedWhite:0.88f alpha:1.0f];
     [base set];
     NSRectFill(rect);
+    [shine set];
+    NSRectFill(NSMakeRect(rect.origin.x + rect.size.width * 0.35f,
+                          rect.origin.y, 1.0f, rect.size.height));
     [edge set];
     NSRectFill(NSMakeRect(rect.origin.x, rect.origin.y, 1.0f,
                           rect.size.height));
@@ -86,11 +90,11 @@ static BOOL aqx_format_cache_ready(void)
                                      cy)];
         [tri lineToPoint:NSMakePoint(rect.origin.x + 1.0f, cy + 6.0f)];
         [tri closePath];
-        [[NSColor colorWithCalibratedRed:1.0f green:0.28f blue:0.14f
+        [[NSColor colorWithCalibratedRed:0.88f green:0.10f blue:0.05f
                                    alpha:1.0f] set];
         [tri fill];
-        [[NSColor colorWithCalibratedWhite:1.0f alpha:0.75f] set];
-        [tri setLineWidth:1.0f];
+        [[NSColor colorWithCalibratedWhite:1.0f alpha:0.95f] set];
+        [tri setLineWidth:1.2f];
         [tri stroke];
     }
 }
@@ -317,7 +321,10 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)applyFormattedString:(NSString *)formatted fromString:(NSString *)src;
 - (void)buildToolbar;
 - (void)updateToolbarState;
-- (void)zoomPresetSelected:(id)sender;
+- (void)zoomMenuClicked:(id)sender;
+- (void)zoomMenuItemSelected:(id)sender;
+- (void)syncEditorToPage:(int)page;
+- (void)moveCaretToLine:(int)line;
 @end
 
 static void aqx_line_col_for_location(NSString *str, unsigned int loc,
@@ -458,122 +465,253 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 static NSImage *aqx_toolbar_icon(int kind, BOOL active)
 {
-    NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(22.0f, 22.0f)];
-    NSColor *ink = active
-        ? [NSColor colorWithCalibratedRed:0.16f green:0.36f blue:0.62f alpha:1.0f]
-        : [NSColor colorWithCalibratedRed:0.30f green:0.34f blue:0.40f alpha:1.0f];
-    NSColor *soft = [NSColor colorWithCalibratedRed:0.42f green:0.55f blue:0.72f alpha:0.55f];
-    NSBezierPath *p;
+    NSImage *img;
+    NSBezierPath *b;
+    NSGraphicsContext *ctx;
+    NSRect orb = NSMakeRect(2.0f, 2.0f, 28.0f, 28.0f);
+    float top[3], bot[3];
+    int i, n = 22;
+    switch (kind) {
+        case 0:
+        case 1:
+        case 2:
+            top[0] = 0.70f; top[1] = 0.81f; top[2] = 0.92f;
+            bot[0] = 0.17f; bot[1] = 0.32f; bot[2] = 0.50f;
+            break;
+        case 3:
+            if (active) {
+                top[0] = 0.96f; top[1] = 0.73f; top[2] = 0.64f;
+                bot[0] = 0.62f; bot[1] = 0.16f; bot[2] = 0.13f;
+            } else {
+                top[0] = 0.79f; top[1] = 0.81f; top[2] = 0.83f;
+                bot[0] = 0.43f; bot[1] = 0.45f; bot[2] = 0.48f;
+            }
+            break;
+        case 4:
+            if (active) {
+                top[0] = 0.75f; top[1] = 0.89f; top[2] = 0.76f;
+                bot[0] = 0.19f; bot[1] = 0.43f; bot[2] = 0.27f;
+            } else {
+                top[0] = 0.72f; top[1] = 0.80f; top[2] = 0.75f;
+                bot[0] = 0.28f; bot[1] = 0.40f; bot[2] = 0.36f;
+            }
+            break;
+        default:
+            top[0] = 0.70f; top[1] = 0.86f; top[2] = 0.87f;
+            bot[0] = 0.17f; bot[1] = 0.41f; bot[2] = 0.47f;
+            break;
+    }
+    img = [[NSImage alloc] initWithSize:NSMakeSize(34.0f, 34.0f)];
     if (!img) return nil;
     [img lockFocus];
+    {
+        CGContextRef cg = (CGContextRef)[[NSGraphicsContext currentContext]
+                                            graphicsPort];
+        if (cg) {
+            CGContextSaveGState(cg);
+            CGContextScaleCTM(cg, 34.0f / 32.0f, 34.0f / 32.0f);
+        }
+    }
+    ctx = [NSGraphicsContext currentContext];
+    [ctx saveGraphicsState];
+    b = [NSBezierPath bezierPathWithOvalInRect:orb];
+    [b addClip];
+    for (i = 0; i < n; i++) {
+        float t = (float)i / (float)(n - 1);
+        float r = top[0] * (1.0f - t) + bot[0] * t;
+        float g = top[1] * (1.0f - t) + bot[1] * t;
+        float bl = top[2] * (1.0f - t) + bot[2] * t;
+        [[NSColor colorWithCalibratedRed:r green:g blue:bl alpha:1.0f] set];
+        NSRectFill(NSMakeRect(2.0f, 2.0f + 28.0f * (float)i / (float)n,
+                              28.0f, 28.0f / (float)n + 0.7f));
+    }
+    [[NSColor colorWithCalibratedWhite:0.0f alpha:0.14f] set];
+    NSRectFill(NSMakeRect(2.0f, 2.0f, 28.0f, 4.5f));
+    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.24f] set];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(6.0f, 16.0f, 20.0f, 10.0f)]
+        fill];
+    [ctx restoreGraphicsState];
+
+    /* Aqua-style rim */
+    [[NSColor colorWithCalibratedWhite:0.05f alpha:0.35f] set];
+    b = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(orb, 0.5f, 0.5f)];
+    [b setLineWidth:1.0f];
+    [b stroke];
+    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.55f] set];
+    b = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(orb, 1.7f, 1.7f)];
+    [b setLineWidth:0.8f];
+    [b stroke];
+
+    /* White symbols */
+    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.96f] set];
     switch (kind) {
-        case 0: /* recompile: circular arrow */
+        case 0: /* circular arrow, tip continues counter-clockwise at 315 deg */
         {
-            NSBezierPath *arc = [NSBezierPath bezierPath];
-            [arc appendBezierPathWithArcWithCenter:NSMakePoint(11.0f, 11.0f)
-                                            radius:7.0f
-                                        startAngle:35.0f
-                                          endAngle:315.0f
-                                         clockwise:NO];
-            [arc setLineWidth:2.4f];
-            [ink set];
-            [arc stroke];
-            p = [NSBezierPath bezierPath];
-            [p moveToPoint:NSMakePoint(3.2f, 15.5f)];
-            [p lineToPoint:NSMakePoint(9.4f, 17.2f)];
-            [p lineToPoint:NSMakePoint(5.0f, 20.5f)];
-            [p closePath];
-            [p fill];
+            b = [NSBezierPath bezierPath];
+            [b appendBezierPathWithArcWithCenter:NSMakePoint(16.0f, 16.0f)
+                                          radius:8.2f
+                                      startAngle:45.0f
+                                        endAngle:315.0f
+                                       clockwise:NO];
+            [b setLineWidth:2.9f];
+            [b stroke];
+            b = [NSBezierPath bezierPath];
+            [b moveToPoint:NSMakePoint(18.8f, 11.05f)];
+            [b lineToPoint:NSMakePoint(22.65f, 7.23f)];
+            [b lineToPoint:NSMakePoint(23.92f, 12.32f)];
+            [b closePath];
+            [b fill];
             break;
         }
-        case 1: /* previous page */
-        case 2: /* next page */
+        case 1:
+        case 2:
         {
             BOOL left = (kind == 1);
-            p = [NSBezierPath bezierPath];
+            b = [NSBezierPath bezierPath];
             if (left) {
-                [p moveToPoint:NSMakePoint(4.0f, 11.0f)];
-                [p lineToPoint:NSMakePoint(12.0f, 18.0f)];
-                [p lineToPoint:NSMakePoint(12.0f, 14.0f)];
-                [p lineToPoint:NSMakePoint(18.0f, 14.0f)];
-                [p lineToPoint:NSMakePoint(18.0f, 8.0f)];
-                [p lineToPoint:NSMakePoint(12.0f, 8.0f)];
-                [p lineToPoint:NSMakePoint(12.0f, 4.0f)];
+                [b moveToPoint:NSMakePoint(5.2f, 16.0f)];
+                [b lineToPoint:NSMakePoint(14.8f, 25.6f)];
+                [b lineToPoint:NSMakePoint(14.8f, 20.0f)];
+                [b lineToPoint:NSMakePoint(25.2f, 20.0f)];
+                [b lineToPoint:NSMakePoint(25.2f, 12.0f)];
+                [b lineToPoint:NSMakePoint(14.8f, 12.0f)];
+                [b lineToPoint:NSMakePoint(14.8f, 6.4f)];
             } else {
-                [p moveToPoint:NSMakePoint(18.0f, 11.0f)];
-                [p lineToPoint:NSMakePoint(10.0f, 18.0f)];
-                [p lineToPoint:NSMakePoint(10.0f, 14.0f)];
-                [p lineToPoint:NSMakePoint(4.0f, 14.0f)];
-                [p lineToPoint:NSMakePoint(4.0f, 8.0f)];
-                [p lineToPoint:NSMakePoint(10.0f, 8.0f)];
-                [p lineToPoint:NSMakePoint(10.0f, 4.0f)];
+                [b moveToPoint:NSMakePoint(26.8f, 16.0f)];
+                [b lineToPoint:NSMakePoint(17.2f, 25.6f)];
+                [b lineToPoint:NSMakePoint(17.2f, 20.0f)];
+                [b lineToPoint:NSMakePoint(6.8f, 20.0f)];
+                [b lineToPoint:NSMakePoint(6.8f, 12.0f)];
+                [b lineToPoint:NSMakePoint(17.2f, 12.0f)];
+                [b lineToPoint:NSMakePoint(17.2f, 6.4f)];
             }
-            [p closePath];
-            [ink set];
-            [p fill];
-            [[NSColor colorWithCalibratedWhite:1.0f alpha:0.45f] set];
-            [NSBezierPath strokeLineFromPoint:NSMakePoint(left ? 6.0f : 16.0f, 10.5f)
-                                      toPoint:NSMakePoint(left ? 16.0f : 6.0f, 10.5f)];
+            [b closePath];
+            [b fill];
             break;
         }
-        case 3: /* SyncTeX target */
+        case 3: /* target */
         {
-            NSColor *c = active
-                ? [NSColor colorWithCalibratedRed:0.80f green:0.14f blue:0.14f alpha:1.0f]
-                : [NSColor colorWithCalibratedWhite:0.58f alpha:1.0f];
-            p = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(4.0f, 4.0f, 14.0f, 14.0f)];
-            [p setLineWidth:2.0f];
-            [c set];
-            [p stroke];
-            p = [NSBezierPath bezierPath];
-            [p moveToPoint:NSMakePoint(11.0f, 1.5f)];
-            [p lineToPoint:NSMakePoint(11.0f, 7.0f)];
-            [p moveToPoint:NSMakePoint(11.0f, 15.0f)];
-            [p lineToPoint:NSMakePoint(11.0f, 20.5f)];
-            [p moveToPoint:NSMakePoint(1.5f, 11.0f)];
-            [p lineToPoint:NSMakePoint(7.0f, 11.0f)];
-            [p moveToPoint:NSMakePoint(15.0f, 11.0f)];
-            [p lineToPoint:NSMakePoint(20.5f, 11.0f)];
-            [p setLineWidth:1.8f];
-            [p stroke];
-            p = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(9.0f, 9.0f, 4.0f, 4.0f)];
-            [c set];
-            [p fill];
+            b = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(8.0f, 8.0f, 16.0f, 16.0f)];
+            [b setLineWidth:2.6f];
+            [b stroke];
+            b = [NSBezierPath bezierPath];
+            [b moveToPoint:NSMakePoint(16.0f, 2.5f)];
+            [b lineToPoint:NSMakePoint(16.0f, 9.0f)];
+            [b moveToPoint:NSMakePoint(16.0f, 23.0f)];
+            [b lineToPoint:NSMakePoint(16.0f, 29.5f)];
+            [b moveToPoint:NSMakePoint(2.5f, 16.0f)];
+            [b lineToPoint:NSMakePoint(9.0f, 16.0f)];
+            [b moveToPoint:NSMakePoint(23.0f, 16.0f)];
+            [b lineToPoint:NSMakePoint(29.5f, 16.0f)];
+            [b setLineWidth:2.2f];
+            [b stroke];
+            b = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(13.0f, 13.0f, 6.0f, 6.0f)];
+            [b fill];
             break;
         }
-        case 4: /* Crop to content */
+        case 4: /* crop corners */
         {
-            float m = 4.0f, len = 5.0f;
-            p = [NSBezierPath bezierPath];
-            [p moveToPoint:NSMakePoint(m, m + len)];
-            [p lineToPoint:NSMakePoint(m, m)];
-            [p lineToPoint:NSMakePoint(m + len, m)];
-            [p moveToPoint:NSMakePoint(22.0f - m - len, m)];
-            [p lineToPoint:NSMakePoint(22.0f - m, m)];
-            [p lineToPoint:NSMakePoint(22.0f - m, m + len)];
-            [p moveToPoint:NSMakePoint(m, 22.0f - m - len)];
-            [p lineToPoint:NSMakePoint(m, 22.0f - m)];
-            [p lineToPoint:NSMakePoint(m + len, 22.0f - m)];
-            [p moveToPoint:NSMakePoint(22.0f - m - len, 22.0f - m)];
-            [p lineToPoint:NSMakePoint(22.0f - m, 22.0f - m)];
-            [p lineToPoint:NSMakePoint(22.0f - m, 22.0f - m - len)];
-            [p setLineWidth:2.2f];
-            [ink set];
-            [p stroke];
-            if (active) {
-                NSRect r = NSMakeRect(7.5f, 7.5f, 7.0f, 7.0f);
-                [soft set];
-                [[NSBezierPath bezierPathWithRect:r] fill];
-            }
+            float m = 7.5f, len = 6.0f, far = 24.5f;
+            b = [NSBezierPath bezierPath];
+            [b moveToPoint:NSMakePoint(m, m + len)];
+            [b lineToPoint:NSMakePoint(m, m)];
+            [b lineToPoint:NSMakePoint(m + len, m)];
+            [b moveToPoint:NSMakePoint(far - len, m)];
+            [b lineToPoint:NSMakePoint(far, m)];
+            [b lineToPoint:NSMakePoint(far, m + len)];
+            [b moveToPoint:NSMakePoint(m, far - len)];
+            [b lineToPoint:NSMakePoint(m, far)];
+            [b lineToPoint:NSMakePoint(m + len, far)];
+            [b moveToPoint:NSMakePoint(far - len, far)];
+            [b lineToPoint:NSMakePoint(far, far)];
+            [b lineToPoint:NSMakePoint(far, far - len)];
+            [b setLineWidth:2.5f];
+            [b stroke];
+            break;
+        }
+        case 5: /* magnifier */
+        {
+            b = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(7.5f, 11.0f, 12.0f, 12.0f)];
+            [b setLineWidth:2.8f];
+            [b stroke];
+            b = [NSBezierPath bezierPath];
+            [b moveToPoint:NSMakePoint(18.5f, 12.0f)];
+            [b lineToPoint:NSMakePoint(25.0f, 5.5f)];
+            [b setLineWidth:3.6f];
+            [b stroke];
             break;
         }
         default:
             break;
     }
+    {
+        CGContextRef cg = (CGContextRef)[[NSGraphicsContext currentContext]
+                                            graphicsPort];
+        if (cg) CGContextRestoreGState(cg);
+    }
     [img unlockFocus];
     return [img autorelease];
 }
 
+/* Fixed-width toolbar item view: centered Aqua icon with caption below,
+   so item centers are evenly spaced regardless of label length. */
+@interface AQXToolbarButton : NSView
+{
+    NSImage *image;
+    id target;
+    SEL action;
+}
+- (id)initWithImage:(NSImage *)img target:(id)t action:(SEL)a;
+- (void)setImage:(NSImage *)img;
+- (NSImage *)image;
+@end
+@implementation AQXToolbarButton
+- (id)initWithImage:(NSImage *)img target:(id)t action:(SEL)a
+{
+    self = [super initWithFrame:NSMakeRect(0.0f, 0.0f, 76.0f, 34.0f)];
+    if (self) {
+        image = [img retain];
+        target = t;
+        action = a;
+    }
+    return self;
+}
+- (void)dealloc
+{
+    [image release];
+    [super dealloc];
+}
+- (void)setImage:(NSImage *)img
+{
+    if (image == img) return;
+    [image release];
+    image = [img retain];
+    [self setNeedsDisplay:YES];
+}
+- (NSImage *)image { return image; }
+- (BOOL)isOpaque { return NO; }
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect b = [self bounds];
+    NSSize is;
+    (void)dirty;
+    if (image) {
+        is = [image size];
+        [image drawInRect:NSMakeRect((b.size.width - is.width) * 0.5f,
+                                     (b.size.height - is.height) * 0.5f,
+                                     is.width, is.height)
+                 fromRect:NSZeroRect
+                operation:NSCompositeSourceOver
+                 fraction:1.0f];
+    }
+}
+- (void)mouseDown:(NSEvent *)event
+{
+    (void)event;
+    if (target && action && [target respondsToSelector:action])
+        [target performSelector:action withObject:self];
+}
+@end
 
 @implementation AQXMainWindowController
 
@@ -668,7 +806,6 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     [statusText release];
     [editorFontName release];
     if (compileJob) { [compileJob release]; compileJob = nil; }
-    [zoomPopup release];
     [toolbar release];
     [compileLock release];
     [compileDoneLock release];
@@ -732,6 +869,11 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     [previewView setDelegate:self];
     [previewView setCropToContent:
         [[NSUserDefaults standardUserDefaults] boolForKey:@"AQXPreviewCropToContent"]];
+    {
+        id fw = [[NSUserDefaults standardUserDefaults]
+                    objectForKey:@"AQXPreviewCropFitWidth"];
+        [previewView setCropFitWidth:(fw == nil ? YES : [fw boolValue])];
+    }
 
     [splitView addSubview:editorScroll];
     [splitView addSubview:previewView];
@@ -932,6 +1074,11 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     }
     if (a == @selector(toggleSyncTeX:)) {
         [item setState:(synctexEnabled ? NSOnState : NSOffState)];
+        return YES;
+    }
+    if (a == @selector(toggleCropFitWidth:)) {
+        [item setState:((previewView && [previewView cropFitWidth]) ?
+                        NSOnState : NSOffState)];
         return YES;
     }
     return YES;
@@ -1633,22 +1780,59 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     }
 }
 
+- (void)moveCaretToLine:(int)line
+{
+    NSString *str;
+    unsigned int n, i = 0;
+    int cur = 1;
+    if (!textView || line < 1) return;
+    str = [textView string];
+    n = [str length];
+    while (i < n && cur < line) {
+        if ([str characterAtIndex:i] == (unichar)'\n') cur++;
+        i++;
+    }
+    if (cur < line) return;
+    [textView setSelectedRange:NSMakeRange(i, 0)];
+    [textView scrollRangeToVisible:NSMakeRange(i, 0)];
+    [self updateCurrentLine];
+}
+
+- (void)syncEditorToPage:(int)page
+{
+    NSString *docName;
+    int line = 0, col = 0;
+    if (!textView || !previewView || !synctexEnabled || loading) return;
+    if (!syncState || syncStateStale || !filePath) return;
+    if (page < 0) return;
+    docName = [filePath lastPathComponent];
+    if (!docName) return;
+    if (aqx_sync_page_first_line((aqx_sync *)syncState, page,
+                                 [docName UTF8String], &line, &col) &&
+        line > 0)
+        [self moveCaretToLine:line];
+}
+
 - (void)nextPage:(id)sender
 {
     (void)sender;
     [previewView nextPage];
-    if ([previewView pageCount] > 0)
+    if ([previewView pageCount] > 0) {
+        [self syncEditorToPage:[previewView pageNumber] - 1];
         [self setStatus:[NSString stringWithFormat:@"Preview - page %d of %d",
                          [previewView pageNumber], [previewView pageCount]]];
+    }
 }
 
 - (void)previousPage:(id)sender
 {
     (void)sender;
     [previewView previousPage];
-    if ([previewView pageCount] > 0)
+    if ([previewView pageCount] > 0) {
+        [self syncEditorToPage:[previewView pageNumber] - 1];
         [self setStatus:[NSString stringWithFormat:@"Preview - page %d of %d",
                          [previewView pageNumber], [previewView pageCount]]];
+    }
 }
 
 - (void)zoomIn:(id)sender { (void)sender; [previewView zoomIn]; }
@@ -1857,20 +2041,16 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     (void)tbar;
     return [NSArray arrayWithObjects:
         @"AQXRecompile", @"AQXPrev", @"AQXNext", @"AQXSync", @"AQXCrop",
-        @"AQXZoom", NSToolbarSpaceItemIdentifier,
-        NSToolbarFlexibleSpaceItemIdentifier, nil];
+        @"AQXZoom", NSToolbarFlexibleSpaceItemIdentifier, nil];
 }
 
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)tbar
 {
     (void)tbar;
     return [NSArray arrayWithObjects:
-        @"AQXRecompile", NSToolbarSpaceItemIdentifier,
-        @"AQXPrev", NSToolbarSpaceItemIdentifier,
-        @"AQXNext", NSToolbarSpaceItemIdentifier,
-        @"AQXSync", NSToolbarSpaceItemIdentifier,
-        @"AQXCrop", NSToolbarSpaceItemIdentifier,
-        @"AQXZoom", nil];
+        @"AQXPrev", @"AQXNext", @"AQXCrop", @"AQXZoom",
+        NSToolbarFlexibleSpaceItemIdentifier,
+        @"AQXSync", @"AQXRecompile", nil];
 }
 
 - (NSToolbarItem *)toolbar:(NSToolbar *)tbar
@@ -1878,52 +2058,56 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
   willBeInsertedIntoToolbar:(BOOL)flag
 {
     NSToolbarItem *it;
+    AQXToolbarButton *btn;
+    NSImage *img;
+    NSString *cap;
+    NSString *tip;
+    SEL sel;
     (void)tbar;
     (void)flag;
     it = [[[NSToolbarItem alloc] initWithItemIdentifier:ident] autorelease];
     [it setPaletteLabel:ident];
     [it setTarget:self];
     if ([ident isEqualToString:@"AQXRecompile"]) {
-        [it setLabel:@"Recompile"];
-        [it setToolTip:@"Recompile preview (⌘B)"];
-        [it setImage:aqx_toolbar_icon(0, NO)];
-        [it setAction:@selector(compileDocument:)];
+        img = aqx_toolbar_icon(0, NO);
+        cap = @"Recompile"; tip = @"Recompile preview (Command+B)";
+        sel = @selector(compileDocument:);
     } else if ([ident isEqualToString:@"AQXPrev"]) {
-        [it setLabel:@"Previous"];
-        [it setToolTip:@"Previous page"];
-        [it setImage:aqx_toolbar_icon(1, NO)];
-        [it setAction:@selector(previousPage:)];
+        img = aqx_toolbar_icon(1, NO);
+        cap = @"Prev Page"; tip = @"Previous page";
+        sel = @selector(previousPage:);
     } else if ([ident isEqualToString:@"AQXNext"]) {
-        [it setLabel:@"Next"];
-        [it setToolTip:@"Next page"];
-        [it setImage:aqx_toolbar_icon(2, NO)];
-        [it setAction:@selector(nextPage:)];
+        img = aqx_toolbar_icon(2, NO);
+        cap = @"Next Page"; tip = @"Next page";
+        sel = @selector(nextPage:);
     } else if ([ident isEqualToString:@"AQXSync"]) {
-        [it setLabel:@"SyncTeX"];
-        [it setImage:aqx_toolbar_icon(3, synctexEnabled)];
-        [it setAction:@selector(toggleSyncTeX:)];
-        syncToolbarItem = it;
+        img = aqx_toolbar_icon(3, synctexEnabled);
+        cap = @"SyncTeX"; tip = @"Toggle SyncTeX";
+        sel = @selector(toggleSyncTeX:);
     } else if ([ident isEqualToString:@"AQXCrop"]) {
-        [it setLabel:@"Crop"];
-        [it setImage:aqx_toolbar_icon(4, NO)];
-        [it setAction:@selector(toggleCropToContent:)];
-        cropToolbarItem = it;
+        img = aqx_toolbar_icon(4, previewView && [previewView cropToContent]);
+        cap = @"Crop"; tip = @"Crop page to content";
+        sel = @selector(toggleCropToContent:);
     } else if ([ident isEqualToString:@"AQXZoom"]) {
-        zoomPopup = [[NSPopUpButton alloc]
-            initWithFrame:NSMakeRect(0.0f, 0.0f, 82.0f, 24.0f)
-                   pullsDown:NO];
-        [zoomPopup addItemsWithTitles:[NSArray arrayWithObjects:
-            @"Fit", @"50%", @"75%", @"100%", @"125%", @"150%", @"200%", nil]];
-        [zoomPopup setFont:[NSFont systemFontOfSize:11.0f]];
-        [zoomPopup setTarget:self];
-        [zoomPopup setAction:@selector(zoomPresetSelected:)];
-        [it setLabel:@"Zoom"];
-        [it setPaletteLabel:@"Zoom"];
-        [it setToolTip:@"Zoom preset"];
-        [it setView:zoomPopup];
-        [it setMinSize:NSMakeSize(82.0f, 24.0f)];
-        [it setMaxSize:NSMakeSize(96.0f, 26.0f)];
+        img = aqx_toolbar_icon(5, YES);
+        cap = @"Zoom"; tip = @"Zoom presets (Command+=, Command+-, Command+0)";
+        sel = @selector(zoomMenuClicked:);
+    } else {
+        return nil;
     }
+    btn = [[[AQXToolbarButton alloc] initWithImage:img
+                                            target:self action:sel] autorelease];
+    if ([btn respondsToSelector:@selector(setToolTip:)])
+        [btn setToolTip:tip];
+    [it setLabel:cap];
+    [it setToolTip:tip];
+    [it setView:btn];
+    [it setMinSize:NSMakeSize(76.0f, 34.0f)];
+    [it setMaxSize:NSMakeSize(76.0f, 34.0f)];
+    if ([ident isEqualToString:@"AQXSync"])
+        syncToolbarItem = it;
+    else if ([ident isEqualToString:@"AQXCrop"])
+        cropToolbarItem = it;
     return it;
 }
 
@@ -1933,25 +2117,46 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     return YES;
 }
 
-- (void)zoomPresetSelected:(id)sender
+- (void)zoomMenuClicked:(id)sender
 {
-    NSString *title;
-    (void)sender;
-    if (!zoomPopup || !previewView) return;
-    title = [zoomPopup titleOfSelectedItem];
-    if (!title) return;
-    if ([title isEqualToString:@"Fit"]) {
+    NSMenu *menu;
+    NSMenuItem *mi;
+    NSArray *titles;
+    int tags[7];
+    int i;
+    NSView *view = nil;
+    if ([sender isKindOfClass:[NSView class]]) view = (NSView *)sender;
+    menu = [[NSMenu alloc] initWithTitle:@"Zoom"];
+    titles = [NSArray arrayWithObjects:
+        @"Fit", @"50%", @"75%", @"100%", @"125%", @"150%", @"200%", nil];
+    tags[0] = 0; tags[1] = 50; tags[2] = 75; tags[3] = 100;
+    tags[4] = 125; tags[5] = 150; tags[6] = 200;
+    for (i = 0; i < (int)[titles count]; i++) {
+        mi = [[NSMenuItem alloc] initWithTitle:[titles objectAtIndex:i]
+                                       action:@selector(zoomMenuItemSelected:)
+                                keyEquivalent:@""];
+        [mi setTag:tags[i]];
+        [mi setTarget:self];
+        [menu addItem:mi];
+        [mi release];
+    }
+    if (view)
+        [NSMenu popUpContextMenu:menu withEvent:[NSApp currentEvent]
+                          forView:view];
+    [menu release];
+}
+
+- (void)zoomMenuItemSelected:(id)sender
+{
+    int tag = [sender tag];
+    if (!previewView) return;
+    if (tag == 0) {
         [previewView zoomToFit];
         [self setStatus:@"Zoom: fit page"];
     } else {
-        float pct = [title floatValue];
-        if (pct > 1.0f) {
-            [previewView setZoomFactor:pct / 100.0f];
-            [self setStatus:[NSString stringWithFormat:@"Zoom: %d%%",
-                                                      (int)pct]];
-        }
+        [previewView setZoomFactor:(float)tag / 100.0f];
+        [self setStatus:[NSString stringWithFormat:@"Zoom: %d%%", tag]];
     }
-    [self updateToolbarState];
 }
 
 - (void)toggleCropToContent:(id)sender

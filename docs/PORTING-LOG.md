@@ -2570,3 +2570,32 @@ a different incremental typesetter or unsound page-level reuse.
 - **Settings layout**: explanations sit above a dedicated centered Close
   button row; opening Settings focuses the Close button so Return closes
   when nothing else is focused.  Confirmed with Return key on the VM.
+
+### Step 64 - Retro Aqua toolbar, fit-width crop, page-sync navigation
+
+- **Toolbar rebuilt around classic glossy Aqua icons** (34 px circular gradient
+  orbs, deeper bottom shade + top gloss, muted steel-blue for navigation,
+  coral SyncTeX, sage crop, teal zoom).  Icons are fixed-width 76 px custom
+  cells with the native toolbar label drawn once beneath them (the earlier
+  custom caption duplicated the label and was removed), giving equal icon
+  spacing: Prev Page / Next Page / Crop / Zoom on the left, SyncTeX and
+  Recompile on the right.  Recompile's circular arrow tip now follows the
+  arc tangent; crop brackets pulled inside the orb.  Zoom is a magnifier
+  button that opens its preset menu directly (no toolbar update during the
+  zoom action, so icons no longer disappear).
+- **Crop fits width by default** (capped at 8x) and top-aligns content taller
+  than the viewport, so cropped pages use the full viewport width without
+  gray side columns.  "Fit Cropped Page to Width" (Cmd+Shift+W, View menu)
+  toggles between fit-width and fit-page crop; persisted with the crop flag.
+- **Lighter divider**: 12 px light-gray bar (0.77 with edge/highlight lines)
+  and a saturated red-orange marker with a white outline for stronger
+  contrast; remains fixed on the divider when zoomed/cropped.
+- **Prev/Next page sync with the editor cursor**: added
+  `synctex_page_first_line()` to find the topmost source line on a page from
+  the page's SyncTeX text records, wrapped as `aqx_sync_page_first_line()`.
+  When SyncTeX is enabled and fresh, Next/Prev Page move the editor caret to
+  the start of that line and scroll it into view; with SyncTeX disabled the
+  cursor is left untouched (verified on the VM: Next Page from multi.tex
+  moved the caret to line 5 "Second page beta.").  UI tooltips use plain
+  ASCII "Command+..." instead of the Unicode command glyph, which OS X 10.1
+  tooltips rendered as garbage.

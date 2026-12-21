@@ -25,6 +25,7 @@
     aqx_page_bitmap bitmap;
     void *image;
     BOOL cropToContent;
+    BOOL cropFitWidth;
     float viewBoxX0;
     float viewBoxY0;
     float viewBoxX1;
@@ -67,6 +68,7 @@
     float sharedZoom;
     BOOL sharedFit;
     BOOL sharedCrop;
+    BOOL sharedCropFitWidth;
     float sharedPanX;
     float sharedPanY;
     float sharedBoundsW;
@@ -88,6 +90,7 @@
 - (void)shutdown;
 - (int)pageCount;
 - (int)pageNumber;
+- (NSSize)pageSize;
 - (void)nextPage;
 - (void)previousPage;
 - (void)showPage:(int)page atPagePoint:(NSPoint)pt;
@@ -97,6 +100,8 @@
 - (void)setZoomFactor:(float)z;
 - (void)setCropToContent:(BOOL)flag;
 - (BOOL)cropToContent;
+- (void)setCropFitWidth:(BOOL)flag;
+- (BOOL)cropFitWidth;
 - (void)clearMarker;
 /* Marker y in the preview view's coordinate system. */
 - (BOOL)getMarkerScreenY:(float *)outY;
