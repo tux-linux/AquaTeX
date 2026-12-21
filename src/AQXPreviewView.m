@@ -50,6 +50,7 @@
 - (void)stopWorkerLocked;
 - (void)applyResult:(AQXPreviewResult *)res;
 - (void)updateMarkerOverlay;
+- (void)notifyPageChanged;
 - (void)releaseImage;
 @end
 
@@ -306,6 +307,7 @@
     imageRect = NSZeroRect;
     [self releaseImage];
     [self updateMarkerOverlay];
+    [self notifyPageChanged];
     [self setNeedsDisplay:YES];
 }
 
@@ -331,6 +333,13 @@
     id d = delegate;
     if (d && [d respondsToSelector:@selector(previewViewDidUpdateMarker:)])
         [(id<AQXPreviewViewDelegate>)d previewViewDidUpdateMarker:self];
+}
+
+- (void)notifyPageChanged
+{
+    id d = delegate;
+    if (d && [d respondsToSelector:@selector(previewViewDidChangePage:)])
+        [(id<AQXPreviewViewDelegate>)d previewViewDidChangePage:self];
 }
 
 - (void)clearMarker
@@ -403,6 +412,7 @@
     pageIndex = i;
     panX = panY = 0.0f;
     [self updateMarkerOverlay];
+    [self notifyPageChanged];
     [self invalidateRender];
 }
 
@@ -439,6 +449,7 @@
         panY = 0.0f;
         markerVisible = NO;
         [self updateMarkerOverlay];
+        [self notifyPageChanged];
         [self displayIfNeeded];
         [self scheduleRenderTarget:YES target:pt];
         return;
@@ -567,6 +578,7 @@
         markerVisible = NO;
     }
     [self updateMarkerOverlay];
+    [self notifyPageChanged];
     [self setNeedsDisplay:YES];
     [self displayIfNeeded];
 }
@@ -906,19 +918,23 @@
         if (image) {
             /* The bitmap already carries the white paper; paint only the
                thin shadow strips instead of filling the page twice. */
-            CGContextSetRGBFillColor(cg, 0.25f, 0.25f, 0.27f, 0.45f);
-            CGContextFillRect(cg, CGRectMake(
-                pageRect.origin.x + pageRect.size.width,
-                pageRect.origin.y - 3.0f, 3.0f, pageRect.size.height));
-            CGContextFillRect(cg, CGRectMake(
-                pageRect.origin.x + 3.0f, pageRect.origin.y - 3.0f,
-                pageRect.size.width, 3.0f));
+            if (!cropToContent) {
+                CGContextSetRGBFillColor(cg, 0.25f, 0.25f, 0.27f, 0.45f);
+                CGContextFillRect(cg, CGRectMake(
+                    pageRect.origin.x + pageRect.size.width,
+                    pageRect.origin.y - 3.0f, 3.0f, pageRect.size.height));
+                CGContextFillRect(cg, CGRectMake(
+                    pageRect.origin.x + 3.0f, pageRect.origin.y - 3.0f,
+                    pageRect.size.width, 3.0f));
+            }
         } else {
-            CGContextSetRGBFillColor(cg, 0.25f, 0.25f, 0.27f, 0.45f);
-            CGContextFillRect(cg, CGRectMake(pageRect.origin.x + 3.0f,
-                                             pageRect.origin.y - 3.0f,
-                                             pageRect.size.width,
-                                             pageRect.size.height));
+            if (!cropToContent) {
+                CGContextSetRGBFillColor(cg, 0.25f, 0.25f, 0.27f, 0.45f);
+                CGContextFillRect(cg, CGRectMake(pageRect.origin.x + 3.0f,
+                                                 pageRect.origin.y - 3.0f,
+                                                 pageRect.size.width,
+                                                 pageRect.size.height));
+            }
             CGContextSetRGBFillColor(cg, 1.0f, 1.0f, 1.0f, 1.0f);
             CGContextFillRect(cg, CGRectMake(pageRect.origin.x,
                                              pageRect.origin.y,

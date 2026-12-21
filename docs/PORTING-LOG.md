@@ -2634,3 +2634,45 @@ a different incremental typesetter or unsound page-level reuse.
   bounds guards to the page-line SyncTeX scan and page index check, and
   stress-tested repeated page turns plus crop toggles on the VM without a
   failure.
+
+### Step 66 - Toolbar press feedback, borderless crop, bottom pager, wrapped gutter, SyncTeX page fixes
+
+- **Toolbar pressed state**: `AQXToolbarButton` now dims its icon to 50% while
+  the mouse is held down and restores it on release; the menu-backed Zoom
+  button dims while opening its menu.  Released outside cancels the action.
+- **Crop mode is borderless**: the preview no longer paints the drop-shadow
+  strips around the page bitmap in crop mode (including the placeholder
+  frame before the first bitmap arrives), so cropping actually reclaims the
+  space.  The crop toolbar icon's corner brackets were inset and thinned so
+  they no longer touch the orb rim.
+- **Recompile icon**: circular arrow redrawn with the arrowhead at the top of
+  the arc, slightly wider and following the tangent.
+- **Bottom-right page selector**: removed "page N of M" from the Preview
+  status messages and added a dedicated pager at the right of the status
+  bar: flush left/right arrow caps drawn as classic Aqua/Mac OS 9 buttons
+  around an editable page-number field, followed by "of N".  The arrows
+  page and run inverse SyncTeX caret sync; typing a page number and pressing
+  Return jumps to that page.  Disabled arrows are grayed automatically.
+- **Status LED**: a small glossy round indicator at the left of the status
+  bar is red while compiling/pending/rendering and green when the preview
+  is up to date.
+- **Wrapped-line gutter**: line numbers are drawn only at the first visual
+  row of a logical line; continuation rows leave the gutter blank.
+- **SyncTeX page navigation hardening**:
+  - `synctex_page_first_line` now skips the shipout record (the line that
+    triggered the page break at the top of each page), which previously
+    returned a line from the next page on the big 25-page document.
+  - Added `synctex_page_line_position`; `aqx_sync_forward` first checks the
+    currently displayed page.  If the requested source line is also
+    rendered there (long paragraph continuing across a page break),
+    preview stays on the current page instead of jumping back to an
+    earlier occurrence ("behind").
+  - `syncEditorToPage` verifies the candidate line with forward SyncTeX and
+    scans a few continuation lines if needed so the caret lands on the
+    requested page.
+  - Added page-first-line assertions to `tests/test_compile_synctex.c`
+    (31 checks pass on the VM).
+- Tested on the Puma VM: settings/UI, borderless crop, toolbar press dim,
+  custom pager arrows and typed jump, wrapped-line gutter, 25-page SyncTeX
+  mapping for every page, and all 31 regression checks.  Deployed the final
+  build to VM and PowerBook.

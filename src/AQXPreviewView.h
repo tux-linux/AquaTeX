@@ -17,6 +17,7 @@
 @protocol AQXPreviewViewDelegate
 - (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error;
 - (void)previewViewDidUpdateMarker:(AQXPreviewView *)view;
+- (void)previewViewDidChangePage:(AQXPreviewView *)view;
 @end
 
 @interface AQXPreviewView : NSView
@@ -90,6 +91,7 @@
 - (void)shutdown;
 - (int)pageCount;
 - (int)pageNumber;
+- (void)setPageIndex:(int)i;
 - (NSSize)pageSize;
 - (void)nextPage;
 - (void)previousPage;

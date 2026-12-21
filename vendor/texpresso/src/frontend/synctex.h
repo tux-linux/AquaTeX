@@ -54,4 +54,11 @@ int synctex_page_first_line(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
                             unsigned page, const char *doc_name,
                             int *line, int *column);
 
+/* Topmost position of a specific source line on a page.  Returns 1 when
+   that page has content for the line (used to keep SyncTeX on the visible
+   page when a line or paragraph continues across a page break). */
+int synctex_page_line_position(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                               unsigned page, const char *doc_name, int line,
+                               int *x, int *y, int *column);
+
 #endif // SYNCTEX_H_

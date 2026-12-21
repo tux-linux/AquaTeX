@@ -60,6 +60,7 @@
     NSString *str;
     int number = 1;
     int i;
+    BOOL startOfLine;
     (void)rect;
 
     [[NSColor colorWithCalibratedWhite:0.93f alpha:1.0f] set];
@@ -92,6 +93,11 @@
     for (i = 0; i < (int)firstChar && i < (int)[str length]; i++)
         if ([str characterAtIndex:i] == '\n') number++;
     origin = [textView textContainerOrigin];
+    {
+        unsigned int startChar = [lm characterIndexForGlyphAtIndex:glyphIndex];
+        startOfLine = (startChar == 0 ||
+                       [str characterAtIndex:startChar - 1] == (unichar)'\n');
+    }
 
     while (glyphIndex < numGlyphs) {
         NSRect lineRect = [lm lineFragmentRectForGlyphAtIndex:glyphIndex
@@ -110,7 +116,7 @@
 
         p = [self convertPoint:NSMakePoint(0, lineRect.origin.y + origin.y)
                        fromView:textView];
-        if (p.y + lineRect.size.height >= -20.0f &&
+        if (startOfLine && p.y + lineRect.size.height >= -20.0f &&
             p.y <= bounds.size.height + 20.0f) {
             NSString *s = [NSString stringWithFormat:@"%d", number];
             NSDictionary *attrs = (number == currentLine) ? currentAttrs :
@@ -120,7 +126,12 @@
                                        p.y + 1.0f)
             withAttributes:attrs];
         }
-        if (hasNewline) number++;
+        if (hasNewline) {
+            number++;
+            startOfLine = YES;
+        } else {
+            startOfLine = NO;
+        }
         glyphIndex = NSMaxRange(lineGlyphs);
         if (p.y > bounds.size.height + 40.0f) break;
     }

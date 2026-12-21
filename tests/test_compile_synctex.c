@@ -86,6 +86,20 @@ static void check_forward(aqx_sync *sync, const char *label)
     }
     else
       printf("ok %s\n", what);
+    {
+      int fline = 0, fcol = 0;
+      int pret = aqx_sync_page_first_line(sync, cases[i].page, "multi.tex",
+                                          &fline, &fcol);
+      sprintf(what, "%s page %d first line %d", label, cases[i].page,
+              cases[i].line);
+      if (pret != 1 || fline != cases[i].line)
+      {
+        printf("FAIL %s (got ret=%d line=%d)\n", what, pret, fline);
+        failures++;
+      }
+      else
+        printf("ok %s\n", what);
+    }
   }
 }
 

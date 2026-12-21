@@ -20,6 +20,11 @@
     NSSplitView *splitView;
     NSTextField *statusField;
     NSView *statusBar;
+    NSView *compileIndicator;
+    NSTextField *pageField;
+    NSTextField *pageTotalLabel;
+    id pagePrevButton;
+    id pageNextButton;
     AQXLineNumberRulerView *lineRuler; /* owned by editorScroll */
     AQXCompletionController *completion;
     AQXErrorPanel *errorPanel;

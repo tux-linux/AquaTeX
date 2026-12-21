@@ -60,6 +60,20 @@ int aqx_sync_forward(aqx_sync *s, const char *path, int line,
   int p = -1, px = 0, py = 0;
   if (!s || !path || !path[0])
     return 0;
+  /* If the requested source line is also rendered on the page currently
+     shown, keep the preview on that page (continuation across a page
+     break) instead of jumping back to an earlier occurrence. */
+  if (current_page >= 0) {
+    int col = 0;
+    if (synctex_page_line_position(s->ctx, s->stx, s->buf,
+                                   (unsigned)current_page, path, line,
+                                   &px, &py, &col)) {
+      if (page) *page = current_page;
+      if (x) *x = (float)px * s->tex_scale;
+      if (y) *y = (float)py * s->tex_scale;
+      return 1;
+    }
+  }
   synctex_set_target(s->stx, current_page, path, line);
   if (!synctex_find_target(s->ctx, s->stx, s->buf, &p, &px, &py))
     return 0;

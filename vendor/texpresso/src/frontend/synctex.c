@@ -721,6 +721,7 @@ int synctex_page_first_line(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
   const char *base = doc_name;
   size_t base_len;
   int found = 0, best_y = 0, best_line = 0, best_col = 0;
+  int have_shipout = 0, shipout_tag = 0, shipout_line = 0;
   if (!stx || !buf || !doc_name || synctex_page_count(stx) <= (int)page)
     return 0;
   {
@@ -739,17 +740,29 @@ int synctex_page_first_line(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
     next = parse_line(ptr, &r);
     if (!next) break;
     ptr = next;
+    /* The first box on a page is the shipout location (the line that
+       triggered the page break), not the content at the top of the page.
+       Remember it so its records are ignored below. */
+    if (!have_shipout && (r.kind == STEX_ENTER_H || r.kind == STEX_ENTER_V)) {
+      have_shipout = 1;
+      shipout_tag = r.link.tag;
+      shipout_line = r.link.line;
+    }
     if ((r.kind == STEX_CURRENT || r.kind == STEX_KERN ||
          r.kind == STEX_GLUE || r.kind == STEX_MATH) &&
         r.link.tag > 0 && r.link.line > 0) {
       const char *fname = NULL;
-      int flen = get_input(buf, stx, r.link.tag - 1, &fname);
+      int flen, y;
+      if (have_shipout && r.link.tag == shipout_tag &&
+          r.link.line == shipout_line)
+        continue;
+      flen = get_input(buf, stx, r.link.tag - 1, &fname);
       if (flen >= (int)base_len &&
           memcmp(fname + flen - base_len, base, base_len) == 0 &&
           (flen == (int)base_len ||
            fname[flen - (int)base_len - 1] == '/' ||
            fname[flen - (int)base_len - 1] == '\\')) {
-        int y = r.point.y;
+        y = r.point.y;
         if (!found || y < best_y) {
           found = 1;
           best_y = y;
@@ -761,6 +774,71 @@ int synctex_page_first_line(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
   }
   if (!found) return 0;
   if (out_line) *out_line = best_line;
+  if (out_column) *out_column = best_col;
+  return 1;
+}
+
+int synctex_page_line_position(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                               unsigned page, const char *doc_name, int line,
+                               int *out_x, int *out_y, int *out_column)
+{
+  int bop, eop;
+  const uint8_t *ptr, *end;
+  struct record r;
+  const char *base = doc_name;
+  size_t base_len;
+  int found = 0, best_y = 0, best_x = 0, best_col = 0;
+  int have_shipout = 0, shipout_tag = 0, shipout_line = 0;
+  if (!stx || !buf || !doc_name || line <= 0 ||
+      page >= (unsigned)synctex_page_count(stx))
+    return 0;
+  {
+    const char *slash = strrchr(doc_name, '/');
+    if (slash) base = slash + 1;
+  }
+  base_len = strlen(base);
+  synctex_page_offset(ctx, stx, page, &bop, &eop);
+  if (bop < 0 || eop < bop || (size_t)eop > buf->len)
+    return 0;
+  ptr = &buf->data[bop];
+  end = &buf->data[eop];
+  for (;;) {
+    const uint8_t *next;
+    if (ptr >= end) break;
+    next = parse_line(ptr, &r);
+    if (!next) break;
+    ptr = next;
+    if (!have_shipout && (r.kind == STEX_ENTER_H || r.kind == STEX_ENTER_V)) {
+      have_shipout = 1;
+      shipout_tag = r.link.tag;
+      shipout_line = r.link.line;
+    }
+    if ((r.kind == STEX_CURRENT || r.kind == STEX_KERN ||
+         r.kind == STEX_GLUE || r.kind == STEX_MATH) &&
+        r.link.tag > 0 && r.link.line == line) {
+      const char *fname = NULL;
+      int flen;
+      if (have_shipout && r.link.tag == shipout_tag &&
+          r.link.line == shipout_line)
+        continue;
+      flen = get_input(buf, stx, r.link.tag - 1, &fname);
+      if (flen >= (int)base_len &&
+          memcmp(fname + flen - base_len, base, base_len) == 0 &&
+          (flen == (int)base_len ||
+           fname[flen - (int)base_len - 1] == '/' ||
+           fname[flen - (int)base_len - 1] == '\\')) {
+        if (!found || r.point.y < best_y) {
+          found = 1;
+          best_y = r.point.y;
+          best_x = r.point.x;
+          best_col = r.link.column;
+        }
+      }
+    }
+  }
+  if (!found) return 0;
+  if (out_x) *out_x = best_x;
+  if (out_y) *out_y = best_y;
   if (out_column) *out_column = best_col;
   return 1;
 }
