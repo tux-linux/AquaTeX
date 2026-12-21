@@ -729,6 +729,8 @@ int synctex_page_first_line(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
   }
   base_len = strlen(base);
   synctex_page_offset(ctx, stx, page, &bop, &eop);
+  if (bop < 0 || eop < bop || (size_t)eop > buf->len)
+    return 0;
   ptr = &buf->data[bop];
   end = &buf->data[eop];
   for (;;) {

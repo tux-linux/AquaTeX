@@ -1804,7 +1804,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     int line = 0, col = 0;
     if (!textView || !previewView || !synctexEnabled || loading) return;
     if (!syncState || syncStateStale || !filePath) return;
-    if (page < 0) return;
+    if (page < 0 || page >= [previewView pageCount]) return;
     docName = [filePath lastPathComponent];
     if (!docName) return;
     if (aqx_sync_page_first_line((aqx_sync *)syncState, page,

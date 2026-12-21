@@ -11,16 +11,40 @@
 - (void)closePanel:(id)sender;
 @end
 
+@interface AQXPrefsLabel : NSView
+{
+    NSString *text;
+}
+- (id)initWithFrame:(NSRect)frame text:(NSString *)t;
+@end
+@implementation AQXPrefsLabel
+- (id)initWithFrame:(NSRect)frame text:(NSString *)t
+{
+    self = [super initWithFrame:frame];
+    if (self) text = [t copy];
+    return self;
+}
+- (void)dealloc
+{
+    [text release];
+    [super dealloc];
+}
+- (void)drawRect:(NSRect)dirty
+{
+    NSDictionary *a = [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSFont systemFontOfSize:12.0f], NSFontAttributeName,
+        [NSColor controlTextColor], NSForegroundColorAttributeName, nil];
+    NSSize sz = [text sizeWithAttributes:a];
+    NSPoint p = NSMakePoint(NSWidth([self bounds]) - sz.width,
+                            (NSHeight([self bounds]) - sz.height) / 2.0f);
+    [text drawAtPoint:p withAttributes:a];
+    (void)dirty;
+}
+@end
+
 static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
 {
-    NSTextField *l = [[NSTextField alloc] initWithFrame:frame];
-    [l setStringValue:text];
-    [l setEditable:NO];
-    [l setSelectable:NO];
-    [l setBezeled:NO];
-    [l setDrawsBackground:NO];
-    [l setFont:[NSFont systemFontOfSize:12.0f]];
-    [l setAlignment:NSRightTextAlignment];
+    AQXPrefsLabel *l = [[AQXPrefsLabel alloc] initWithFrame:frame text:text];
     [cv addSubview:l];
     [l release];
 }
@@ -44,7 +68,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
 - (id)initWithController:(AQXMainWindowController *)c
 {
     NSWindow *w;
-    NSRect frame = NSMakeRect(0, 0, 420, 372);
+    NSRect frame = NSMakeRect(0, 0, 440, 352);
     w = [[NSWindow alloc] initWithContentRect:frame
                                      styleMask:(NSTitledWindowMask | NSClosableWindowMask)
                                        backing:NSBackingStoreBuffered
@@ -70,8 +94,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     NSView *cv = [[self window] contentView];
     NSButton *closeBtn;
 
-    aqx_add_label(cv, @"Font:", NSMakeRect(20, 316, 100, 20));
-    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 312, 260, 26)
+    aqx_add_label(cv, @"Font:", NSMakeRect(8, 312, 108, 26));
+    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(126, 312, 270, 26)
                                             pullsDown:NO];
     {
         NSArray *families = [[NSFontManager sharedFontManager] availableFontFamilies];
@@ -96,40 +120,46 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:fontPopup];
     [fontPopup release];
 
-    aqx_add_label(cv, @"Size:", NSMakeRect(20, 280, 100, 20));
-    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 276, 90, 26)];
+    aqx_add_label(cv, @"Size:", NSMakeRect(8, 278, 108, 26));
+    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 278, 90, 26)];
     {
         NSArray *sizes = [NSArray arrayWithObjects:@"9",@"10",@"11",@"12",@"13",@"14",@"16",@"18",@"20",@"24",nil];
         [sizeCombo addItemsWithObjectValues:sizes];
     }
+    [sizeCombo setEditable:YES];
+    [sizeCombo setCompletes:NO];
     [sizeCombo setTarget:self];
     [sizeCombo setAction:@selector(applyLive:)];
     [cv addSubview:sizeCombo];
     [sizeCombo release];
 
-    aqx_add_label(cv, @"Line spacing:", NSMakeRect(20, 244, 100, 20));
-    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 240, 90, 26)];
+    aqx_add_label(cv, @"Line spacing:", NSMakeRect(8, 244, 108, 26));
+    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 244, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0",@"1",@"2",@"3",@"4",@"6",@"8",nil];
         [lineSpacingCombo addItemsWithObjectValues:vals];
     }
+    [lineSpacingCombo setEditable:YES];
+    [lineSpacingCombo setCompletes:NO];
     [lineSpacingCombo setTarget:self];
     [lineSpacingCombo setAction:@selector(applyLive:)];
     [cv addSubview:lineSpacingCombo];
     [lineSpacingCombo release];
 
-    aqx_add_label(cv, @"Indent width:", NSMakeRect(20, 208, 100, 20));
-    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 206, 90, 26)];
+    aqx_add_label(cv, @"Indent width:", NSMakeRect(8, 210, 108, 26));
+    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 210, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"2", @"4", @"8", nil];
         [indentCombo addItemsWithObjectValues:vals];
     }
+    [indentCombo setEditable:YES];
+    [indentCombo setCompletes:NO];
     [indentCombo setTarget:self];
     [indentCombo setAction:@selector(applyLive:)];
     [cv addSubview:indentCombo];
     [indentCombo release];
 
-    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(130, 168, 200, 20)];
+    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(126, 177, 220, 20)];
     [wrapCheck setButtonType:NSSwitchButton];
     [wrapCheck setTitle:@"Wrap lines"];
     [wrapCheck setTarget:self];
@@ -137,25 +167,29 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:wrapCheck];
     [wrapCheck release];
 
-    aqx_add_label(cv, @"Idle delay (s):", NSMakeRect(20, 128, 100, 20));
-    idleDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 126, 90, 26)];
+    aqx_add_label(cv, @"Idle delay (s):", NSMakeRect(8, 144, 108, 26));
+    idleDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 144, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.02", @"0.05", @"0.1",
                                                   @"0.15", @"0.25", @"0.4", @"0.6", @"1", nil];
         [idleDebounceCombo addItemsWithObjectValues:vals];
     }
+    [idleDebounceCombo setEditable:YES];
+    [idleDebounceCombo setCompletes:NO];
     [idleDebounceCombo setTarget:self];
     [idleDebounceCombo setAction:@selector(applyLive:)];
     [cv addSubview:idleDebounceCombo];
     [idleDebounceCombo release];
 
-    aqx_add_label(cv, @"Typing delay (s):", NSMakeRect(20, 92, 100, 20));
-    typingDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 90, 90, 26)];
+    aqx_add_label(cv, @"Typing delay (s):", NSMakeRect(8, 110, 108, 26));
+    typingDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 110, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.05", @"0.1", @"0.2",
                                                   @"0.25", @"0.35", @"0.4", @"0.6", @"1", nil];
         [typingDebounceCombo addItemsWithObjectValues:vals];
     }
+    [typingDebounceCombo setEditable:YES];
+    [typingDebounceCombo setCompletes:NO];
     [typingDebounceCombo setTarget:self];
     [typingDebounceCombo setAction:@selector(applyLive:)];
     [cv addSubview:typingDebounceCombo];
@@ -167,12 +201,12 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
         [typingDebounceCombo setToolTip:
             @"Seconds to wait after rapid typing pauses before compiling (default 0.35)."];
     aqx_add_hint(cv, @"Idle: wait before compiling an isolated edit.",
-                 NSMakeRect(20, 66, 380, 14));
+                 NSMakeRect(20, 78, 400, 14));
     aqx_add_hint(cv, @"Typing: pause required after rapid edits.",
-                 NSMakeRect(20, 52, 380, 14));
+                 NSMakeRect(20, 64, 400, 14));
 
     /* Compile debounce values are edited above the Close button. */
-    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(165, 12, 90, 28)];
+    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(330, 14, 90, 28)];
     [closeBtn setTitle:@"Close"];
     [closeBtn setBezelStyle:NSRoundedBezelStyle];
     [closeBtn setTarget:self];

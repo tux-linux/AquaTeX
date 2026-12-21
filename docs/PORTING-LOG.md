@@ -2599,3 +2599,38 @@ a different incremental typesetter or unsound page-level reuse.
   moved the caret to line 5 "Second page beta.").  UI tooltips use plain
   ASCII "Command+..." instead of the Unicode command glyph, which OS X 10.1
   tooltips rendered as garbage.
+
+### Step 65 - Toolbar polish, fit-width crop toggle, page-sync inverse, prefs layout
+
+- **Toolbar final polish**: all items use 76 px wide custom cells so icon
+  centers are equally spaced with one native caption under each (the extra
+  custom caption that caused duplicate labels was removed).  Prev Page /
+  Next Page / Crop / Zoom sit on the left; SyncTeX / Recompile on the right.
+  Icons are crisp 34 px classic glossy Aqua orbs with subtler steel-blue,
+  coral, sage and teal gradients; the recompile arrow tip now follows the arc
+  tangent, crop brackets are smaller, and Zoom is a magnifier button whose
+  click opens the preset menu (Fit/50/75/100/125/150/200%) without touching
+  toolbar items, so icons no longer disappear on zoom changes.  Tooltips use
+  plain ASCII "Command+..." because 10.1 rendered the Unicode glyph as junk.
+- **Crop fits width by default** (max 8x, top-aligned when taller than the
+  viewport) with a View menu toggle "Fit Cropped Page to Width"
+  (Cmd+Shift+W) persisted in `AQXPreviewCropFitWidth`.
+- **Prev/Next page follows SyncTeX into the editor**:
+  `synctex_page_first_line()` scans the page's SyncTeX text records and picks
+  the topmost record matching the root document; Next/Prev Page moves the
+  editor caret to that line's start and scrolls it into view.  Only active
+  when SyncTeX is enabled and fresh; disabled leaves the caret alone.  Added
+  page-offset bounds checking in this scan.
+- **Gutter**: 12 px light-gray divider with a red-orange marker outlined in
+  white.
+- **Settings layout mirrors AquaTerm**: right-aligned custom labels in a
+  fixed 108 px column, controls on identical 26 px rows at x=126, 440 px
+  window, hints above a dedicated bottom row with the Close button
+  right-aligned, and equal top/bottom padding.  Enter still closes when
+  nothing else is focused.
+- **Crop crash report**: one "unexpectedly quit" was reported after page
+  turns + Crop but could not be reproduced afterwards (no crash report
+  generated).  Reviewed the bbox device bounds and worker paths, added
+  bounds guards to the page-line SyncTeX scan and page index check, and
+  stress-tested repeated page turns plus crop toggles on the VM without a
+  failure.
