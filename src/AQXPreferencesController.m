@@ -215,13 +215,13 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
             @"Seconds to wait after typing pauses before refreshing completion suggestions (default 0.12)."];
     if ([idleDebounceCombo respondsToSelector:@selector(setToolTip:)])
         [idleDebounceCombo setToolTip:
-            @"Seconds to wait after an isolated edit before compiling (default 0.05)."];
+            @"Seconds to wait after an isolated edit before compiling (default 0.05; 0 = immediate)."];
     if ([typingDebounceCombo respondsToSelector:@selector(setToolTip:)])
         [typingDebounceCombo setToolTip:
-            @"Seconds to wait after rapid typing pauses before compiling (default 0.35)."];
-    aqx_add_hint(cv, @"Idle: wait before compiling an isolated edit.",
+            @"Seconds to wait after rapid typing pauses before compiling (default 0.35; 0 = immediate live typing)."];
+    aqx_add_hint(cv, @"Idle: wait before compiling an isolated edit (0 = immediate).",
                  NSMakeRect(20, 78, 400, 14));
-    aqx_add_hint(cv, @"Typing: pause required after rapid edits.",
+    aqx_add_hint(cv, @"Typing: pause after rapid edits (set both to 0 for live typing).",
                  NSMakeRect(20, 64, 400, 14));
     aqx_add_hint(cv, @"Completion: pause before refreshing suggestions.",
                  NSMakeRect(20, 50, 400, 14));

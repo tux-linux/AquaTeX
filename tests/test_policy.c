@@ -57,6 +57,21 @@ int main(void)
     check(d > 0.349f && d < 0.351f,
           "fast typing keeps base typing delay");
 
+    d = aqx_effective_compile_delay(1, 0.0f, 0.0f, 2.0f, 0.5f);
+    check(d == 0.0f,
+          "zero delays stay immediate despite key cadence and slow compile");
+
+    d = aqx_effective_compile_delay(0, 0.0f, 0.0f, 2.0f, 0.0f);
+    check(d == 0.0f,
+          "zero idle and typing delays are immediate even after slow compile");
+
+    d = aqx_typing_delay_for_gap(0.0f, 0.5f);
+    check(d == 0.0f, "zero typing delay disables gap scaling");
+
+    d = aqx_effective_compile_delay(0, 0.05f, 0.0f, 2.0f, 0.0f);
+    check(d > 0.049f && d < 0.051f,
+          "zero typing delay keeps configured idle delay for isolated edits");
+
     check(aqx_engine_child_nice_value() == 15,
           "engine child nice value is background priority");
 

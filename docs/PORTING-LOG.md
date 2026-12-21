@@ -3213,3 +3213,26 @@ a different incremental typesetter or unsound page-level reuse.
   `\right)` produces exactly `\left(x\right)` with no stray auto-inserted
   parenthesis.  Puma 10.1 build + 63 tests pass; Tiger app rebuilt and
   installed to `~/Applications/AquaTeX.app`.
+
+### Step 85 - True zero-delay live typing (fast G4/Tiger setting)
+
+- **Problem**: setting both Idle delay and Typing delay to `0` in Settings
+  still produced an effective 0.9 s+ pause because the adaptive cadence policy
+  ignored the explicit zero: `aqx_typing_delay_for_gap()` scaled to
+  `1.5 * last_key_gap` (up to 1 s) whenever typing, and the slow-compile rule
+  (last compile >0.9 s) raised any lower delay to that typing target.
+- **Fix**: `aqx_typing_delay_for_gap()` now treats `typing_seconds <= 0` as an
+  explicit immediate/live mode and returns 0 without gap scaling;
+  `aqx_effective_compile_delay()` consequently returns 0 for zero typing delay
+  even after a slow compile.  Settings tooltips/hints document that setting
+  both Idle and Typing delays to 0 enables live typing (immediate compile
+  dispatch; edits arriving during a compile coalesce into one follow-up
+  compile as soon as it finishes).  Default 0.05/0.35 adaptive behavior is
+  unchanged for non-zero values.
+- **Tests**: added four policy checks (zero delays remain immediate despite
+  key cadence/slow compile, zero typing disables gap scaling, zero typing
+  keeps configured idle delay for isolated edits).  Total **67** checks pass.
+- **Tiger verification**: with user defaults
+  `AQXIdleDebounceSeconds = 0` and `AQXTypingDebounceSeconds = 0`, a typed
+  edit produced `Preview ready (0.14 s)` on the 1.5 GHz G4.  Tiger app rebuilt
+  and installed to `~/Applications/AquaTeX.app` (preserving format cache).

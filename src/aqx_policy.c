@@ -7,7 +7,7 @@ float aqx_typing_delay_for_gap(float typing_seconds,
                                float last_edit_gap_seconds)
 {
     float d, scaled;
-    if (typing_seconds < 0.0f) typing_seconds = 0.0f;
+    if (typing_seconds <= 0.0f) return 0.0f; /* explicit immediate/live mode */
     d = typing_seconds;
     if (last_edit_gap_seconds > 0.0f) {
         scaled = last_edit_gap_seconds * 1.5f;
