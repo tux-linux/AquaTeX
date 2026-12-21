@@ -3257,6 +3257,10 @@ a different incremental typesetter or unsound page-level reuse.
   launches AquaTeX with the file loaded; Mac OS X 10.1 builds its
   `~/Library/Preferences/LSApplications` cache at login/logout, so a newly
   installed bundle needs a logout/login before Finder Open With reflects it.
+  On the PowerBook, a copy in `/Applications` was additionally needed: copying
+  the bundle there triggered LaunchServices' rescan (took ~3 minutes after the
+  copy), after which `open /tmp/assoc-test.tex` launched
+  `/Applications/AquaTeX.app` with the file loaded.
 - **Deployment**: rebuilt and installed the Puma 10.1 app on the Titanium
   PowerBook G4 550 MHz at `192.168.1.103` via `scripts/deploy-ppc.sh`
   (`~/Applications/AquaTeX.app`).  First preview of a tiny document after a
