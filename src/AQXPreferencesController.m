@@ -8,6 +8,7 @@
 - (void)buildUI;
 - (void)syncFromDefaults;
 - (void)applyLive:(id)sender;
+- (void)resetDefaults:(id)sender;
 - (void)closePanel:(id)sender;
 @end
 
@@ -93,6 +94,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
 {
     NSView *cv = [[self window] contentView];
     NSButton *closeBtn;
+    NSButton *resetBtn;
 
     aqx_add_label(cv, @"Font:", NSMakeRect(8, 346, 108, 26));
     fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(126, 346, 270, 26)
@@ -224,7 +226,16 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     aqx_add_hint(cv, @"Completion: pause before refreshing suggestions.",
                  NSMakeRect(20, 50, 400, 14));
 
-    /* Compile debounce values are edited above the Close button. */
+    /* Reset Defaults and Close share the bottom row. */
+    resetBtn = [[NSButton alloc] initWithFrame:NSMakeRect(188, 14, 132, 28)];
+    [resetBtn setTitle:@"Reset Defaults"];
+    [resetBtn setBezelStyle:NSRoundedBezelStyle];
+    [resetBtn setTarget:self];
+    [resetBtn setAction:@selector(resetDefaults:)];
+    [resetBtn setToolTip:@"Restore default font, wrapping and delay settings"];
+    [cv addSubview:resetBtn];
+    [resetBtn release];
+
     closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(330, 14, 90, 28)];
     [closeBtn setTitle:@"Close"];
     [closeBtn setBezelStyle:NSRoundedBezelStyle];
@@ -314,6 +325,23 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [d setFloat:completionDelay forKey:@"AQXCompletionDelaySeconds"];
     [d synchronize];
 
+    [controller applyPreferences];
+}
+
+- (void)resetDefaults:(id)sender
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    (void)sender;
+    [d removeObjectForKey:@"AQXFontName"];
+    [d removeObjectForKey:@"AQXFontSize"];
+    [d removeObjectForKey:@"AQXLineSpacing"];
+    [d removeObjectForKey:@"AQXIndentWidth"];
+    [d removeObjectForKey:@"AQXWrapLines"];
+    [d removeObjectForKey:@"AQXIdleDebounceSeconds"];
+    [d removeObjectForKey:@"AQXTypingDebounceSeconds"];
+    [d removeObjectForKey:@"AQXCompletionDelaySeconds"];
+    [d synchronize];
+    [self syncFromDefaults];
     [controller applyPreferences];
 }
 

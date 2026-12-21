@@ -2844,3 +2844,12 @@ a different incremental typesetter or unsound page-level reuse.
   tools; their findings are recorded in Steps 60-70 above.  Reusable
   headless probes already live in `tools/` (`compile-test.c`,
   `compile-vary-test.c`, `sync-test.c`, `xdv-render.c`, `cgpdf-render.c`).
+
+### Step 72 - Reset Defaults button in Settings
+
+- Added a native **Reset Defaults** button on the bottom row of Settings
+  (left of Close, widened so the full label renders in Puma's rounded
+  bezel).  It removes the stored font/size/spacing/indent/wrap/idle/typing/
+  completion keys from `NSUserDefaults`, synchronizes, reloads the controls
+  from defaults and re-applies settings live.  Close remains the default
+  Return-key button.
