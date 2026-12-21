@@ -17,6 +17,9 @@
     NSArray *errors;
     NSString *logText;
     int mode; /* 0 = TeX errors, 1 = build log */
+    BOOL errorsScrollerShown;
+    BOOL logScrollerShown;
+    BOOL inPanelLayout;
     id target;       /* not retained */
     SEL jumpAction;
 }

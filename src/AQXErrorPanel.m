@@ -118,6 +118,9 @@
     mode = 0;
     errors = [[NSArray alloc] init];
     logText = [@"" retain];
+    errorsScrollerShown = YES;
+    logScrollerShown = YES;
+    inPanelLayout = NO;
     [self setAutoresizingMask:(NSViewWidthSizable | NSViewMaxYMargin)];
 
     tabView = [[AQXTabView alloc] initWithFrame:[self bounds]];
@@ -254,18 +257,31 @@
 
 - (void)layoutTable
 {
-    NSSize ccs;
-    float th;
-    if (!scroll || !table) return;
-    ccs = [[scroll contentView] bounds].size;
-    if (ccs.width < 1.0f) ccs.width = [scroll bounds].size.width;
-    if (ccs.height < 1.0f) ccs.height = [scroll bounds].size.height;
-    if (ccs.width < 1.0f) ccs.width = 1.0f;
-    if (ccs.height < 1.0f) ccs.height = 1.0f;
-    th = (float)[errors count] * 17.0f + 2.0f;
-    if (th < ccs.height) th = ccs.height;
-    [table setFrame:NSMakeRect(0.0f, 0.0f, ccs.width, th)];
-    [scroll reflectScrolledClipView:[scroll contentView]];
+    int pass;
+    if (!scroll || !table || inPanelLayout) return;
+    inPanelLayout = YES;
+    for (pass = 0; pass < 2; pass++) {
+        NSSize ccs;
+        float contentH, th;
+        BOOL need;
+        ccs = [[scroll contentView] bounds].size;
+        if (ccs.width < 1.0f) ccs.width = [scroll bounds].size.width;
+        if (ccs.height < 1.0f) ccs.height = [scroll bounds].size.height;
+        if (ccs.width < 1.0f) ccs.width = 1.0f;
+        if (ccs.height < 1.0f) ccs.height = 1.0f;
+        contentH = (float)[errors count] * 17.0f + 2.0f;
+        need = contentH > ccs.height + 0.5f;
+        if (need != errorsScrollerShown) {
+            errorsScrollerShown = need;
+            [scroll setHasVerticalScroller:need];
+            continue;
+        }
+        th = contentH < ccs.height ? ccs.height : contentH;
+        [table setFrame:NSMakeRect(0.0f, 0.0f, ccs.width, th)];
+        [scroll reflectScrolledClipView:[scroll contentView]];
+        break;
+    }
+    inPanelLayout = NO;
 }
 
 - (void)pageViewDidResize:(id)view
@@ -277,24 +293,36 @@
 
 - (void)layoutLog
 {
-    NSSize cs;
-    float lw, minH, need;
-    NSTextContainer *tc;
-    NSLayoutManager *lm;
-    NSRect used;
-    if (!logScroll || !logView) return;
-    cs = [logScroll contentSize];
-    lw = cs.width > 16.0f ? cs.width : 1.0f;
-    minH = cs.height > 1.0f ? cs.height : 1.0f;
-    [logView setFrameSize:NSMakeSize(lw, minH)];
-    tc = [logView textContainer];
-    [tc setContainerSize:NSMakeSize(lw > 8.0f ? lw - 8.0f : 1.0f, 1000000.0f)];
-    lm = [logView layoutManager];
-    [lm glyphRangeForTextContainer:tc];
-    used = [lm usedRectForTextContainer:tc];
-    need = used.size.height + 8.0f;
-    if (need < minH) need = minH;
-    [logView setFrameSize:NSMakeSize(lw, need)];
+    int pass;
+    if (!logScroll || !logView || inPanelLayout) return;
+    inPanelLayout = YES;
+    for (pass = 0; pass < 2; pass++) {
+        NSSize cs;
+        float lw, minH, contentH;
+        BOOL need;
+        NSTextContainer *tc;
+        NSLayoutManager *lm;
+        NSRect used;
+        cs = [logScroll contentSize];
+        lw = cs.width > 16.0f ? cs.width : 1.0f;
+        minH = cs.height > 1.0f ? cs.height : 1.0f;
+        [logView setFrameSize:NSMakeSize(lw, minH)];
+        tc = [logView textContainer];
+        [tc setContainerSize:NSMakeSize(lw > 8.0f ? lw - 8.0f : 1.0f, 1000000.0f)];
+        lm = [logView layoutManager];
+        [lm glyphRangeForTextContainer:tc];
+        used = [lm usedRectForTextContainer:tc];
+        contentH = used.size.height + 8.0f;
+        need = contentH > minH + 0.5f;
+        if (need != logScrollerShown) {
+            logScrollerShown = need;
+            [logScroll setHasVerticalScroller:need];
+            continue;
+        }
+        [logView setFrameSize:NSMakeSize(lw, contentH < minH ? minH : contentH)];
+        break;
+    }
+    inPanelLayout = NO;
 }
 
 - (void)setFrame:(NSRect)frameRect

@@ -2799,3 +2799,20 @@ a different incremental typesetter or unsound page-level reuse.
   Build Log tab when the panel is hidden.
 - **Panel top padding**: reduced by 3 px (8 px visual gap down to ~5 px)
   while leaving the bottom padding/shadow clearance unchanged.
+
+### Step 70 - Hide unused scrollbars and SyncTeX gutter when disabled
+
+- **Editor scrollbar auto-hide**: `updateEditorScrollerVisibility` measures
+  the laid-out text height against the scroll view viewport and toggles
+  `hasVerticalScroller:` off when everything fits, giving the saved width
+  back to the wrapped text.  Runs on load/new/format, wrap changes, split
+  resize, window layout and after the typing highlight timer settles.
+- **Errors/Build Log scrollbars auto-hide**: the panel's error table and
+  build-log text view compute whether their content exceeds the tab
+  viewport and remove the vertical scroller when not needed (and restore it
+  when content/panel size requires scrolling).  No more empty scrollbar
+  tracks in short panels.
+- **Right SyncTeX gutter removed when SyncTeX is off**: the 12 px gutter is
+  only laid out while SyncTeX is enabled; toggling SyncTeX off relayouts
+  the split view so the preview uses the full width, and marker updates are
+  suppressed while disabled.  Toggling it back restores the gutter/marker.

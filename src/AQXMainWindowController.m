@@ -455,6 +455,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)layoutViews;
 - (void)applyEditorWrapConfiguration;
 - (void)syncEditorWidth;
+- (void)updateEditorScrollerVisibility;
+- (BOOL)editorNeedsVerticalScroller;
 - (void)stopFormatWaitTimer;
 - (void)formatWaitTick:(NSTimer *)timer;
 - (void)updateTitle;
@@ -1290,6 +1292,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 
     editorScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 390, 658)];
     [editorScroll setHasVerticalScroller:YES];
+    editorScrollerShown = YES;
     [editorScroll setHasHorizontalScroller:NO];
     [editorScroll setBorderType:NSNoBorder];
     [editorScroll setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
@@ -1432,7 +1435,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     float statusH = 22.0f;
     float panelH = errorPanelVisible ? 200.0f : 0.0f;
     float splitH;
-    float gutterW = 12.0f, dividerH = errorPanelVisible ? 6.0f : 0.0f;
+    float gutterW = synctexEnabled ? 12.0f : 0.0f;
+    float dividerH = errorPanelVisible ? 6.0f : 0.0f;
     if (!window) return;
     content = [window contentView];
     b = [content bounds];
@@ -1448,10 +1452,12 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [splitView setFrame:NSMakeRect(0, statusH + panelH + dividerH,
                                    b.size.width - gutterW, splitH)];
     [splitView adjustSubviews];
-    if (markerGutter)
+    if (markerGutter) {
         [markerGutter setFrame:NSMakeRect(b.size.width - gutterW,
                                           statusH + panelH + dividerH,
                                           gutterW, splitH)];
+        [markerGutter setNeedsDisplay:YES];
+    }
     [self syncEditorWidth];
     if (errorPanel)
         [errorPanel setFrame:NSMakeRect(0, statusH, b.size.width, panelH)];
@@ -1461,6 +1467,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     if (statusBar)
         [statusBar setFrame:NSMakeRect(0, 0, b.size.width, statusH)];
     [self layoutStatusBarItems];
+    [self updateEditorScrollerVisibility];
 }
 
 - (void)layoutStatusBarItems
@@ -1535,6 +1542,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     }
     [textView setEditorWrapsLines:wrapLines font:[textView font]];
     [self syncEditorWidth];
+    [self updateEditorScrollerVisibility];
     [textView setNeedsDisplay:YES];
 }
 
@@ -1568,6 +1576,37 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     }
 }
 
+- (BOOL)editorNeedsVerticalScroller
+{
+    NSLayoutManager *lm;
+    NSTextContainer *tc;
+    NSRect used;
+    float contentH, visH;
+    if (!editorScroll || !textView) return NO;
+    lm = [textView layoutManager];
+    tc = [textView textContainer];
+    if (!lm || !tc) return NO;
+    [lm glyphRangeForTextContainer:tc];
+    used = [lm usedRectForTextContainer:tc];
+    contentH = used.size.height +
+               2.0f * [textView textContainerInset].height + 2.0f;
+    visH = [[editorScroll contentView] bounds].size.height;
+    return contentH > visH + 0.5f;
+}
+
+- (void)updateEditorScrollerVisibility
+{
+    int guard;
+    if (!editorScroll || !textView) return;
+    for (guard = 0; guard < 2; guard++) {
+        BOOL need = [self editorNeedsVerticalScroller];
+        if (need == editorScrollerShown) break;
+        editorScrollerShown = need;
+        [editorScroll setHasVerticalScroller:need];
+        [self syncEditorWidth];
+    }
+}
+
 - (float)splitView:(NSSplitView *)sender
     constrainMinCoordinate:(float)proposedMin
                ofSubviewAt:(int)offset
@@ -1596,6 +1635,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     if (inSplitResize) return;
     inSplitResize = YES;
     [self syncEditorWidth];
+    [self updateEditorScrollerVisibility];
     if (lineRuler) [lineRuler setNeedsDisplay:YES];
     [self refreshEditorDecorations];
     inSplitResize = NO;
@@ -1926,6 +1966,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     (void)timer;
     highlightTimer = nil;
     if (!loading) {
+        [self updateEditorScrollerVisibility];
         [self refreshEditorDecorations];
         if (pendingCaretScroll && textView) {
             pendingCaretScroll = NO;
@@ -2149,6 +2190,10 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     float y;
     if (!markerGutter) return;
+    if (!synctexEnabled) {
+        [(AQXMarkerGutterView *)markerGutter setMarkerVisible:NO y:0.0f];
+        return;
+    }
     if ([view getMarkerScreenY:&y]) {
         NSPoint pt = [view convertPoint:NSMakePoint(0.0f, y)
                                  toView:markerGutter];
@@ -2411,6 +2456,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self clearErrors];
     [lineRuler setCurrentLine:1];
     [self refreshEditorDecorations];
+    [self updateEditorScrollerVisibility];
     [self noteRecentFile:path];
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [path copy];
@@ -2457,6 +2503,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self clearErrors];
     [lineRuler setCurrentLine:1];
     [self refreshEditorDecorations];
+    [self updateEditorScrollerVisibility];
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [filePath copy];
     [self setStatus:@"New document"];
@@ -2835,6 +2882,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
                  selection:newSel];
     [self updateCurrentLine];
     [self refreshEditorDecorations];
+    [self updateEditorScrollerVisibility];
     [self setStatus:@"Document formatted"];
 }
 
@@ -3138,6 +3186,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         syncStateStale = YES;
         [previewView clearMarker];
     }
+    [self layoutViews];
     [self updateToolbarState];
     [self setStatus:synctexEnabled ? @"SyncTeX on" : @"SyncTeX off"];
     if (synctexEnabled) [self compileDocument:nil];

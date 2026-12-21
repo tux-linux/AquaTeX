@@ -42,6 +42,7 @@
     BOOL untitled;
     BOOL dirty;
     BOOL wrapLines;
+    BOOL editorScrollerShown;
     int indentWidth;
     float editorFontSize;
     float editorLineSpacing;
