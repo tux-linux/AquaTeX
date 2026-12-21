@@ -1,0 +1,203 @@
+# Building AquaTeX
+
+AquaTeX builds natively on Mac OS X 10.1 (Puma) PowerPC hosts (VM, G3 iMac,
+PowerBook) and can also be cross-deployed from a modern Mac over SSH.  The
+build is self-contained: it needs no Git on the 10.1 host.
+
+## Requirements
+
+On the 10.1 build/run host:
+
+- Mac OS X 10.1 with the stock developer tools (`cc` 2.95.2, headers,
+  frameworks).  AquaTeX uses stock `cc` for Objective-C and final linking.
+- The Puma build toolchain archive: GCC 3.3.6 + FreeType 2.6.5 + headers/libs
+  (`aqx-toolchain-darwin10.1-ppc.tgz`).  Only `build.sh` and native tests need
+  it; the installed app does not.
+- About 200 MB of free disk space while building/packaging.
+
+For a complete running app, also stage:
+
+- the `texpresso-xetex` engine binary (PPC 10.1 build), and
+- the staged TeX Live subset (`texmf`).
+
+On the modern Mac used to prepare/deploy:
+
+- Git to check out AquaTeX and fetch the pinned AquaTerm source.
+- Optional: `sshpass` if deploying with password auth (`AQX_SSH_PASS`).
+
+## Source setup (modern Mac)
+
+AquaTerm is a separate repository, fetched at a pinned commit into the ignored
+`third_party/aquaterm/` directory (not vendored, no submodule):
+
+```sh
+cd /path/to/AquaTeX
+sh scripts/fetch-aquaterm.sh
+```
+
+Default local artifact paths used by the deploy script and examples below:
+
+| Artifact | Default path |
+|---|---|
+| Toolchain archive | `~/Development/aqx/aqx-toolchain-darwin10.1-ppc.tgz` |
+| Engine binary | `~/Development/aqx/texpresso-xetex-2026-12-19` |
+| TeX data archive/install | `~/Development/aqx/aqx-texmf.tgz` -> `~/Development/aqx/texmf` |
+
+If the engine/texmf are on the Puma VM, copy them to the modern Mac:
+
+```sh
+ssh puma 'cd ~/Development/aqx && COPYFILE_DISABLE=1 tar czf /tmp/aqx-texmf.tgz texmf'
+scp puma:/tmp/aqx-texmf.tgz ~/Development/aqx/aqx-texmf.tgz
+scp puma:~/Development/aqx/builds/texpresso-xetex-2026-12-19 \
+    ~/Development/aqx/texpresso-xetex-2026-12-19
+```
+
+## Option 1: deploy from a modern Mac to any Puma host (recommended)
+
+```sh
+AQX_SSH_PASS=password \
+sh scripts/deploy-puma.sh user@host
+```
+
+For example, on the G3 iMac at `192.168.1.62`:
+
+```sh
+AQX_SSH_PASS=abcde sh scripts/deploy-puma.sh nicolas@192.168.1.62
+```
+
+The script:
+
+1. packs the current source tree including `third_party/aquaterm/`;
+2. opens one legacy SSH connection (10.1 needs old Kex/cipher options) and
+   uploads the source, toolchain, engine and texmf when missing;
+3. extracts the toolchain to `~/Development/aqx/toolchain` and sets
+   `/tmp/aqx-prefix` to point at it;
+4. extracts the engine to `~/Development/aqx/builds/`, texmf to
+   `~/Development/aqx/texmf/`, and source to `~/Development/AquaTeX/`;
+5. runs `build.sh 10.1` with `AQX_TOOLCHAIN`/`AQX_GNUPREFIX` set;
+6. runs `scripts/package-puma-app.sh` to embed the engine and texmf;
+7. installs the app to `~/Applications/AquaTeX.app`.
+
+Useful overrides:
+
+```sh
+AQX_TOOLCHAIN_TGZ=/path/to/aqx-toolchain-darwin10.1-ppc.tgz
+AQX_ENGINE=/path/to/texpresso-xetex-2026-12-19
+AQX_TEXMF_TGZ=/path/to/aqx-texmf.tgz
+AQX_FORCE_ASSETS=1        # re-upload engine/texmf even if present remotely
+AQX_SKIP_TOOLCHAIN=1      # keep existing remote toolchain
+AQX_REMOTE_SRC=/path      # remote source dir (default ~/Development/AquaTeX)
+AQX_REMOTE_APP_DIR=/path  # remote app dir (default ~/Applications)
+```
+
+Toolchain/engine/texmf are uploaded only if missing remotely; later
+source-only deploys are small.
+
+## Option 2: build directly on a Puma host
+
+On the 10.1 host (VM, PowerBook, or G3 iMac):
+
+```sh
+mkdir -p ~/Development/aqx
+cd ~/Development/aqx
+tar xzf /path/to/aqx-toolchain-darwin10.1-ppc.tgz
+mv aqx-toolchain toolchain
+
+rm -f /tmp/aqx-prefix
+ln -s ~/Development/aqx/toolchain /tmp/aqx-prefix
+```
+
+The `/tmp/aqx-prefix` symlink is required because the copied GCC 3.3.6 was
+configured with that prefix.  Stage the engine/texmf (if not already there):
+
+```sh
+mkdir -p ~/Development/aqx/builds
+cp /path/to/texpresso-xetex-2026-12-19 ~/Development/aqx/builds/
+chmod 755 ~/Development/aqx/builds/texpresso-xetex-2026-12-19
+tar xzf /path/to/aqx-texmf.tgz -C ~/Development/aqx
+```
+
+Extract the source (it must include `third_party/aquaterm/`; on a no-Git 10.1
+machine use a tarball prepared on the modern Mac):
+
+```sh
+mkdir -p ~/Development/AquaTeX
+tar xzf /path/to/AquaTeX-src.tgz -C ~/Development/AquaTeX
+cd ~/Development/AquaTeX
+
+env AQX_TOOLCHAIN=$HOME/Development/aqx/toolchain \
+    AQX_GNUPREFIX=$HOME/Development/aqx/toolchain \
+    sh build.sh 10.1
+```
+
+`build.sh` auto-detects the toolchain at `~/Development/aqx/toolchain` and
+FreeType via `/tmp/aqx-prefix` or the toolchain path.  It compiles the C core
+with GCC 3.3.6 and the Objective-C shell/AquaTerm sources with stock `cc`.
+
+Package the engine and texmf into the app and install it:
+
+```sh
+env AQX_ENGINE=$HOME/Development/aqx/builds/texpresso-xetex-2026-12-19 \
+    AQX_TEXMF=$HOME/Development/aqx/texmf \
+    sh scripts/package-puma-app.sh
+
+mkdir -p ~/Applications
+rm -rf ~/Applications/AquaTeX.app
+cp -R build/AquaTeX.app ~/Applications/AquaTeX.app
+```
+
+### G3 iMac notes
+
+The same native procedure was used successfully on a G3 iMac running 10.1
+(5G64) with the stock developer tools installed:
+
+- `cc` is Apple GCC 2.95.2; there is no Git or Python, so prepare
+  `third_party/aquaterm` and the source tarball on the modern Mac (or use
+  `scripts/deploy-puma.sh`).
+- The build installs to `~/Applications/AquaTeX.app` (about 60 MB with
+  embedded engine/texmf).  The first launch builds the TeX format cache and
+  may take several minutes; later launches reuse `~/.cache/texpresso/format`.
+- For source-only updates, `deploy-puma.sh` skips the already-present
+  toolchain/engine/texmf and only uploads the small source archive.
+
+## Running
+
+Open `~/Applications/AquaTeX.app` (or whichever app path you installed).  The
+bundled app finds its embedded `Contents/Resources/texpresso-xetex` and
+`Contents/Resources/texmf`.  The TeX format cache is deliberately not bundled;
+the status bar shows first-run cache progress.
+
+## Tests
+
+On the Puma host with the toolchain/engine/texmf staged:
+
+```sh
+cd ~/Development/AquaTeX
+env AQX_TOOLCHAIN=$HOME/Development/aqx/toolchain \
+    AQX_GNUPREFIX=$HOME/Development/aqx/toolchain \
+    AQX_ENGINE=$HOME/Development/aqx/builds/texpresso-xetex-2026-12-19 \
+    AQX_TEXMF=$HOME/Development/aqx/texmf \
+    sh tests/run_tests.sh
+```
+
+The suite compiles the core sources and runs policy, engine-crash, SyncTeX,
+editor-core and compile/SyncTeX integration checks.
+
+## Troubleshooting
+
+- **`error: FreeType archive not found at ...`** — verify:
+  ```sh
+  ls ~/Development/aqx/toolchain/lib/libfreetype.a
+  ls ~/Development/aqx/toolchain/include/freetype2/ft2build.h
+  ls -ld /tmp/aqx-prefix
+  ```
+  Point both `AQX_TOOLCHAIN` and `AQX_GNUPREFIX` at the prefix directory (the
+  one containing `lib/` and `include/`, not `lib/` itself), and keep
+  `/tmp/aqx-prefix` pointing at it.
+- **`error: AquaTerm source not found at ...`** — run
+  `sh scripts/fetch-aquaterm.sh` on the modern Mac before packing/deploying.
+- **Legacy SSH failures** — 10.1 hosts need `diffie-hellman-group1-sha1`,
+  `ssh-rsa`, `aes128-cbc`/`3des-cbc`, `hmac-sha1` and legacy `scp -O`;
+  `deploy-puma.sh` already uses these.
+- **No `/tmp/aqx-prefix` writable** — on a fresh host create it as your user:
+  `ln -s ~/Development/aqx/toolchain /tmp/aqx-prefix`.

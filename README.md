@@ -152,7 +152,9 @@ See `tools/README.md` for usage and limitations.
   on branch `tiger`; provenance in `vendor/texpresso/UPSTREAM.md`).
 - `third_party/aquaterm/` — ignored local checkout of AquaTerm fetched by
   `scripts/fetch-aquaterm.sh` at the pinned commit (embedded terminal widget).
-- `scripts/` — build/packaging, TeX subset and Puma helper scripts.
+- `scripts/` — build/packaging, TeX subset and Puma helper scripts, including
+  `deploy-puma.sh` to build/install on a 10.1 Puma host (VM, G3, PowerBook)
+  from a modern Mac; see `docs/BUILD.md`.
 - `tools/` — small diagnostic/test programs used during porting.
 - `docs/PORTING-LOG.md` — chronological porting log: environment probes,
   build experiments, latency measurements, fixes, and current Puma state.

@@ -3074,3 +3074,20 @@ a different incremental typesetter or unsound page-level reuse.
   - AquaTerm after the `5f8638c` modifications: `tests/vt_test.c` passes
     (`ALL TESTS PASSED`) and the standalone AquaTerm 10.1 `build.sh 10.1`
     still builds `AquaTerm.app`.
+
+### Step 79 - G3 iMac native compile/install and reusable Puma deploy script
+
+- Added `scripts/deploy-puma.sh`: from a modern Mac it packs the source
+  (including fetched `third_party/aquaterm`), uploads source/toolchain/engine/
+  texmf over one legacy 10.1 SSH connection, extracts under
+  `~/Development/aqx` and `~/Development/AquaTeX`, builds natively with
+  `build.sh 10.1`, packages with embedded engine/texmf, and installs
+  `~/Applications/AquaTeX.app`.
+- Verified on the G3 iMac (`nicolas@192.168.1.62`, Mac OS X 10.1 5G64,
+  stock `cc` 2.95.2): native build succeeded (GCC 3.3.6 + FreeType toolchain
+  staged from `aqx-toolchain-darwin10.1-ppc.tgz`, engine/texmf staged), the
+  app packaged to 60,236 KiB with embedded resources, and installed at
+  `/Users/nicolas/Applications/AquaTeX.app`.
+- Added general build/deploy documentation in `docs/BUILD.md` covering modern
+  Mac deployment, direct Puma-host builds, G3 notes, packaging, tests and
+  FreeType/toolchain troubleshooting.
