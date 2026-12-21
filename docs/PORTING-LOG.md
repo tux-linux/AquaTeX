@@ -3066,5 +3066,8 @@ a different incremental typesetter or unsound page-level reuse.
   - Setting `AQXTerminalThemeName=Dark` gives a dark terminal and creates
     `~/Library/Application Support/AquaTeX/Terminal/Themes/README.txt`;
     deleting the key restores Light.
-  - Quit during a synthetic slow compile (`Cmd+R` then `Cmd+Q`) exits cleanly
-    with no leftover AquaTeX/`texpresso-xetex` processes.
+  - Quit during a synthetic slow compile (`Cmd+R` then `Cmd+Q`, clean doc)
+    exits within 1 s with no leftover AquaTeX/`texpresso-xetex` processes.
+    With an edited/dirty document, Cmd+Q still shows the Save / Don't Save /
+    Cancel sheet first; clicking Don't Save during an active slow compile
+    exits immediately and kills the engine processes.
