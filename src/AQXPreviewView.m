@@ -372,6 +372,9 @@
         pageIndex = page;
         panX = 0.0f;
         panY = 0.0f;
+        markerVisible = NO;
+        [self updateMarkerOverlay];
+        [self displayIfNeeded];
         [self scheduleRenderTarget:YES target:pt];
         return;
     }
@@ -403,6 +406,10 @@
     if (needRender) {
         [self setNeedsDisplay:YES];
         [self scheduleRender];
+    } else {
+        /* Timer-driven sync updates must repaint now; otherwise AppKit
+           waits for the next key/mouse event and the marker lags a line. */
+        [self displayIfNeeded];
     }
 }
 
@@ -486,6 +493,7 @@
     }
     [self updateMarkerOverlay];
     [self setNeedsDisplay:YES];
+    [self displayIfNeeded];
 }
 
 - (void)workerResultReady:(AQXPreviewResult *)res

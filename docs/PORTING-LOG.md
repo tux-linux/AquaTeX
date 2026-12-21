@@ -2515,3 +2515,21 @@ the real PowerBook (`/tmp/AquaTeX.app/Contents/MacOS/AquaTeX`, keeping its
 bundled `Resources/texpresso-xetex` and `texmf`); the old PowerBook app and
 engine processes were killed, the new binary was started, and the bundled
 engine runs on a test document.  All 25 regression checks still pass.
+
+### Step 62 - Sync marker repaint, compile-run timer, settings help
+
+- **Sync marker lag/repaint.**  Arrow-key preview sync updates were marked
+  dirty from a timer, but on 10.1 AppKit did not repaint the marker until the
+  next input event, so moving between close lines showed the previous line's
+  triangle (and rapid moves could leave overlapping marks).  `AQXPreviewView`
+  now calls `displayIfNeeded` after marker-only updates and after applying a
+  new page result, and hides the old marker immediately when switching pages.
+- **Compile status excludes debounce.**  `compileStartTime` was taken from
+  `lastEditTime`, so the "Preview ready (0.xx s)" figure included the
+  configured idle/typing delay.  It now starts when the compile worker is
+  actually given the job; the maximized `multi.tex` status returned to
+  0.26-0.28 s with the default delays.
+- **Settings help.**  The Settings dialog explains the two fields inline
+  ("Idle: wait before compiling an isolated edit." / "Typing: pause required
+  after rapid edits.") and provides tooltips on the debounce combo boxes.
+  The idle/typing defaults remain 0.05 s / 0.35 s, user-configurable 0-5 s.

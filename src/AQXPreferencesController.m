@@ -25,6 +25,20 @@ static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
     [l release];
 }
 
+static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
+{
+    NSTextField *l = [[NSTextField alloc] initWithFrame:frame];
+    [l setStringValue:text];
+    [l setEditable:NO];
+    [l setSelectable:NO];
+    [l setBezeled:NO];
+    [l setDrawsBackground:NO];
+    [l setFont:[NSFont systemFontOfSize:10.0f]];
+    [l setAlignment:NSLeftTextAlignment];
+    [cv addSubview:l];
+    [l release];
+}
+
 @implementation AQXPreferencesController
 
 - (id)initWithController:(AQXMainWindowController *)c
@@ -146,9 +160,19 @@ static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
     [typingDebounceCombo setAction:@selector(applyLive:)];
     [cv addSubview:typingDebounceCombo];
     [typingDebounceCombo release];
+    if ([idleDebounceCombo respondsToSelector:@selector(setToolTip:)])
+        [idleDebounceCombo setToolTip:
+            @"Seconds to wait after an isolated edit before compiling (default 0.05)."];
+    if ([typingDebounceCombo respondsToSelector:@selector(setToolTip:)])
+        [typingDebounceCombo setToolTip:
+            @"Seconds to wait after rapid typing pauses before compiling (default 0.35)."];
+    aqx_add_hint(cv, @"Idle: wait before compiling an isolated edit.",
+                 NSMakeRect(20, 30, 270, 14));
+    aqx_add_hint(cv, @"Typing: pause required after rapid edits.",
+                 NSMakeRect(20, 14, 270, 14));
 
     /* Compile debounce values are edited above the Close button. */
-    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(300, 16, 90, 28)];
+    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(310, 12, 90, 28)];
     [closeBtn setTitle:@"Close"];
     [closeBtn setBezelStyle:NSRoundedBezelStyle];
     [closeBtn setTarget:self];

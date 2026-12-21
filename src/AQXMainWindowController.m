@@ -913,7 +913,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     compiling = YES;
     needsRecompile = NO;
     awaitingPreviewStatus = NO;
-    compileStartTime = lastEditTime > 0.0 ? lastEditTime : aqx_now_seconds();
+    compileStartTime = aqx_now_seconds();
     [self stopFormatWaitTimer];
     if (!aqx_format_cache_ready()) {
         formatWaitStart = aqx_now_seconds();
