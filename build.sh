@@ -25,7 +25,16 @@ APP=build/AquaTeX.app
 OBJ=build/obj
 TC=${AQX_TOOLCHAIN:-$HOME/Development/aqx/toolchain}
 GCC=${AQX_GCC:-$TC/bin/gcc}
-FT=${AQX_GNUPREFIX:-/tmp/aqx-prefix}
+if [ -z "$AQX_GNUPREFIX" ]; then
+    if [ -f /tmp/aqx-prefix/lib/libfreetype.a ]; then
+        AQX_GNUPREFIX=/tmp/aqx-prefix
+    elif [ -f "$HOME/Development/aqx/toolchain/lib/libfreetype.a" ]; then
+        AQX_GNUPREFIX="$HOME/Development/aqx/toolchain"
+    else
+        AQX_GNUPREFIX=/tmp/aqx-prefix
+    fi
+fi
+FT=$AQX_GNUPREFIX
 FTINC=$FT/include/freetype2
 FTLIB=$FT/lib/libfreetype.a
 FW=${AQX_FRAMEWORKS_DIR:-/tmp/aqx-frameworks}

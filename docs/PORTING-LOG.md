@@ -2816,3 +2816,31 @@ a different incremental typesetter or unsound page-level reuse.
   only laid out while SyncTeX is enabled; toggling SyncTeX off relayouts
   the split view so the preview uses the full width, and marker updates are
   suppressed while disabled.  Toggling it back restores the gutter/marker.
+
+### Step 71 - Reproducible build entry points and saved Puma instrumentation
+
+- **`build.sh` auto-detects FreeType on the VM**: when `AQX_GNUPREFIX` is
+  unset it uses `/tmp/aqx-prefix` if present, else
+  `$HOME/Development/aqx/toolchain`; toolchain/framework defaults already
+  point at the VM locations.  A plain `sh build.sh 10.1` now succeeds in the
+  synced VM checkout without environment prefixes.
+- **`scripts/build-current.sh`**: one-command Puma build wrapper:
+  `sh scripts/build-current.sh [--fresh] [--launch] [document.tex]`.  Builds
+  through `build.sh`, installs the result to `~/Development/aqx/AquaTeX.app`
+  (`AQX_APP_DEST` override), optionally kills old app/engine processes with
+  `--fresh`, and opens the new app with the optional document.  Verified on
+  the VM with `AQX_APP_DEST=/tmp/aqx-build-current-test.app` (full build +
+  install succeeded).
+- **Instrumentation moved into the repository**: the session's Puma GUI
+  helpers are now versioned under `tools/` — `puma-capture.c` (already
+  tracked), plus `puma-sendkeys.c`, `puma-mouse.c`, `puma-drag.c`,
+  `puma-move.c`; `scripts/build-puma-tools.sh` builds all five into
+  `build/puma-tools` on the Puma VM, and `tools/README.md` documents usage,
+  coordinates and caveats.  These were the tools used for synthetic clicks,
+  keyboard shortcuts/chords, splitter panel drags, resize-cursor hover
+  checks and framebuffer captures (VM 1920x1200 and PowerBook 1152x768).
+- One-off diagnostics used during the session (headless SyncTeX line-map
+  probes, bbox/cursor probes, button-style probes) were temporary `/tmp`
+  tools; their findings are recorded in Steps 60-70 above.  Reusable
+  headless probes already live in `tools/` (`compile-test.c`,
+  `compile-vary-test.c`, `sync-test.c`, `xdv-render.c`, `cgpdf-render.c`).

@@ -53,14 +53,32 @@ still pending; current packaged builds use the staged Puma TeX subset.
 ## Building on Puma
 
 The build runs on the Puma VM using its stock Objective-C/Cocoa compiler plus
-a GCC 3.3.6 toolchain, FreeType archive, and framework header tree configured
-through environment variables. Run from the repository root:
+a GCC 3.3.6 toolchain, FreeType archive, and framework header tree.  The
+default locations used by the VM checkout (`~/Development/aqx/toolchain` and
+`/tmp/aqx-frameworks`) are auto-detected, so a plain checkout builds with:
+
+```sh
+sh build.sh 10.1
+# -> build/AquaTeX.app
+```
+
+For a one-command build + install to `~/Development/aqx/AquaTeX.app` +
+optional launch:
+
+```sh
+sh scripts/build-current.sh                       # build + install
+sh scripts/build-current.sh --launch              # build + install + launch
+sh scripts/build-current.sh --fresh --launch ~/Desktop/aqx-big/exercices.tex
+```
+
+`--fresh` stops any running AquaTeX/TeXpresso engine first.  `AQX_APP_DEST`
+overrides the install path.  To override dependencies explicitly:
 
 ```sh
 AQX_TOOLCHAIN=/path/to/toolchain \
 AQX_GNUPREFIX=/path/to/freetype-prefix \
 AQX_FRAMEWORKS_DIR=/path/to/framework-headers \
-sh build.sh
+sh build.sh 10.1
 ```
 
 This produces `build/AquaTeX.app`. To embed the engine and staged TeX tree and
@@ -89,6 +107,13 @@ sh tests/run_tests.sh
 This builds the current core sources, runs the SyncTeX unit test and the
 formatter/log-parser test, and runs the compile/SyncTeX integration test when
 an engine and TeX tree are available (`AQX_ENGINE` / `AQX_TEXMF`).
+
+### Puma GUI test helpers
+
+The synthetic input/capture helpers used for automated Puma GUI verification
+are in `tools/` (`puma-capture`, `puma-sendkeys`, `puma-mouse`, `puma-drag`,
+`puma-move`); build them on the VM with `sh scripts/build-puma-tools.sh`.
+See `tools/README.md` for usage and limitations.
 
 ### TeX subset helpers
 
