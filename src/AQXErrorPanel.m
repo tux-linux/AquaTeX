@@ -3,6 +3,7 @@
  * native NSTabView (Aqua tabs) with click-to-jump on errors.
  */
 #import "AQXErrorPanel.h"
+#import "AQTEmbeddedTerminal.h"
 
 @interface AQXErrorTable : NSTableView
 @end
@@ -100,6 +101,7 @@
 - (void)layoutContents;
 - (void)layoutTable;
 - (void)layoutLog;
+- (void)layoutTerminal;
 @end
 
 @implementation AQXErrorPanel
@@ -215,6 +217,21 @@
     [item release];
     [logPage release];
 
+    terminalPage = [[AQXTabPageView alloc] initWithFrame:NSMakeRect(0, 0, 580, 120)];
+    [terminalPage setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    terminal = [[AQTEmbeddedTerminal alloc] initWithFrame:[terminalPage bounds]];
+    [terminal setWorkingDirectory:NSHomeDirectory()];
+    [terminal setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    [terminalPage addSubview:terminal];
+    if ([terminalPage isKindOfClass:[AQXTabPageView class]]) {
+        [(AQXTabPageView *)terminalPage setResizeTarget:self];
+    }
+    item = [[NSTabViewItem alloc] initWithIdentifier:@"terminal"];
+    [item setLabel:@"Terminal"];
+    [item setView:terminalPage];
+    [tabView addTabViewItem:item];
+    [item release];
+
     [tabView selectTabViewItemAtIndex:0];
     return self;
 }
@@ -223,6 +240,9 @@
 {
     if (table) [table setDataSource:nil];
     [tabView setDelegate:nil];
+    [terminal shutdown];
+    [terminal release];
+    [terminalPage release];
     [table release];
     [scroll release];
     [logView release];
@@ -253,6 +273,7 @@
     (void)ccs;
     [self layoutTable];
     [self layoutLog];
+    [self layoutTerminal];
 }
 
 - (void)layoutTable
@@ -289,6 +310,7 @@
     (void)view;
     [self layoutTable];
     [self layoutLog];
+    [self layoutTerminal];
 }
 
 - (void)layoutLog
@@ -323,6 +345,12 @@
         break;
     }
     inPanelLayout = NO;
+}
+
+- (void)layoutTerminal
+{
+    if (!terminal || !terminalPage) return;
+    [terminal setFrame:[terminalPage bounds]];
 }
 
 - (void)setFrame:(NSRect)frameRect
@@ -369,22 +397,50 @@
 
 - (void)setMode:(int)newMode
 {
-    if (newMode != 0 && newMode != 1) newMode = 0;
+    if (newMode < 0 || newMode > 2) newMode = 0;
     mode = newMode;
+    if (mode == 2 && terminal) [terminal startIfNeeded];
     [tabView selectTabViewItemAtIndex:mode];
     [self layoutContents];
+    if (mode == 2) {
+        if (terminal) [terminal focus];
+    } else {
+        if (target && [target respondsToSelector:
+                @selector(errorPanelDidSelectMode:)])
+            [target performSelector:@selector(errorPanelDidSelectMode:)
+                         withObject:[NSNumber numberWithInt:mode]];
+    }
     if (mode == 1) {
         [logView scrollRectToVisible:NSMakeRect(0.0f, 0.0f, 1.0f, 1.0f)];
         [logScroll reflectScrolledClipView:[logScroll contentView]];
     }
 }
 
+- (void)setTerminalWorkingDirectory:(NSString *)dir
+{
+    if (terminal) [terminal setWorkingDirectory:dir];
+}
+
+- (void)shutdownTerminal
+{
+    if (terminal) [terminal shutdown];
+}
+
 - (void)tabView:(NSTabView *)tv
     didSelectTabViewItem:(NSTabViewItem *)item
 {
     int idx = (int)[tv indexOfTabViewItem:item];
-    mode = (idx == 1) ? 1 : 0;
+    mode = (idx == 1) ? 1 : (idx == 2 ? 2 : 0);
+    if (mode == 2 && terminal) [terminal startIfNeeded];
     [self layoutContents];
+    if (mode == 2) {
+        if (terminal) [terminal focus];
+    } else {
+        if (target && [target respondsToSelector:
+                @selector(errorPanelDidSelectMode:)])
+            [target performSelector:@selector(errorPanelDidSelectMode:)
+                         withObject:[NSNumber numberWithInt:mode]];
+    }
 }
 
 - (int)numberOfRowsInTableView:(NSTableView *)tv

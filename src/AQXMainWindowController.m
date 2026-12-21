@@ -1797,6 +1797,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         syncTimer = nil;
     }
     [self stopFormatWaitTimer];
+    if (errorPanel) [errorPanel shutdownTerminal];
     if (completion) [completion closePopup];
     if (previewView) {
         [previewView setDelegate:nil];
@@ -2479,6 +2480,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [textView scrollRangeToVisible:NSMakeRange(0, 0)];
     [filePath release];
     filePath = [path copy];
+    if (errorPanel)
+        [errorPanel setTerminalWorkingDirectory:
+            [path stringByDeletingLastPathComponent]];
     untitled = NO;
     dirty = NO;
     loading = NO;
@@ -2529,6 +2533,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
                                            attributes:nil];
     [filePath release];
     filePath = [tmp retain];
+    if (errorPanel)
+        [errorPanel setTerminalWorkingDirectory:NSHomeDirectory()];
     untitled = YES;
     dirty = NO;
     [self updateTitle];
@@ -2830,6 +2836,12 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [errorPanel setErrors:texErrors];
     [errorPanel setLog:texLog];
     [errorPanel setMode:1];
+}
+
+- (void)errorPanelDidSelectMode:(NSNumber *)mode
+{
+    if ([mode intValue] == 2) return;
+    if (window && textView) [window makeFirstResponder:textView];
 }
 
 - (void)selectLine:(int)line

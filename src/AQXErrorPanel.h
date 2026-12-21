@@ -7,6 +7,8 @@
 
 #import <Cocoa/Cocoa.h>
 
+@class AQTEmbeddedTerminal;
+
 @interface AQXErrorPanel : NSView
 {
     NSTabView *tabView;
@@ -14,9 +16,11 @@
     NSTableView *table;
     NSScrollView *logScroll;
     NSTextView *logView;
+    NSView *terminalPage;
+    AQTEmbeddedTerminal *terminal;
     NSArray *errors;
     NSString *logText;
-    int mode; /* 0 = TeX errors, 1 = build log */
+    int mode; /* 0 = TeX errors, 1 = build log, 2 = terminal */
     BOOL errorsScrollerShown;
     BOOL logScrollerShown;
     BOOL inPanelLayout;
@@ -28,6 +32,8 @@
 - (void)setErrors:(NSArray *)newErrors;
 - (void)setLog:(NSString *)newLog;
 - (void)setMode:(int)newMode;
+- (void)setTerminalWorkingDirectory:(NSString *)dir;
+- (void)shutdownTerminal;
 - (int)mode;
 - (void)rowClicked:(id)sender;
 - (void)tabView:(NSTabView *)tv

@@ -69,6 +69,22 @@ static void aqx_compile_note_success(void)
 
 #define AQX_MAX_TRACKED_PIDS 512
 static volatile pid_t aqx_tracked_pids[AQX_MAX_TRACKED_PIDS];
+static volatile pid_t aqx_tracked_groups[AQX_MAX_TRACKED_PIDS];
+
+void aqx_note_engine_group(pid_t pgid)
+{
+  int i;
+  if (pgid <= 0) return;
+  for (i = 0; i < AQX_MAX_TRACKED_PIDS; i++)
+  {
+    if (aqx_tracked_groups[i] == pgid) return;
+    if (aqx_tracked_groups[i] == 0)
+    {
+      aqx_tracked_groups[i] = pgid;
+      return;
+    }
+  }
+}
 
 void aqx_note_engine_pid(pid_t pid)
 {
@@ -97,9 +113,17 @@ static void kill_tracked_engines(void)
   int i;
   for (i = 0; i < AQX_MAX_TRACKED_PIDS; i++)
   {
+    pid_t pgid = aqx_tracked_groups[i];
+    if (pgid > 0 && pgid != getpgrp())
+      kill(-pgid, SIGKILL);
+    aqx_tracked_groups[i] = 0;
+  }
+  for (i = 0; i < AQX_MAX_TRACKED_PIDS; i++)
+  {
     pid_t pid = aqx_tracked_pids[i];
     if (pid > 0)
     {
+      kill(-pid, SIGKILL);
       kill(pid, SIGKILL);
       aqx_tracked_pids[i] = 0;
     }

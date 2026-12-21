@@ -30,6 +30,13 @@ AquaTeX is now a working Puma application (not just a design spike):
 - Error panel with jump-to-line, Shift+Alt+F formatting (uses `latexindent`
   when available, else the native formatter), and a Settings dialog for
   font, size, line spacing, indent width, and line wrapping.
+- Docked panel also has a **Terminal** tab backed by an embedded AquaTerm
+  terminal widget (`AQTTerminalView` + PTY session).  It spawns one login
+  shell lazily per window in the document directory, keeps it alive while
+  switching tabs/panels, and terminates it silently on window close/quit.
+  Terminal preferences use the separate `AQXTerminal*` keys in AquaTeX's
+  defaults, and custom themes live in
+  `~/Library/Application Support/AquaTeX/Terminal/Themes`.
 - Async preview: XDV parsing/rasterization runs on a worker thread; viewport
   updates do not block typing. Preview supports zoom, fit, panning, and
   multi-page navigation.
@@ -55,7 +62,17 @@ still pending; current packaged builds use the staged Puma TeX subset.
 The build runs on the Puma VM using its stock Objective-C/Cocoa compiler plus
 a GCC 3.3.6 toolchain, FreeType archive, and framework header tree.  The
 default locations used by the VM checkout (`~/Development/aqx/toolchain` and
-`/tmp/aqx-frameworks`) are auto-detected, so a plain checkout builds with:
+`/tmp/aqx-frameworks`) are auto-detected.
+
+AquaTerm is kept as a separate repository and fetched at a pinned commit into
+the ignored `third_party/aquaterm/` directory (not vendored):
+
+```sh
+sh scripts/fetch-aquaterm.sh
+# optionally: AQX_AQUATERM_DIR=/path AQX_AQUATERM_REPO=/url sh scripts/fetch-aquaterm.sh
+```
+
+Then build:
 
 ```sh
 sh build.sh 10.1
@@ -133,6 +150,8 @@ See `tools/README.md` for usage and limitations.
   by the XDV renderer.
 - `vendor/texpresso/` — vendored TeXpresso hard fork (base commit `213d3aa`
   on branch `tiger`; provenance in `vendor/texpresso/UPSTREAM.md`).
+- `third_party/aquaterm/` — ignored local checkout of AquaTerm fetched by
+  `scripts/fetch-aquaterm.sh` at the pinned commit (embedded terminal widget).
 - `scripts/` — build/packaging, TeX subset and Puma helper scripts.
 - `tools/` — small diagnostic/test programs used during porting.
 - `docs/PORTING-LOG.md` — chronological porting log: environment probes,

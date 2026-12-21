@@ -3020,3 +3020,51 @@ a different incremental typesetter or unsound page-level reuse.
   VM.  Verified in the GUI: cursor on lines 5/6/7 puts the marker on the
   corresponding align row, and cursor on the trailing text line points at the
   rendered text rather than the formulas.
+
+### Step 78 - Embedded AquaTerm Terminal tab in the log panel; kill engine process groups on quit
+
+- **Terminal tab**: the docked panel now has `Errors | Build Log | Terminal`.
+  The Terminal tab embeds AquaTerm's native widget (`AQTTerminalView` +
+  PTY-backed `AQTSession`, VT/screen core, `AQTTheme`, `AQTConfig`) rather than
+  launching AquaTerm.app.  Single pane for now (no AquaTerm multi-tab UI; split
+  panes left for follow-up).
+  - Lazy spawn: no shell exists until the Terminal tab is first selected.
+    The shell uses `$SHELL` (or `/bin/bash`), starts in the current
+    document's directory (home for untitled buffers), and stays alive while
+    switching tabs or hiding the panel.  Window close/app quit terminates the
+    terminal (`terminateSilently` kills foreground/shell process groups and
+    wakes the reader).
+  - Selecting the Terminal tab focuses it; switching back to Errors/Build Log
+    restores editor focus.  Log toolbar/menu still toggles the panel closed
+    when open, regardless of active tab.
+  - Separate embedded prefs/themes: `AQTConfig` adds a defaults prefix (maps
+    `AQTThemeName` -> `AQXTerminalThemeName`, stored in AquaTeX's own
+    defaults, independent of AquaTerm.app) and a configurable app-support
+    directory (`~/Library/Application Support/AquaTeX/Terminal`, themes in
+    `.../Themes`).  AquaTeX registers `AQXTerminal*` defaults
+    (Light/Monaco 11, Monaco 5000-line scrollback, OSC52 enabled).
+  - AquaTerm commit `5f8638c` adds `AQTConfig`, `AQTEmbeddedTerminal`, working
+    directory support in `AQTSession`, embedded Puma dispatcher selection
+    (uses AquaTeX's `AQXCompat` queue), and `AQT_EMBEDDED` guard for the
+    duplicate main-thread category.  AquaTerm remains a separate repo; the
+    pinned commit is fetched by `scripts/fetch-aquaterm.sh` into ignored
+    `third_party/aquaterm/` (no submodule).
+- **Quit while compiling**: engine children now call `setpgid(0, 0)` before
+  exec; the parent notes process-group ids (`aqx_note_engine_group`) and
+  `kill_tracked_engines()` sends SIGKILL to each tracked engine process group
+  (plus individual tracked PIDs) before the compile worker is joined.  This
+  kills all descendant `texpresso-xetex` processes so shutdown cannot hang
+  waiting on a live incremental engine.
+- **Verification on Puma VM**:
+  - Build with embedded AquaTerm sources succeeded; **63** core tests still
+    pass.
+  - Before selecting Terminal, no shell process is spawned.  Selecting the tab
+    launches `-tcsh` in the doc directory (`pwd` printed `/private/tmp` for
+    `/tmp/pb-sync.tex`), accepts typed input/output, survives hiding the panel
+    and reopening the tab with the same shell PID, and disappears on Cmd+Q
+    (also verified with foreground `sleep 100`: no `sleep` or shell left).
+  - Setting `AQXTerminalThemeName=Dark` gives a dark terminal and creates
+    `~/Library/Application Support/AquaTeX/Terminal/Themes/README.txt`;
+    deleting the key restores Light.
+  - Quit during a synthetic slow compile (`Cmd+R` then `Cmd+Q`) exits cleanly
+    with no leftover AquaTeX/`texpresso-xetex` processes.

@@ -48,6 +48,12 @@ if [ ! -f "$FTLIB" ]; then
     echo "error: FreeType archive not found at $FTLIB" >&2
     exit 1
 fi
+AQT_DIR=${AQX_AQUATERM_DIR:-$ROOT/third_party/aquaterm}
+if [ ! -f "$AQT_DIR/src/AQTEmbeddedTerminal.m" ]; then
+    echo "error: AquaTerm source not found at $AQT_DIR" >&2
+    echo "Run: sh scripts/fetch-aquaterm.sh (or set AQX_AQUATERM_DIR)" >&2
+    exit 1
+fi
 
 # Framework header symlink tree for GCC 3.3's include search.
 mkdir -p "$FW"
@@ -104,7 +110,18 @@ CORE_SRCS="
     src/aqx_policy.c
 "
 
-OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$FW -Icompat/mupdf-shim/include"
+OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
+AQT_CFLAGS="-O2 -g -Wall -DAQT_PUMA=1 -DAQT_EMBEDDED=1 -I$AQT_DIR/src -Isrc -I$FW -Icompat/mupdf-shim/include"
+AQT_SRCS="
+    AQTConfig.m
+    AQTCompat.m
+    AQTTheme.m
+    AQTSession.m
+    AQTTerminalView.m
+    AQTEmbeddedTerminal.m
+    AQTScreen.c
+    AQTVT.c
+"
 OBJC_SRCS="
     src/main.m
     src/AQXCompat.m
@@ -134,7 +151,20 @@ for f in $OBJC_SRCS; do
     OBJC_OBJS="$OBJC_OBJS $o"
 done
 
+AQT_OBJDIR="$OBJ/aqt"
+mkdir -p "$AQT_OBJDIR"
+AQT_OBJS=""
+for f in $AQT_SRCS; do
+    base=$(basename "$f")
+    base=${base%.m}
+    base=${base%.c}
+    o="$AQT_OBJDIR/aqt_$base.o"
+    echo "CC(aqt) $f"
+    "$CC" $AQT_CFLAGS -c "$AQT_DIR/src/$f" -o "$o"
+    AQT_OBJS="$AQT_OBJS $o"
+done
+
 echo "LD $APP/Contents/MacOS/AquaTeX"
-"$CC" -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS "$FTLIB" \
-    -framework Cocoa -framework ApplicationServices -framework CoreFoundation -lm
+"$CC" -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS $AQT_OBJS "$FTLIB" \
+    -framework Cocoa -framework Carbon -framework ApplicationServices -framework CoreFoundation -lm
 echo "Built $APP"

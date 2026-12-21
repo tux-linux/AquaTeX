@@ -34,6 +34,7 @@
 /* AquaTeX headless process tracking hooks (implemented by src/aqx_compile.c). */
 void aqx_note_engine_pid(pid_t pid);
 void aqx_forget_engine_pid(pid_t pid);
+void aqx_note_engine_group(pid_t pgid);
 
 #define send(method, ...) \
   (send__extract_first(__VA_ARGS__, NULL)->_class->method((txp_engine*)__VA_ARGS__))

@@ -5,6 +5,7 @@
 #import "AQXMainWindowController.h"
 #import "AQXCompat.h"
 #include "aqx_compile.h"
+#import "AQTConfig.h"
 #include <stdlib.h>
 
 @interface AQXAppDelegate (Private)
@@ -249,10 +250,52 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     [self rebuildRecentMenu];
 }
 
+- (void)configureEmbeddedTerminal
+{
+    NSArray *paths;
+    NSString *base;
+    NSDictionary *defaults;
+    AQTSetDefaultsPrefix(@"AQXTerminal");
+#ifdef AQX_PUMA
+    paths = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory,
+                                                 NSUserDomainMask, YES);
+    if ([paths count] > 0)
+        base = [[paths objectAtIndex:0]
+            stringByAppendingPathComponent:@"Application Support/AquaTeX/Terminal"];
+    else
+        base = [@"~/Library/Application Support/AquaTeX/Terminal"
+            stringByExpandingTildeInPath];
+#else
+    paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
+                                                 NSUserDomainMask, YES);
+    if ([paths count] > 0)
+        base = [[paths objectAtIndex:0]
+            stringByAppendingPathComponent:@"AquaTeX/Terminal"];
+    else
+        base = [@"~/Library/Application Support/AquaTeX/Terminal"
+            stringByExpandingTildeInPath];
+#endif
+    AQTSetConfigBaseDirectory(base);
+    defaults = [NSDictionary dictionaryWithObjectsAndKeys:
+        @"Light", @"AQXTerminalThemeName",
+        @"Monaco", @"AQXTerminalFontName",
+        [NSNumber numberWithFloat:11.0f], @"AQXTerminalFontSize",
+        @"Regular", @"AQXTerminalFontWeight",
+        [NSNumber numberWithFloat:0.0f], @"AQXTerminalLineSpacing",
+        [NSNumber numberWithFloat:0.0f], @"AQXTerminalLetterSpacing",
+        [NSNumber numberWithBool:NO], @"AQXTerminalOptionAsMeta",
+        [NSNumber numberWithBool:YES], @"AQXTerminalAllowOSC52",
+        [NSNumber numberWithInt:5000], @"AQXTerminalScrollback",
+        @"", @"AQXTerminalShellPath",
+        nil];
+    [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
+}
+
 - (void)applicationWillFinishLaunching:(NSNotification *)notification
 {
     NSString *engine, *texmf;
     (void)notification;
+    [self configureEmbeddedTerminal];
     AQXPrepareMainThreadDispatcher();
     engine = [self findEnginePath];
     texmf = [self findTexmfRoot];

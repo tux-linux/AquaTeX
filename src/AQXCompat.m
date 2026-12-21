@@ -75,6 +75,13 @@ void AQXLowerCurrentThreadPriority(void)
                             THREAD_PRECEDENCE_POLICY_COUNT);
 }
 
+void AQXPrepareMainThreadDispatcher(void);
+
+void AQTPrepareMainThreadDispatcher(void)
+{
+    AQXPrepareMainThreadDispatcher();
+}
+
 void AQXPrepareMainThreadDispatcher(void)
 {
     CFRunLoopSourceContext ctx;
