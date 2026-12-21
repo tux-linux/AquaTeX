@@ -28,6 +28,10 @@ static void backtrace_symbols_fd(void *const *b, int s, int fd) { (void)b; (void
 #include <stdlib.h>
 #include <stdio.h>
 
+#ifdef AQX_PUMA
+extern int aqx_engine_abort_trap(void);
+#endif
+
 #define BT_BUF_SIZE 100
 
 void print_backtrace(void)
@@ -42,5 +46,9 @@ void myabort_(const char *file, int line, const char *msg, uint32_t code)
     fprintf(stderr, "Aborting from %s:%d (%s: %08X, '%c%c%c%c')\n", file, line, msg, code, code & 0xFF, (code >> 8) & 0XFF, (code >> 16) & 0xFF, (code >> 24) & 0xFF);
 
   print_backtrace();
+#ifdef AQX_PUMA
+  if (aqx_engine_abort_trap())
+    return;
+#endif
   abort();
 }

@@ -433,7 +433,7 @@ static void record_seen(struct tex_engine *self, fileentry_t *entry, int seen, i
     int new_cap = self->trace_cap == 0 ? 8 : self->trace_cap * 2;
     fprintf(stderr, "[info] trace has %d entries, growing to %d\n", self->trace_cap, new_cap);
     trace_entry_t *newtr = calloc(sizeof(trace_entry_t), new_cap);
-    if (newtr == NULL) abort();
+    if (newtr == NULL) mabort();
     if (self->trace)
     {
       memcpy(newtr, self->trace, self->trace_cap * sizeof(trace_entry_t));
@@ -1355,7 +1355,7 @@ static void rollback_begin(fz_context *ctx, struct tex_engine *self)
 {
   // Check if already in a transaction
   if (self->rollback.trace_len != NOT_IN_TRANSACTION)
-    abort();
+    mabort();
 
   // Skip if no worker yet (-stream paused at startup)
   if (self->process_count == 0)

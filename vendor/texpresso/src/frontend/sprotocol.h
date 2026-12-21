@@ -42,8 +42,14 @@ typedef int file_id;
 #define pabort() \
   do { perror(__FILE__ ":" SSTR(__LINE__)); myabort(); } while(0)
 
+#ifdef AQX_PUMA
+extern int aqx_engine_abort_trap(void);
+#define mabort(...) \
+  do { fprintf(stderr, "Aborting from " __FILE__ ":" SSTR(__LINE__) "\n" __VA_ARGS__); print_backtrace(); if (!aqx_engine_abort_trap()) abort(); } while(0)
+#else
 #define mabort(...) \
   do { fprintf(stderr, "Aborting from " __FILE__ ":" SSTR(__LINE__) "\n" __VA_ARGS__); print_backtrace(); abort(); } while(0)
+#endif
 
 #define PACK(a,b,c,d) ((d << 24) | (c << 16) | (b << 8) | a)
 

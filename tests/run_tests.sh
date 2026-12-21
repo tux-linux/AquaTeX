@@ -112,8 +112,17 @@ echo "CC(test) tools/editor-c-test.c"
 "$CC" -o "$OUT/test_editor_c" "$OUT/test_editor_c.o" \
     "$OUT/core_aqx_format.o" "$OUT/core_aqx_log.o" -lm
 
+echo "CC(test) tests/test_engine_crash.c"
+"$GCC" $CFLAGS -c "$ROOT/tests/test_engine_crash.c" -o "$OUT/test_engine_crash.o"
+"$CC" -o "$OUT/test_engine_crash" "$OUT/test_engine_crash.o" \
+    $CORE_OBJS "$FTLIB" \
+    -framework ApplicationServices -framework CoreFoundation -lm
+
 echo "== policy unit test =="
 "$OUT/test_policy"
+
+echo "== engine crash recovery test =="
+"$OUT/test_engine_crash"
 
 echo "== synctex unit test =="
 "$OUT/test_synctex"

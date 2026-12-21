@@ -88,10 +88,10 @@ static ssize_t read_(channel_t *t, int fd, void *data, size_t len)
     int nfds = (cm->cmsg_len - CMSG_LEN(0)) / sizeof(int);
 
     if (nfds != 1)
-      abort();
+      mabort();
 
     if (t->passed_fd != -1)
-      abort();
+      mabort();
       //close(t->passed_fd);
     t->passed_fd = fds0[0];
   }
@@ -103,7 +103,7 @@ static int buffered_read_at_least(channel_t *t, int fd, char *buf, int atleast, 
 {
   int n;
   char *org = buf, *ok = buf + atleast;
-  if (size < atleast) abort();
+  if (size < atleast) mabort();
 
   while (1)
   {
@@ -492,7 +492,7 @@ enum query channel_peek_query(channel_t *t, int fd)
 {
   uint32_t result = read_u32(t, fd);
   if (result == 0)
-    abort();
+    mabort();
   t->input.pos -= 4;
   return result;
 }
@@ -580,7 +580,7 @@ bool channel_read_query(channel_t *t, int fd, query_t *r)
            tag+time already read by common header. */
         r->chld.pid = read_u32(t, fd);
         if (t->passed_fd == -1)
-          abort();
+          mabort();
         r->chld.fd = t->passed_fd;
         fprintf(stderr, "[sproto] CHLD time=%u pid=%d passed_fd=%d\n", (unsigned)r->time, r->chld.pid, t->passed_fd);
         t->passed_fd = -1;

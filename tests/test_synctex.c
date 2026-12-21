@@ -9,6 +9,9 @@
 #include <string.h>
 #include "aqx_sync.h"
 
+/* No compile session in this unit test: myabort should simply abort. */
+int aqx_engine_abort_trap(void) { return 0; }
+
 /* Stubs for the editor hooks referenced by the vendored synctex parser. */
 void editor_synctex(const char *dirname, const char *basename,
                     int basename_len, int line, int column)

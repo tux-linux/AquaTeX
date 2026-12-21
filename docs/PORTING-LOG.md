@@ -2913,3 +2913,33 @@ a different incremental typesetter or unsound page-level reuse.
 - **Policy tests**: `tests/test_policy.c` extended to 12 checks (gap scaling,
   cap, fast-typing base delay, slow compile threshold, nice policy); total
   **42** checks pass on the VM.  Verified build and plain `run_tests.sh`.
+
+### Step 75 - Fix \lim/Compiling hang and contain engine crashes with spawn cooldown
+
+- **Root cause of `\lim` hanging on "Compiling..."**: `debounceFired:`
+  deferred compilation unconditionally while the completion popup was open,
+  re-arming a 50 ms timer forever.  Typing `\lim` opened the completion
+  popup, the pending compile never started, and the status stayed on
+  "Compiling..." with an idle worker.  Removed the popup deferral (the engine
+  already runs at nice 15 / lowered thread precedence, so compiling while
+  suggestions are visible is safe).  Verified typing `\lim` with the popup
+  open now reaches `Preview ready (0.36 s)`.
+- **Engine crash/hang containment**:
+  - `myabort_()` and the sprotocol `mabort()` macro now call
+    `aqx_engine_abort_trap()`; a compile session is wrapped in a
+    `setjmp`/`longjmp` guard so a dead/disconnected engine returns a failed
+    compile result instead of `abort()`ing the whole GUI.
+  - Bare `abort()` calls in `sprotocol.c` / `engine_tex.c` now route through
+    the trap; `SIGPIPE` is ignored and the cached session is abandoned
+    without sending a destroy message to the broken socket
+    (`cache_abandon()` kills tracked engine PIDs and drops the context).
+  - Restart storm protection: after 2 consecutive engine failures, further
+    compiles return "compile engine failed repeatedly; waiting before
+    restart" for an 8 s cooldown instead of spawning a fresh engine per
+    keystroke; success resets the failure streak.  SyncTeX fetch is also
+    protected by the trap.
+- **Tests**: added `tests/test_engine_crash.c` using a fake engine script
+  that exits immediately; verifies the crash is trapped (no app abort),
+  at most 2 engine spawns across 6 rapid compile attempts, and the cooldown
+  message appears.  `tests/test_synctex.c` supplies a no-op trap stub so the
+  minimal SyncTeX unit test still links.  All **50** checks pass on the VM.

@@ -16,6 +16,8 @@
 #include <unistd.h>
 #include <limits.h>
 #include <signal.h>
+#include <setjmp.h>
+#include <sys/time.h>
 #include <stdbool.h>
 #include <mupdf/fitz.h>
 
@@ -24,6 +26,44 @@
 #include "editor.h"
 
 #define XPATHBUF 4096
+
+/* ------------------- crash/hang containment policy --------------------- */
+static jmp_buf aqx_compile_trap;
+static volatile int aqx_compile_trap_active = 0;
+static int aqx_failure_streak = 0;
+static double aqx_last_failure_time = 0.0;
+#define AQX_ENGINE_COOLDOWN_SECONDS 8.0
+
+static double aqx_now_seconds_compile(void)
+{
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
+}
+
+/* Called by myabort_() / sprotocol mabort() when the engine protocol fails.
+   If a compile is protected by setjmp, unwind to the compile worker instead
+   of aborting the whole application. */
+int aqx_engine_abort_trap(void)
+{
+  if (aqx_compile_trap_active)
+  {
+    aqx_compile_trap_active = 0;
+    longjmp(aqx_compile_trap, 1);
+  }
+  return 0;
+}
+
+static void aqx_compile_note_failure(void)
+{
+  aqx_failure_streak++;
+  aqx_last_failure_time = aqx_now_seconds_compile();
+}
+
+static void aqx_compile_note_success(void)
+{
+  aqx_failure_streak = 0;
+}
 
 /* ------------------------------ PID tracking ---------------------------- */
 
@@ -606,6 +646,7 @@ aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
   const char *slash;
 
   aqx_last_open_error[0] = 0;
+  signal(SIGPIPE, SIG_IGN);
   if (!engine_path || !*engine_path || !doc_path || !*doc_path)
   {
     strcpy(aqx_last_open_error, "missing engine or document path");
@@ -986,6 +1027,43 @@ static void cache_close(void)
   cached_engine = cached_doc = cached_override = cached_texmf = NULL;
 }
 
+/* Drop a session whose engine may be dead or wedged without sending another
+   destroy message over the broken protocol. */
+static void cache_abandon(void)
+{
+  kill_tracked_engines();
+  if (cached_compiler)
+  {
+    cached_compiler->engine = NULL;
+    aqx_compiler_close(cached_compiler);
+  }
+  cached_compiler = NULL;
+  if (cached_engine) free(cached_engine);
+  if (cached_doc) free(cached_doc);
+  if (cached_override) free(cached_override);
+  if (cached_texmf) free(cached_texmf);
+  cached_engine = cached_doc = cached_override = cached_texmf = NULL;
+}
+
+static int compile_protected(aqx_compiler *c,
+                             const unsigned char *override_data,
+                             size_t override_len,
+                             int want_synctex,
+                             aqx_compile_result *result)
+{
+  int rc;
+  if (setjmp(aqx_compile_trap) != 0)
+  {
+    aqx_compile_trap_active = 0;
+    return -2;
+  }
+  aqx_compile_trap_active = 1;
+  rc = compiler_compile_impl(c, override_data, override_len,
+                             want_synctex, result);
+  aqx_compile_trap_active = 0;
+  return rc;
+}
+
 static int cache_matches(const char *engine, const char *doc,
                          const char *override_path, const char *texmf)
 {
@@ -1021,6 +1099,17 @@ static int aqx_compile_common(const char *engine_path, const char *doc_path,
   result_clear(result);
   if (!want_synctex) result->tex_scale = 0.0f;
 
+  /* Rate-limit restarts after repeated engine crashes/failures so a bad
+     document or dead engine cannot spawn processes in a tight loop. */
+  if (aqx_failure_streak >= 2 &&
+      aqx_now_seconds_compile() - aqx_last_failure_time <
+          AQX_ENGINE_COOLDOWN_SECONDS)
+  {
+    set_error(result, "compile engine failed repeatedly; waiting before restart");
+    return -1;
+  }
+  if (aqx_failure_streak >= 2) aqx_failure_streak = 0;
+
   for (attempt = 0; attempt < 2; attempt++)
   {
     int fresh = 0;
@@ -1032,14 +1121,23 @@ static int aqx_compile_common(const char *engine_path, const char *doc_path,
       {
         set_error(result, aqx_last_open_error[0] ? aqx_last_open_error :
                          "could not start compile session");
+        aqx_compile_note_failure();
         return -1;
       }
       cache_store(c, engine_path, doc_path, override_path, texmf_root);
       fresh = 1;
     }
 
-    rc = compiler_compile_impl(cached_compiler, override_data, override_len,
-                               want_synctex, result);
+    rc = compile_protected(cached_compiler, override_data, override_len,
+                           want_synctex, result);
+    if (rc == -2)
+    {
+      cache_abandon();
+      aqx_compile_result_free(result);
+      aqx_compile_note_failure();
+      if (attempt == 1 || aqx_failure_streak >= 2) break;
+      continue;
+    }
     if (rc >= 0 && fresh && result->ok && cached_compiler->aux_changed)
     {
       /* The first (cold) pass generated aux files that differ from what the
@@ -1049,12 +1147,19 @@ static int aqx_compile_common(const char *engine_path, const char *doc_path,
       aqx_compile_result warm;
       int rc2;
       memset(&warm, 0, sizeof(warm));
-      rc2 = compiler_compile_impl(cached_compiler, override_data, override_len,
-                                  want_synctex, &warm);
+      rc2 = compile_protected(cached_compiler, override_data, override_len,
+                              want_synctex, &warm);
+      if (rc2 == -2)
+      {
+        cache_abandon();
+        aqx_compile_note_failure();
+        return 0;
+      }
       if (rc2 >= 0 && warm.ok)
       {
         aqx_compile_result_free(result);
         *result = warm;
+        aqx_compile_note_success();
         return 0;
       }
       aqx_compile_result_free(&warm);
@@ -1063,13 +1168,23 @@ static int aqx_compile_common(const char *engine_path, const char *doc_path,
         /* Keep the first result's engine state if the warm pass failed. */
       }
     }
-    if (rc >= 0) return rc;
+    if (rc >= 0)
+    {
+      aqx_compile_note_success();
+      return rc;
+    }
 
-    cache_close();
+    cache_abandon();
     aqx_compile_result_free(result);
-    if (attempt == 1) break;
+    aqx_compile_note_failure();
+    if (attempt == 1 || aqx_failure_streak >= 2) break;
   }
-  set_error(result, "compile session failed");
+  if (aqx_failure_streak >= 2 &&
+      aqx_now_seconds_compile() - aqx_last_failure_time <
+          AQX_ENGINE_COOLDOWN_SECONDS)
+    set_error(result, "compile engine failed repeatedly; waiting before restart");
+  else
+    set_error(result, "compile session failed");
   return -1;
 }
 
@@ -1095,21 +1210,9 @@ int aqx_compile_preview(const char *engine_path, const char *doc_path,
                             result);
 }
 
-int aqx_compile_fetch_synctex(const char *engine_path, const char *doc_path,
-                              const char *override_path,
-                              const char *texmf_root,
-                              aqx_compile_result *result)
+static int fetch_synctex_impl(aqx_compile_result *result)
 {
   fz_buffer *synbuf = NULL;
-  if (!result) return -1;
-  result_clear(result);
-  if (!cached_compiler ||
-      !cache_matches(engine_path, doc_path, override_path, texmf_root) ||
-      !cached_compiler->engine)
-  {
-    set_error(result, "no compiled session for synctex");
-    return -1;
-  }
   send(synctex, cached_compiler->engine, &synbuf);
   copy_buffer_out(synbuf, &result->synctex, &result->synctex_len, 0);
   result->tex_scale = send(scale_factor, cached_compiler->engine);
@@ -1119,6 +1222,36 @@ int aqx_compile_fetch_synctex(const char *engine_path, const char *doc_path,
     rewrite_barrier_refs(result, cached_compiler->doc_name);
   result->ok = result->synctex ? 1 : 0;
   return 0;
+}
+
+int aqx_compile_fetch_synctex(const char *engine_path, const char *doc_path,
+                              const char *override_path,
+                              const char *texmf_root,
+                              aqx_compile_result *result)
+{
+  int rc;
+  if (!result) return -1;
+  result_clear(result);
+  if (!cached_compiler ||
+      !cache_matches(engine_path, doc_path, override_path, texmf_root) ||
+      !cached_compiler->engine)
+  {
+    set_error(result, "no compiled session for synctex");
+    return -1;
+  }
+  if (setjmp(aqx_compile_trap) != 0)
+  {
+    aqx_compile_trap_active = 0;
+    cache_abandon();
+    aqx_compile_note_failure();
+    result_clear(result);
+    set_error(result, "compile engine crashed while fetching SyncTeX");
+    return -1;
+  }
+  aqx_compile_trap_active = 1;
+  rc = fetch_synctex_impl(result);
+  aqx_compile_trap_active = 0;
+  return rc;
 }
 
 void aqx_compile_abort_engines(void)

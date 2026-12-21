@@ -1929,16 +1929,6 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         [self updateCompileIndicator];
         return;
     }
-    /* Do not steal CPU from the editor while a completion popup is open. */
-    if (completion && [completion isPopupVisible]) {
-        debounceTimer = [NSTimer scheduledTimerWithTimeInterval:0.05
-                                                         target:self
-                                                       selector:@selector(debounceFired:)
-                                                       userInfo:nil
-                                                        repeats:NO];
-        [self updateCompileIndicator];
-        return;
-    }
     elapsed = aqx_now_seconds() - lastEditTime;
     target = (double)aqx_effective_compile_delay(typingBurst ? 1 : 0,
                                 idleDebounceSeconds, typingDebounceSeconds,
