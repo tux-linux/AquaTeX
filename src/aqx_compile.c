@@ -229,7 +229,43 @@ struct aqx_compiler
   int broken;
   fz_context *ctx;
   txp_engine *engine;
+  int aux_start_state;
+  unsigned long aux_start_hash;
+  size_t aux_start_len;
+  int aux_changed;
 };
+
+static unsigned long aqx_hash_bytes(const unsigned char *data, size_t len)
+{
+  unsigned long h = 2166136261u;
+  size_t i;
+  for (i = 0; i < len; i++)
+  {
+    h ^= data[i];
+    h *= 16777619u;
+  }
+  return h;
+}
+
+static void aqx_aux_signature(txp_engine *engine, int *state,
+                              unsigned long *hash, size_t *len)
+{
+  int st = txp_engine_root_aux_state(engine);
+  const unsigned char *data = NULL;
+  size_t n = 0;
+  *state = st;
+  *hash = 0;
+  *len = 0;
+  if (st == 2)
+  {
+    data = txp_engine_root_aux_data(engine, &n);
+    if (data && n > 0)
+    {
+      *hash = aqx_hash_bytes(data, n);
+      *len = n;
+    }
+  }
+}
 
 static char aqx_last_open_error[512];
 
@@ -714,12 +750,17 @@ static int compiler_compile_impl(aqx_compiler *c,
       use_barrier = split > 0;
     }
     used_barrier = use_barrier;
+    c->aux_start_state = 0;
+    c->aux_start_hash = 0;
+    c->aux_start_len = 0;
     if (use_barrier)
     {
       const char *refresh = "\\aqxRefreshAux{}";
       const unsigned char *aux = NULL;
       size_t aux_len = 0;
       int aux_state = txp_engine_root_aux_state(c->engine);
+      aqx_aux_signature(c->engine, &c->aux_start_state,
+                        &c->aux_start_hash, &c->aux_start_len);
       if (aux_state == 2)
       {
         const unsigned char *data = txp_engine_root_aux_data(c->engine,
@@ -872,6 +913,15 @@ static int compiler_compile_impl(aqx_compiler *c,
   }
   if (used_barrier)
     rewrite_barrier_refs(result, c->doc_name);
+  {
+    int final_state;
+    unsigned long final_hash;
+    size_t final_len;
+    aqx_aux_signature(c->engine, &final_state, &final_hash, &final_len);
+    c->aux_changed = (final_state != c->aux_start_state ||
+                      final_hash != c->aux_start_hash ||
+                      final_len != c->aux_start_len);
+  }
 
   result->exit_code = (result->xdv && result->xdv_len > 0) ? 0 : 1;
   result->ok = (result->xdv && result->xdv_len > 0) ? 1 : 0;
@@ -973,6 +1023,7 @@ static int aqx_compile_common(const char *engine_path, const char *doc_path,
 
   for (attempt = 0; attempt < 2; attempt++)
   {
+    int fresh = 0;
     if (!cache_matches(engine_path, doc_path, override_path, texmf_root))
     {
       aqx_compiler *c = aqx_compiler_open(engine_path, doc_path,
@@ -984,10 +1035,34 @@ static int aqx_compile_common(const char *engine_path, const char *doc_path,
         return -1;
       }
       cache_store(c, engine_path, doc_path, override_path, texmf_root);
+      fresh = 1;
     }
 
     rc = compiler_compile_impl(cached_compiler, override_data, override_len,
                                want_synctex, result);
+    if (rc >= 0 && fresh && result->ok && cached_compiler->aux_changed)
+    {
+      /* The first (cold) pass generated aux files that differ from what the
+         barrier embedded.  One hidden warm pass rebuilds the barrier with
+         the stable aux and leaves checkpoints aligned with it, so the first
+         real edit does not pay a full-body rollback. */
+      aqx_compile_result warm;
+      int rc2;
+      memset(&warm, 0, sizeof(warm));
+      rc2 = compiler_compile_impl(cached_compiler, override_data, override_len,
+                                  want_synctex, &warm);
+      if (rc2 >= 0 && warm.ok)
+      {
+        aqx_compile_result_free(result);
+        *result = warm;
+        return 0;
+      }
+      aqx_compile_result_free(&warm);
+      if (rc2 < 0)
+      {
+        /* Keep the first result's engine state if the warm pass failed. */
+      }
+    }
     if (rc >= 0) return rc;
 
     cache_close();

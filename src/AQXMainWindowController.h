@@ -50,6 +50,8 @@
     double formatWaitStart;
     double compileStartTime;
     double lastEditTime;
+    float idleDebounceSeconds;
+    float typingDebounceSeconds;
     BOOL typingBurst;
     NSString *pendingIndexPath;
     void *syncState; /* aqx_sync *, rebuilt after each successful compile */

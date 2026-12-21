@@ -25,13 +25,8 @@
 #include <sys/time.h>
 
 #define AQX_DEBOUNCE_SECONDS 0.05
-#define AQX_TYPING_DEBOUNCE_SECONDS 0.25
+#define AQX_TYPING_DEBOUNCE_SECONDS 0.35
 #define AQX_TYPING_GAP_SECONDS 0.40
-/* Large documents pay several hundred ms per compile; wait for a typing
-   pause instead of rebuilding continuously under the keyboard. */
-#define AQX_BIG_DOC_BYTES 16384
-#define AQX_BIG_IDLE_DEBOUNCE_SECONDS 0.15
-#define AQX_BIG_TYPING_DEBOUNCE_SECONDS 0.40
 
 static BOOL aqx_format_cache_ready(void)
 {
@@ -160,14 +155,6 @@ static double aqx_now_seconds(void)
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
-}
-
-static double aqx_compile_debounce(BOOL typing, BOOL big)
-{
-    if (big)
-        return typing ? AQX_BIG_TYPING_DEBOUNCE_SECONDS :
-                        AQX_BIG_IDLE_DEBOUNCE_SECONDS;
-    return typing ? AQX_TYPING_DEBOUNCE_SECONDS : AQX_DEBOUNCE_SECONDS;
 }
 
 static NSString *aqx_read_text_file(NSString *path)
@@ -410,6 +397,18 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         editorFontName = [(fn ? (NSString *)fn : @"Monaco") copy];
         editorFontSize = (fs >= 9.0f && fs <= 72.0f) ? fs : 11.0f;
         editorLineSpacing = (ls >= 0 && ls <= 24) ? (float)ls : 0.0f;
+        {
+            id d = [ud objectForKey:@"AQXIdleDebounceSeconds"];
+            float v = d ? [ud floatForKey:@"AQXIdleDebounceSeconds"] :
+                          (float)AQX_DEBOUNCE_SECONDS;
+            if (v < 0.0f || v > 5.0f) v = (float)AQX_DEBOUNCE_SECONDS;
+            idleDebounceSeconds = v;
+            d = [ud objectForKey:@"AQXTypingDebounceSeconds"];
+            v = d ? [ud floatForKey:@"AQXTypingDebounceSeconds"] :
+                    (float)AQX_TYPING_DEBOUNCE_SECONDS;
+            if (v < 0.0f || v > 5.0f) v = (float)AQX_TYPING_DEBOUNCE_SECONDS;
+            typingDebounceSeconds = v;
+        }
     }
     enginePath = [engine copy];
     texmfRoot = [texmf copy];
@@ -667,6 +666,18 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     editorLineSpacing = (float)ls;
     indentWidth = iw;
     wrapLines = (wrapObj == nil) ? YES : [ud boolForKey:@"AQXWrapLines"];
+    {
+        id v = [ud objectForKey:@"AQXIdleDebounceSeconds"];
+        float d = v ? [ud floatForKey:@"AQXIdleDebounceSeconds"] :
+                      (float)AQX_DEBOUNCE_SECONDS;
+        if (d < 0.0f || d > 5.0f) d = (float)AQX_DEBOUNCE_SECONDS;
+        idleDebounceSeconds = d;
+        v = [ud objectForKey:@"AQXTypingDebounceSeconds"];
+        d = v ? [ud floatForKey:@"AQXTypingDebounceSeconds"] :
+                (float)AQX_TYPING_DEBOUNCE_SECONDS;
+        if (d < 0.0f || d > 5.0f) d = (float)AQX_TYPING_DEBOUNCE_SECONDS;
+        typingDebounceSeconds = d;
+    }
 
     font = [NSFont fontWithName:editorFontName size:editorFontSize];
     if (!font) font = [NSFont userFixedPitchFontOfSize:editorFontSize];
@@ -805,10 +816,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
        Follow-up compiles after a busy compile also schedule only the rest of
        the idle delay instead of waiting a fresh full interval. */
     double elapsed, delay;
-    BOOL big = textView && [[textView string] length] > AQX_BIG_DOC_BYTES;
     if (debounceTimer) return;
     elapsed = aqx_now_seconds() - lastEditTime;
-    delay = aqx_compile_debounce(typingBurst, big) - elapsed;
+    delay = (typingBurst ? typingDebounceSeconds : idleDebounceSeconds) - elapsed;
     if (delay < 0.01) delay = 0.01;
     debounceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
                                                     target:self
@@ -832,8 +842,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         return;
     }
     elapsed = aqx_now_seconds() - lastEditTime;
-    target = aqx_compile_debounce(typingBurst,
-               textView && [[textView string] length] > AQX_BIG_DOC_BYTES);
+    target = typingBurst ? typingDebounceSeconds : idleDebounceSeconds;
     if (elapsed < target - 0.005) {
         wait = target - elapsed;
         if (wait < 0.01) wait = 0.01;
@@ -1113,8 +1122,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
            starting the follow-up compile so a slow warm compile cannot
            trigger back-to-back rebuilds under the keyboard. */
         if (aqx_now_seconds() - lastEditTime <
-                aqx_compile_debounce(typingBurst,
-                    textView && [[textView string] length] > AQX_BIG_DOC_BYTES) - 0.005)
+                ((typingBurst ? typingDebounceSeconds : idleDebounceSeconds) - 0.005))
             [self scheduleCompile];
         else
             [self requestCompile];
@@ -1153,7 +1161,9 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     dirty = YES;
     {
         double now = aqx_now_seconds();
-        if (lastEditTime > 0.0 && now - lastEditTime < AQX_TYPING_GAP_SECONDS)
+        double gap = typingDebounceSeconds > AQX_TYPING_GAP_SECONDS ?
+                     typingDebounceSeconds : AQX_TYPING_GAP_SECONDS;
+        if (lastEditTime > 0.0 && now - lastEditTime < gap)
             typingBurst = YES;
         else
             typingBurst = NO;
@@ -1166,16 +1176,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     pendingCaretScroll = YES;
     [self scheduleHighlight];
     if (completion) [completion textViewDidChange];
-    if (!typingBurst && !compiling &&
-        (!textView || [[textView string] length] <= AQX_BIG_DOC_BYTES)) {
-        if (debounceTimer) {
-            [debounceTimer invalidate];
-            debounceTimer = nil;
-        }
-        [self requestCompile];
-    } else {
-        [self scheduleCompile];
-    }
+    [self scheduleCompile];
 }
 
 - (void)textViewDidChangeSelection:(NSNotification *)notification

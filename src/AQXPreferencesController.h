@@ -16,6 +16,8 @@
     NSComboBox *lineSpacingCombo;
     NSComboBox *indentCombo;
     NSButton *wrapCheck;
+    NSComboBox *idleDebounceCombo;
+    NSComboBox *typingDebounceCombo;
 }
 
 - (id)initWithController:(AQXMainWindowController *)c;

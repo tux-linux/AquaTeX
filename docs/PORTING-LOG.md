@@ -2467,3 +2467,51 @@ body (~9.5 s without snapshot overhead on this VM).  Next candidate: keep
 aux refresh out of the barrier body or otherwise avoid re-invalidating the
 whole body for aux-only changes, and revisit whether per-page checkpoints
 are worth their fork cost.  All 25 regression checks pass (`run_tests.sh`).
+
+### Step 61 - Big-document end edits, marker repaint fix, debounce settings
+
+**Big-document cold stabilization.**  Repeated end edits in the 25-page
+`exercices.tex` were fast once the engine had settled (0.48-0.61 s), but the
+*first* warm edit after a cold compile took ~13 s: the cold pass changes the
+root `.aux`, and because the aux block is inlined at the start of the
+barrier body, that first edit rolled back to the barrier start.  The first
+compile of a fresh session now checks whether the aux changed during the
+pass; if so it runs one hidden warm pass with the stable aux before
+returning.  Headless `compile-vary-test` end edits:
+
+| Run | Before warm-up pass | After warm-up pass |
+|---|---|---|
+| Cold | 62.8 s | 75.0 s |
+| 1st warm end edit | 13.1 s | **1.29 s** |
+| Next end edits | 0.49-0.55 s | 0.54-0.61 s |
+
+Middle/top edits still replay from the barrier as expected (~12-13 s on the
+VM for this heavy 25-page document, ~9.5 s pure TeX pass plus snapshot
+overhead); late-document edits resume from the tail checkpoint.
+
+**Marker subview removed.**  The separate transparent marker `NSView` added
+in Step 60 was causing extra parent repaints when moved; on OS X 10.1 the
+non-opaque child invalidation was expensive (100-160 ms around compiles).
+The marker is now drawn directly by `AQXPreviewView` and moves invalidate
+only the old/new marker rect; full maximized-preview drawRect runs in
+~8-10 ms for the small doc (and no longer fires during typing).
+
+**Configurable debounce.**  Settings now has `Idle delay (s)` and
+`Typing delay (s)` fields backed by `AQXIdleDebounceSeconds` (default 0.05)
+and `AQXTypingDebounceSeconds` (default 0.35), clamped 0-5 s.  Every edit
+goes through `scheduleCompile` using the selected delay; the burst-detection
+gap is `max(0.40, typing delay)`.  On the maximized Puma window a warm
+`multi.tex` edit now reports **0.26 s** status (50 ms idle delay, ~150 ms
+compile, ~42 ms preview parse/render, ~13 ms apply, ~8 ms paint).
+
+**GUI big-document end-edit measurement (maximized, 25 pages):** first warm
+end edit after cold reports 1.81 s status; steady end edits report **0.83 s**
+(624 ms compile, ~130 ms preview render, ~70 ms apply/notify, ~10 ms paint).
+Typing bursts remain responsive; the first key starts a compile and the
+follow-up waits the typing debounce.
+
+Clean build deployed to the Puma VM (`~/Development/aqx/AquaTeX.app`) and to
+the real PowerBook (`/tmp/AquaTeX.app/Contents/MacOS/AquaTeX`, keeping its
+bundled `Resources/texpresso-xetex` and `texmf`); the old PowerBook app and
+engine processes were killed, the new binary was started, and the bundled
+engine runs on a test document.  All 25 regression checks still pass.

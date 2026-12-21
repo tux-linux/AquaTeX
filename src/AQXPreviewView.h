@@ -23,7 +23,7 @@
     /* Display state, owned by the main thread. */
     aqx_page_bitmap bitmap;
     void *image;
-    id markerOverlay;
+    NSRect markerDirtyRect;
     int pageIndex;
     int pageCount;
     float pageWidth;

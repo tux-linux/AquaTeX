@@ -51,46 +51,6 @@
 - (void)releaseImage;
 @end
 
-/* Small transparent overlay that draws the forward-search marker.  Keeping
-   it in its own view lets the marker move without repainting the page image. */
-@interface AQXMarkerOverlay : NSView
-{
-    BOOL visible;
-}
-- (void)setMarkerVisible:(BOOL)flag;
-@end
-@implementation AQXMarkerOverlay
-- (void)setMarkerVisible:(BOOL)flag
-{
-    if (visible == flag) return;
-    visible = flag;
-    [self setNeedsDisplay:YES];
-}
-- (BOOL)isOpaque
-{
-    return NO;
-}
-- (void)drawRect:(NSRect)dirty
-{
-    NSRect b = [self bounds];
-    CGContextRef cg;
-    float mid;
-    (void)dirty;
-    if (!visible) return;
-    cg = (CGContextRef)[[NSGraphicsContext currentContext] graphicsPort];
-    if (!cg) return;
-    mid = b.size.height * 0.5f;
-    CGContextSaveGState(cg);
-    CGContextSetRGBFillColor(cg, 0.85f, 0.10f, 0.10f, 0.85f);
-    CGContextMoveToPoint(cg, 2.0f, mid - 4.0f);
-    CGContextAddLineToPoint(cg, 2.0f, mid + 4.0f);
-    CGContextAddLineToPoint(cg, 9.0f, mid);
-    CGContextClosePath(cg);
-    CGContextFillPath(cg);
-    CGContextRestoreGState(cg);
-}
-@end
-
 @implementation AQXPreviewView
 
 - (id)initWithFrame:(NSRect)frame
@@ -135,9 +95,7 @@
         sharedPanX = sharedPanY = 0.0f;
         sharedBoundsW = sharedBoundsH = 0.0f;
 
-        markerOverlay = [[AQXMarkerOverlay alloc] initWithFrame:NSZeroRect];
-        [markerOverlay setMarkerVisible:NO];
-        [self addSubview:markerOverlay];
+        markerDirtyRect = NSZeroRect;
 
         workerStarted = YES;
         [NSThread detachNewThreadSelector:@selector(workerMain:)
@@ -154,8 +112,6 @@
     [sharedTexmfRoot release];
     [workerLock release];
     [workerDoneLock release];
-    [markerOverlay removeFromSuperview];
-    [markerOverlay release];
     [self releaseImage];
     [super dealloc];
 }
@@ -346,20 +302,20 @@
 - (void)updateMarkerOverlay
 {
     float my;
-    NSRect frame;
-    if (!markerOverlay) return;
+    NSRect newRect = NSZeroRect;
     if (markerVisible && markerPage == pageIndex &&
         pageWidth > 0.0f && pageHeight > 0.0f &&
         pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
         my = pageRect.origin.y + pageRect.size.height -
              (markerPoint.y / pageHeight) * pageRect.size.height;
-        frame = NSMakeRect(pageRect.origin.x - 12.0f, my - 8.0f, 12.0f, 16.0f);
-        if (!NSEqualRects([markerOverlay frame], frame))
-            [markerOverlay setFrame:frame];
-        [markerOverlay setMarkerVisible:YES];
-        [markerOverlay setNeedsDisplay:YES];
-    } else {
-        [markerOverlay setMarkerVisible:NO];
+        newRect = NSMakeRect(pageRect.origin.x - 12.0f, my - 8.0f,
+                             12.0f, 16.0f);
+    }
+    if (!NSEqualRects(markerDirtyRect, newRect)) {
+        NSRect dirty = NSUnionRect(markerDirtyRect, newRect);
+        markerDirtyRect = newRect;
+        dirty = NSInsetRect(dirty, -2.0f, -2.0f);
+        [self setNeedsDisplayInRect:dirty];
     }
 }
 
@@ -416,7 +372,6 @@
         pageIndex = page;
         panX = 0.0f;
         panY = 0.0f;
-        [markerOverlay setMarkerVisible:NO];
         [self scheduleRenderTarget:YES target:pt];
         return;
     }
@@ -839,6 +794,19 @@
                                               imageRect.size.height),
                                (CGImageRef)image);
         }
+    }
+    if (markerVisible && markerPage == pageIndex &&
+        pageWidth > 0.0f && pageHeight > 0.0f &&
+        pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
+        float my = pageRect.origin.y + pageRect.size.height -
+                   (markerPoint.y / pageHeight) * pageRect.size.height;
+        /* Small triangle in the left margin, pointing at the target line. */
+        CGContextSetRGBFillColor(cg, 0.85f, 0.10f, 0.10f, 0.85f);
+        CGContextMoveToPoint(cg, pageRect.origin.x - 10.0f, my - 4.0f);
+        CGContextAddLineToPoint(cg, pageRect.origin.x - 10.0f, my + 4.0f);
+        CGContextAddLineToPoint(cg, pageRect.origin.x - 3.0f, my);
+        CGContextClosePath(cg);
+        CGContextFillPath(cg);
     }
     CGContextRestoreGState(cg);
 }
