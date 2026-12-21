@@ -201,8 +201,10 @@
 {
     NSSize oldSize = [self frame].size;
     [super setFrameSize:newSize];
-    if (oldSize.width != newSize.width || oldSize.height != newSize.height)
+    if (oldSize.width != newSize.width || oldSize.height != newSize.height) {
+        panX = panY = 0.0f;
         [self invalidateRender];
+    }
 }
 
 - (void)setFrame:(NSRect)frame
@@ -210,8 +212,10 @@
     NSRect oldFrame = [self frame];
     [super setFrame:frame];
     if (oldFrame.size.width != frame.size.width ||
-        oldFrame.size.height != frame.size.height)
+        oldFrame.size.height != frame.size.height) {
+        panX = panY = 0.0f;
         [self invalidateRender];
+    }
 }
 
 - (float)fitZoom
@@ -772,13 +776,14 @@
                 if (ew <= 0.0f) ew = pwpt;
                 if (eh <= 0.0f) eh = phpt;
                 if (reqFit) {
-                    float fw = (bW - 24.0f) / ew;
+                    float margin = reqCrop ? 0.0f : 24.0f;
+                    float fw = (bW - margin) / ew;
                     if (reqCrop && reqCropFitWidth) {
                         dz = fw;
                         if (dz > 8.0f) dz = 8.0f;
                         if (dz < 0.1f) dz = 0.1f;
                     } else {
-                        float fh = (bH - 24.0f) / eh;
+                        float fh = (bH - margin) / eh;
                         dz = fw < fh ? fw : fh;
                         if (dz < 0.1f) dz = 0.1f;
                         if (reqCrop && dz > 6.0f) dz = 6.0f;

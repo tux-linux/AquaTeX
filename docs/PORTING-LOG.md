@@ -2676,3 +2676,53 @@ a different incremental typesetter or unsound page-level reuse.
   custom pager arrows and typed jump, wrapped-line gutter, 25-page SyncTeX
   mapping for every page, and all 31 regression checks.  Deployed the final
   build to VM and PowerBook.
+
+### Step 67 - Native log tabs, live preview toggle, pager/crop/status polish and resize fixes
+
+- **Native bottom panel tabs**: replaced the Errors/Build Log push buttons
+  (whose Puma Aqua bezels were clipped) with a real `NSTabView` using
+  `NSTopTabsBezelBorder`.  Puma's native tabs are centred by default; an
+  `AQXTabView` subclass overrides `_layoutTabs` (the same Puma trick used
+  by AquaTerm) to shift all tab rects left to x=8.  The private layout
+  helper is left to AppKit to invoke (calling it manually crashed during
+  panel show).  Added a subtle top separator (highlight + dark line) on the
+  panel background, increased the docked panel height to 200 px for a larger
+  error/log viewport, and kept the window background pinstripes behind the
+  tabs.  Log is scrolled to the top, and grows vertically for long logs.
+- **Log/Errors toolbar & menu**: added an amber document "Log" toolbar orb
+  and `Build > Show Build Log` (Cmd+Shift+L); existing `Show Errors`
+  (Cmd+Shift+E) opens the Errors tab; both share the panel.  Toolbar item
+  images now update the custom button images too (SyncTeX/Crop/Live state
+  colors refresh correctly).
+- **Live preview toggle**: new "Live" toolbar orb (bright blue with pause
+  bars when auto-compiling, gray with play triangle when paused) and
+  `Build > Live Preview` (Cmd+Shift+P), persisted in
+  `AQXLivePreviewEnabled`.  When paused, edits do not schedule compiles,
+  pending auto-compiles are cancelled and the status bar says
+  "Live preview paused - press Recompile"; Recompile still builds manually.
+- **Pager polish**: native gradient square bezel buttons
+  (`NSRegularSquareBezelStyle`) at full status-bar height, with dark arrow
+  images whose triangle area centroid is centred in the button.  The
+  "of N" label width is measured from its text (no dead frame padding),
+  sits 2 px after the next button and right-aligned 7 px from the window
+  edge (matching the left LED's ~9 px visual inset).  Prev Page caption is
+  now "Prev. Page".
+- **Icons**: Recompile circular arrow rotated 90 degrees left (tip
+  upper-left), Live and Log orbs added.
+- **Status orb**: layered glossy Aqua orb (contact shadow, dark-to-light
+  body gradient, bottom caustic, upper gloss and specular highlight, dark
+  rim + inner highlight) instead of the flat dot; red while busy, green
+  when ready.
+- **Crop uses full viewport width**: crop mode now uses zero outer margin
+  in fit-width/fit-page layout, removing the gray side margins.  Preview
+  pan resets to zero when the view resizes, so opening the bottom panel
+  keeps the cropped page top visible instead of scrolling into blank white
+  space.
+- **Split-view resizing rewraps text**: controller is the NSSplitView
+  delegate and observes `NSSplitViewDidResizeSubviewsNotification`;
+  `syncEditorWidth` updates the text container width/inset and forces a
+  redraw.  Dragging the divider now rewraps the editor immediately.
+- Verified on the Puma VM: native left-aligned tabs, panel height/separator,
+  log tab switching, log growing, Live toggle pause/manual build, split
+  drag rewrap, pager layout/spacing/arrow centering, borderless crop and
+  all 31 regression checks.  Deployed the final build to VM and PowerBook.

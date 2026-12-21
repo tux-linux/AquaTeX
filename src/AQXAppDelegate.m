@@ -163,11 +163,15 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     /* Build menu */
     buildMenu = [[NSMenu alloc] initWithTitle:@"Build"];
     addItem(buildMenu, @"Compile Preview", @selector(compileDocument:), @"b", c, cmd);
+    addItem(buildMenu, @"Live Preview", @selector(toggleLivePreview:), @"p", c,
+            (NSCommandKeyMask | NSShiftKeyMask));
     [buildMenu addItem:[NSMenuItem separatorItem]];
     addItem(buildMenu, @"Format Document", @selector(formatDocument:),
             @"f", c, (NSShiftKeyMask | NSAlternateKeyMask));
     [buildMenu addItem:[NSMenuItem separatorItem]];
     addItem(buildMenu, @"Show Errors", @selector(showErrors:), @"e", c,
+            (NSCommandKeyMask | NSShiftKeyMask));
+    addItem(buildMenu, @"Show Build Log", @selector(showBuildLog:), @"l", c,
             (NSCommandKeyMask | NSShiftKeyMask));
     addItem(buildMenu, @"Next Error", @selector(nextError:), @".", c, cmd);
     addItem(buildMenu, @"Previous Error", @selector(previousError:), @",", c, cmd);

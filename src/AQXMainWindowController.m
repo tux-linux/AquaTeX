@@ -323,9 +323,14 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)updateToolbarState;
 - (void)updatePageControls;
 - (void)updateCompileIndicator;
+- (void)layoutStatusBarItems;
 - (void)pageFieldAction:(id)sender;
 - (void)pagePrevClicked:(id)sender;
 - (void)pageNextClicked:(id)sender;
+- (void)showErrors:(id)sender;
+- (void)showBuildLog:(id)sender;
+- (void)toggleLivePreview:(id)sender;
+- (void)splitViewDidResizeSubviews:(NSNotification *)notification;
 - (void)zoomMenuClicked:(id)sender;
 - (void)zoomMenuItemSelected:(id)sender;
 - (void)syncEditorToPage:(int)page;
@@ -501,6 +506,19 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
                 bot[0] = 0.28f; bot[1] = 0.40f; bot[2] = 0.36f;
             }
             break;
+        case 6:
+            top[0] = 0.98f; top[1] = 0.88f; top[2] = 0.62f;
+            bot[0] = 0.62f; bot[1] = 0.38f; bot[2] = 0.08f;
+            break;
+        case 7:
+            if (active) {
+                top[0] = 0.68f; top[1] = 0.90f; top[2] = 0.96f;
+                bot[0] = 0.10f; bot[1] = 0.43f; bot[2] = 0.60f;
+            } else {
+                top[0] = 0.78f; top[1] = 0.81f; top[2] = 0.84f;
+                bot[0] = 0.40f; bot[1] = 0.43f; bot[2] = 0.47f;
+            }
+            break;
         default:
             top[0] = 0.70f; top[1] = 0.86f; top[2] = 0.87f;
             bot[0] = 0.17f; bot[1] = 0.41f; bot[2] = 0.47f;
@@ -550,20 +568,20 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     /* White symbols */
     [[NSColor colorWithCalibratedWhite:1.0f alpha:0.96f] set];
     switch (kind) {
-        case 0: /* circular arrow, tip at top-right pointing across the gap */
+        case 0: /* circular arrow, rotated 90 degrees left (tip top-left) */
         {
             b = [NSBezierPath bezierPath];
             [b appendBezierPathWithArcWithCenter:NSMakePoint(16.0f, 16.0f)
                                           radius:8.2f
-                                      startAngle:130.0f
-                                        endAngle:400.0f
+                                      startAngle:220.0f
+                                        endAngle:490.0f
                                        clockwise:NO];
             [b setLineWidth:3.1f];
             [b stroke];
             b = [NSBezierPath bezierPath];
-            [b moveToPoint:NSMakePoint(20.2f, 23.7f)];
-            [b lineToPoint:NSMakePoint(20.65f, 18.08f)];
-            [b lineToPoint:NSMakePoint(25.71f, 22.32f)];
+            [b moveToPoint:NSMakePoint(8.3f, 20.2f)];
+            [b lineToPoint:NSMakePoint(13.92f, 20.65f)];
+            [b lineToPoint:NSMakePoint(9.68f, 25.71f)];
             [b closePath];
             [b fill];
             break;
@@ -646,6 +664,48 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
             [b stroke];
             break;
         }
+        case 6: /* build log document */
+        {
+            b = [NSBezierPath bezierPath];
+            [b moveToPoint:NSMakePoint(11.0f, 23.5f)];
+            [b lineToPoint:NSMakePoint(11.0f, 7.5f)];
+            [b lineToPoint:NSMakePoint(19.0f, 7.5f)];
+            [b lineToPoint:NSMakePoint(22.5f, 11.0f)];
+            [b lineToPoint:NSMakePoint(22.5f, 23.5f)];
+            [b closePath];
+            [b setLineWidth:2.0f];
+            [b stroke];
+            b = [NSBezierPath bezierPath];
+            [b moveToPoint:NSMakePoint(19.0f, 7.5f)];
+            [b lineToPoint:NSMakePoint(19.0f, 11.0f)];
+            [b lineToPoint:NSMakePoint(22.5f, 11.0f)];
+            [b moveToPoint:NSMakePoint(14.0f, 14.5f)];
+            [b lineToPoint:NSMakePoint(19.5f, 14.5f)];
+            [b moveToPoint:NSMakePoint(14.0f, 17.5f)];
+            [b lineToPoint:NSMakePoint(19.5f, 17.5f)];
+            [b moveToPoint:NSMakePoint(14.0f, 20.5f)];
+            [b lineToPoint:NSMakePoint(17.5f, 20.5f)];
+            [b setLineWidth:1.7f];
+            [b stroke];
+            break;
+        }
+        case 7: /* live preview: pause bars when running, play when paused */
+        {
+            if (active) {
+                b = [NSBezierPath bezierPathWithRect:NSMakeRect(11.5f, 9.5f, 3.4f, 13.0f)];
+                [b fill];
+                b = [NSBezierPath bezierPathWithRect:NSMakeRect(17.1f, 9.5f, 3.4f, 13.0f)];
+                [b fill];
+            } else {
+                b = [NSBezierPath bezierPath];
+                [b moveToPoint:NSMakePoint(12.5f, 9.5f)];
+                [b lineToPoint:NSMakePoint(23.0f, 16.0f)];
+                [b lineToPoint:NSMakePoint(12.5f, 22.5f)];
+                [b closePath];
+                [b fill];
+            }
+            break;
+        }
         default:
             break;
     }
@@ -658,124 +718,35 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     return [img autorelease];
 }
 
-/* Small arrow cap for the page selector: drawn to sit flush against the
-   white page-number field, like classic Mac OS 9/Aqua spin controls. */
-@interface AQXPageArrowView : NSView
+/* Arrow image for the native Aqua page buttons. */
+static NSImage *aqx_page_arrow_image(BOOL left)
 {
-    BOOL leftArrow;
-    BOOL enabled;
-    BOOL pressed;
-    id target;
-    SEL action;
-}
-- (id)initWithFrame:(NSRect)frame left:(BOOL)left target:(id)t action:(SEL)a;
-- (void)setEnabled:(BOOL)e;
-@end
-@implementation AQXPageArrowView
-- (id)initWithFrame:(NSRect)frame left:(BOOL)left target:(id)t action:(SEL)a
-{
-    self = [super initWithFrame:frame];
-    if (self) {
-        leftArrow = left;
-        enabled = YES;
-        target = t;
-        action = a;
-    }
-    return self;
-}
-- (void)setEnabled:(BOOL)e
-{
-    if (enabled == e) return;
-    enabled = e;
-    [self setNeedsDisplay:YES];
-}
-- (BOOL)acceptsFirstMouse:(NSEvent *)event
-{
-    (void)event;
-    return YES;
-}
-- (void)mouseDown:(NSEvent *)event
-{
-    (void)event;
-    if (!enabled) return;
-    pressed = YES;
-    [self setNeedsDisplay:YES];
-    [self display];
-    for (;;) {
-        NSEvent *ev = [[self window]
-            nextEventMatchingMask:(NSLeftMouseUpMask | NSLeftMouseDraggedMask)
-                        untilDate:[NSDate distantFuture]
-                           inMode:NSEventTrackingRunLoopMode
-                          dequeue:YES];
-        if (!ev) break;
-        if ([ev type] == NSLeftMouseDragged) continue;
-        {
-            NSPoint pt = [self convertPoint:[ev locationInWindow]
-                                    fromView:nil];
-            if (enabled && NSPointInRect(pt, [self bounds]) &&
-                target && action && [target respondsToSelector:action])
-                [target performSelector:action withObject:self];
-        }
-        break;
-    }
-    pressed = NO;
-    [self setNeedsDisplay:YES];
-    [self display];
-}
-- (void)drawRect:(NSRect)dirty
-{
-    NSRect b = [self bounds];
-    NSBezierPath *tri = [NSBezierPath bezierPath];
-    float top[3], bot[3];
-    int i;
-    (void)dirty;
-    if (!enabled) {
-        top[0] = 0.93f; top[1] = 0.93f; top[2] = 0.93f;
-        bot[0] = 0.86f; bot[1] = 0.86f; bot[2] = 0.86f;
-    } else if (pressed) {
-        top[0] = 0.62f; top[1] = 0.70f; top[2] = 0.82f;
-        bot[0] = 0.52f; bot[1] = 0.61f; bot[2] = 0.74f;
+    /* Keep the triangle's optical (area) centre on the image centre, not
+       just its bounding box, so the head looks centred in the button. */
+    NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(11.0f, 11.0f)];
+    NSBezierPath *tri;
+    if (!img) return nil;
+    [img lockFocus];
+    tri = [NSBezierPath bezierPath];
+    if (left) {
+        [tri moveToPoint:NSMakePoint(1.5f, 5.5f)];
+        [tri lineToPoint:NSMakePoint(7.5f, 10.5f)];
+        [tri lineToPoint:NSMakePoint(7.5f, 0.5f)];
     } else {
-        top[0] = 0.99f; top[1] = 0.99f; top[2] = 1.00f;
-        bot[0] = 0.82f; bot[1] = 0.85f; bot[2] = 0.89f;
-    }
-    for (i = 0; i < (int)b.size.height; i++) {
-        float t = b.size.height > 1.0f ?
-                  (float)i / (b.size.height - 1.0f) : 0.0f;
-        [[NSColor colorWithCalibratedRed:bot[0] * t + top[0] * (1.0f - t)
-                                   green:bot[1] * t + top[1] * (1.0f - t)
-                                    blue:bot[2] * t + top[2] * (1.0f - t)
-                                   alpha:1.0f] set];
-        NSRectFill(NSMakeRect(0.0f, (float)i, b.size.width, 1.0f));
-    }
-    [[NSColor colorWithCalibratedWhite:0.48f alpha:1.0f] set];
-    NSRectFill(NSMakeRect(0.0f, 0.0f, b.size.width, 1.0f));
-    NSRectFill(NSMakeRect(0.0f, b.size.height - 1.0f, b.size.width, 1.0f));
-    NSRectFill(NSMakeRect(leftArrow ? 0.0f : b.size.width - 1.0f, 0.0f,
-                          1.0f, b.size.height));
-    if (!enabled)
-        [[NSColor colorWithCalibratedWhite:0.60f alpha:1.0f] set];
-    else
-        [[NSColor colorWithCalibratedWhite:0.16f alpha:1.0f] set];
-    if (leftArrow) {
-        [tri moveToPoint:NSMakePoint(6.5f, b.size.height * 0.5f)];
-        [tri lineToPoint:NSMakePoint(12.0f, b.size.height * 0.5f + 4.0f)];
-        [tri lineToPoint:NSMakePoint(12.0f, b.size.height * 0.5f - 4.0f)];
-    } else {
-        [tri moveToPoint:NSMakePoint(b.size.width - 6.5f,
-                                     b.size.height * 0.5f)];
-        [tri lineToPoint:NSMakePoint(b.size.width - 12.0f,
-                                     b.size.height * 0.5f + 4.0f)];
-        [tri lineToPoint:NSMakePoint(b.size.width - 12.0f,
-                                     b.size.height * 0.5f - 4.0f)];
+        [tri moveToPoint:NSMakePoint(9.5f, 5.5f)];
+        [tri lineToPoint:NSMakePoint(3.5f, 10.5f)];
+        [tri lineToPoint:NSMakePoint(3.5f, 0.5f)];
     }
     [tri closePath];
+    [[NSColor colorWithCalibratedWhite:0.16f alpha:1.0f] set];
     [tri fill];
+    [img unlockFocus];
+    return [img autorelease];
 }
-@end
 
-/* Small glossy Aqua LED in the status bar: red while compiling/pending,
-   green when the preview is up to date. */
+/* Glossy Aqua status orb: red while compiling/pending, green when the
+   preview is up to date.  Layered spheres/gloss give it the depth of the
+   installer progress orbs rather than a flat LED. */
 @interface AQXStatusIndicatorView : NSView
 {
     BOOL busy;
@@ -793,26 +764,73 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
 - (void)drawRect:(NSRect)dirty
 {
     NSRect b = [self bounds];
-    NSRect r = NSMakeRect(1.0f, 1.0f, b.size.width - 2.0f,
-                          b.size.height - 2.0f);
-    NSBezierPath *oval = [NSBezierPath bezierPathWithOvalInRect:r];
-    NSBezierPath *gloss;
+    float w = b.size.width, h = b.size.height;
+    NSRect orb = NSMakeRect(1.0f, 1.0f, w - 2.0f, h - 2.0f);
+    NSBezierPath *clip = [NSBezierPath bezierPathWithOvalInRect:orb];
+    float base[3], light[3], dark[3];
+    int i, rows;
     (void)dirty;
-    if (busy)
-        [[NSColor colorWithCalibratedRed:0.92f green:0.16f blue:0.12f
-                                   alpha:1.0f] set];
-    else
-        [[NSColor colorWithCalibratedRed:0.15f green:0.74f blue:0.27f
-                                   alpha:1.0f] set];
-    [oval fill];
-    [[NSColor colorWithCalibratedWhite:0.0f alpha:0.30f] set];
-    [oval setLineWidth:0.8f];
-    [oval stroke];
-    gloss = [NSBezierPath bezierPathWithOvalInRect:
-        NSMakeRect(3.0f, b.size.height * 0.52f, b.size.width - 6.0f,
-                   b.size.height * 0.30f)];
-    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.55f] set];
-    [gloss fill];
+    if (busy) {
+        base[0] = 0.90f; base[1] = 0.12f; base[2] = 0.08f;
+        light[0] = 1.00f; light[1] = 0.56f; light[2] = 0.48f;
+        dark[0] = 0.48f; dark[1] = 0.02f; dark[2] = 0.02f;
+    } else {
+        base[0] = 0.10f; base[1] = 0.68f; base[2] = 0.20f;
+        light[0] = 0.42f; light[1] = 0.92f; light[2] = 0.50f;
+        dark[0] = 0.02f; dark[1] = 0.40f; dark[2] = 0.09f;
+    }
+    /* Soft contact shadow underneath the sphere. */
+    [[NSColor colorWithCalibratedWhite:0.0f alpha:0.22f] set];
+    [[NSBezierPath bezierPathWithOvalInRect:
+        NSMakeRect(1.2f, 0.2f, w - 2.4f, h - 2.4f)] fill];
+    [NSGraphicsContext saveGraphicsState];
+    [clip addClip];
+    rows = (int)(orb.size.height + 0.5f);
+    for (i = 0; i < rows; i++) {
+        float t = (rows > 1) ? (float)i / (float)(rows - 1) : 0.0f;
+        float r, g, bl, u;
+        if (t < 0.55f) {
+            u = t / 0.55f;
+            r = dark[0] + (base[0] - dark[0]) * u;
+            g = dark[1] + (base[1] - dark[1]) * u;
+            bl = dark[2] + (base[2] - dark[2]) * u;
+        } else {
+            u = (t - 0.55f) / 0.45f;
+            r = base[0] + (light[0] - base[0]) * u;
+            g = base[1] + (light[1] - base[1]) * u;
+            bl = base[2] + (light[2] - base[2]) * u;
+        }
+        [[NSColor colorWithCalibratedRed:r green:g blue:bl alpha:1.0f] set];
+        NSRectFill(NSMakeRect(orb.origin.x,
+                              orb.origin.y + (float)i, orb.size.width,
+                              1.2f));
+    }
+    /* Caustic bounce at the bottom and broad upper gloss. */
+    [[NSColor colorWithCalibratedRed:light[0] green:light[1]
+                                blue:light[2] alpha:0.42f] set];
+    [[NSBezierPath bezierPathWithOvalInRect:
+        NSMakeRect(2.4f, 1.6f, w - 4.8f, h * 0.28f)] fill];
+    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.42f] set];
+    [[NSBezierPath bezierPathWithOvalInRect:
+        NSMakeRect(2.2f, h * 0.50f, w - 4.4f, h * 0.38f)] fill];
+    [[NSColor colorWithCalibratedWhite:1.0f alpha:0.72f] set];
+    [[NSBezierPath bezierPathWithOvalInRect:
+        NSMakeRect(3.4f, h * 0.64f, w * 0.34f, h * 0.18f)] fill];
+    [NSGraphicsContext restoreGraphicsState];
+    /* Dark outer rim and thin inner highlight. */
+    {
+        NSBezierPath *rim;
+        rim = [NSBezierPath bezierPathWithOvalInRect:
+                  NSInsetRect(orb, 0.25f, 0.25f)];
+        [[NSColor colorWithCalibratedWhite:0.0f alpha:0.46f] set];
+        [rim setLineWidth:0.8f];
+        [rim stroke];
+        rim = [NSBezierPath bezierPathWithOvalInRect:
+                  NSInsetRect(orb, 1.1f, 1.1f)];
+        [[NSColor colorWithCalibratedWhite:1.0f alpha:0.34f] set];
+        [rim setLineWidth:0.6f];
+        [rim stroke];
+    }
 }
 @end
 
@@ -950,7 +968,12 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
             id sv = [ud objectForKey:@"AQXSyncTeXEnabled"];
             synctexEnabled = (sv == nil) ? YES : [ud boolForKey:@"AQXSyncTeXEnabled"];
         }
+        {
+            id lv = [ud objectForKey:@"AQXLivePreviewEnabled"];
+            livePreviewEnabled = (lv == nil) ? YES : [ud boolForKey:@"AQXLivePreviewEnabled"];
+        }
     }
+    texLog = [@"" retain];
     enginePath = [engine copy];
     texmfRoot = [texmf copy];
     window = [[NSWindow alloc]
@@ -966,6 +989,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
                                                              window:window];
     errorPanel = [[AQXErrorPanel alloc] initWithTarget:self
                                             jumpAction:@selector(jumpToLineNumber:)];
+    [errorPanel setFrame:NSMakeRect(0, 0, 980, 200)];
     [[window contentView] addSubview:errorPanel];
     [self layoutViews];
     compileLock = [[NSConditionLock alloc] initWithCondition:0];
@@ -990,6 +1014,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     [errorPanel release];
     [prefsController release];
     [texErrors release];
+    [texLog release];
     [window release];
     [lineRuler release];
     [textView release];
@@ -1029,6 +1054,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     splitView = [[AQXSplitView alloc] initWithFrame:NSMakeRect(0, 22, 980, 658)];
     [splitView setVertical:YES];
     [splitView setIsPaneSplitter:YES];
+    [splitView setDelegate:self];
 
     editorScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 390, 658)];
     [editorScroll setHasVerticalScroller:YES];
@@ -1086,6 +1112,11 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     [splitView addSubview:previewView];
     [splitView adjustSubviews];
     [content addSubview:splitView];
+    [[NSNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(splitViewDidResizeSubviews:)
+               name:NSSplitViewDidResizeSubviewsNotification
+             object:splitView];
 
     statusBar = [[AQXStatusBarView alloc] initWithFrame:NSMakeRect(0, 0, 980, 22)];
     [statusBar setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
@@ -1099,16 +1130,22 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     [statusField setStringValue:@"Ready"];
     [statusBar addSubview:statusField];
     compileIndicator = [[AQXStatusIndicatorView alloc]
-        initWithFrame:NSMakeRect(10, 5, 12, 12)];
+        initWithFrame:NSMakeRect(9, 4, 14, 14)];
     [statusBar addSubview:compileIndicator];
 
-    pagePrevButton = [[AQXPageArrowView alloc]
-        initWithFrame:NSMakeRect(0, 2, 20, 18) left:YES
-               target:self action:@selector(pagePrevClicked:)];
+    pagePrevButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 24, 22)];
+    [pagePrevButton setBezelStyle:NSRegularSquareBezelStyle];
+    [pagePrevButton setButtonType:NSMomentaryPushInButton];
+    [pagePrevButton setBordered:YES];
+    [pagePrevButton setTitle:@""];
+    [pagePrevButton setImage:aqx_page_arrow_image(YES)];
+    [pagePrevButton setImagePosition:NSImageOnly];
+    [pagePrevButton setTarget:self];
+    [pagePrevButton setAction:@selector(pagePrevClicked:)];
     [pagePrevButton setToolTip:@"Previous page"];
     [statusBar addSubview:pagePrevButton];
 
-    pageField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 2, 38, 18)];
+    pageField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 40, 22)];
     [pageField setEditable:YES];
     [pageField setSelectable:YES];
     [pageField setBordered:YES];
@@ -1121,18 +1158,25 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     [pageField setAction:@selector(pageFieldAction:)];
     [statusBar addSubview:pageField];
 
-    pageNextButton = [[AQXPageArrowView alloc]
-        initWithFrame:NSMakeRect(0, 2, 20, 18) left:NO
-               target:self action:@selector(pageNextClicked:)];
+    pageNextButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 24, 22)];
+    [pageNextButton setBezelStyle:NSRegularSquareBezelStyle];
+    [pageNextButton setButtonType:NSMomentaryPushInButton];
+    [pageNextButton setBordered:YES];
+    [pageNextButton setTitle:@""];
+    [pageNextButton setImage:aqx_page_arrow_image(NO)];
+    [pageNextButton setImagePosition:NSImageOnly];
+    [pageNextButton setTarget:self];
+    [pageNextButton setAction:@selector(pageNextClicked:)];
     [pageNextButton setToolTip:@"Next page"];
     [statusBar addSubview:pageNextButton];
 
-    pageTotalLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 3, 48, 16)];
+    pageTotalLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 3, 34, 16)];
     [pageTotalLabel setEditable:NO];
     [pageTotalLabel setSelectable:NO];
     [pageTotalLabel setBordered:NO];
     [pageTotalLabel setDrawsBackground:NO];
     [pageTotalLabel setFont:[NSFont systemFontOfSize:11.0f]];
+    [pageTotalLabel setAlignment:NSRightTextAlignment];
     [pageTotalLabel setTextColor:[NSColor colorWithCalibratedWhite:0.12f
                                                              alpha:1.0f]];
     [pageTotalLabel setStringValue:@""];
@@ -1149,7 +1193,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     NSView *content;
     NSRect b;
     float statusH = 22.0f;
-    float panelH = errorPanelVisible ? 132.0f : 0.0f;
+    float panelH = errorPanelVisible ? 200.0f : 0.0f;
     float splitH;
     if (!window) return;
     content = [window contentView];
@@ -1163,21 +1207,39 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
         [errorPanel setFrame:NSMakeRect(0, statusH, b.size.width, panelH)];
     if (statusBar)
         [statusBar setFrame:NSMakeRect(0, 0, b.size.width, statusH)];
-    {
-        float right = b.size.width - 10.0f;
-        float prevX;
-        [pageTotalLabel setFrame:NSMakeRect(right - 48.0f, 3.0f, 48.0f,
-                                            statusH - 6.0f)];
-        [pageNextButton setFrame:NSMakeRect(right - 48.0f - 20.0f, 2.0f,
-                                            20.0f, statusH - 4.0f)];
-        [pageField setFrame:NSMakeRect(right - 48.0f - 20.0f - 38.0f, 2.0f,
-                                       38.0f, statusH - 4.0f)];
-        [pagePrevButton setFrame:NSMakeRect(right - 48.0f - 20.0f - 38.0f - 20.0f,
-                                            2.0f, 20.0f, statusH - 4.0f)];
-        prevX = right - 48.0f - 20.0f - 38.0f - 20.0f;
-        [statusField setFrame:NSMakeRect(28.0f, 3.0f,
-                                         prevX - 36.0f, statusH - 6.0f)];
+    [self layoutStatusBarItems];
+}
+
+- (void)layoutStatusBarItems
+{
+    NSRect b;
+    NSString *lab;
+    NSSize sz;
+    float statusH = 22.0f;
+    float right, labelW, labelX, gap, btnW, fieldW, nextX, fieldX, prevX;
+    if (!statusBar) return;
+    b = [statusBar bounds];
+    statusH = b.size.height;
+    right = b.size.width - 7.0f;
+    lab = [pageTotalLabel stringValue];
+    labelW = 10.0f;
+    if (lab && [lab length]) {
+        sz = [lab sizeWithAttributes:[NSDictionary dictionaryWithObject:
+                [pageTotalLabel font] forKey:NSFontAttributeName]];
+        labelW = (float)((int)(sz.width + 0.99f)) + 6.0f;
     }
+    gap = 2.0f; btnW = 24.0f; fieldW = 40.0f;
+    labelX = right - labelW;
+    nextX = labelX - gap - btnW;
+    fieldX = nextX - fieldW;
+    prevX = fieldX - btnW;
+    [pageTotalLabel setFrame:NSMakeRect(labelX, 3.0f, labelW,
+                                        statusH - 6.0f)];
+    [pageNextButton setFrame:NSMakeRect(nextX, 0.0f, btnW, statusH)];
+    [pageField setFrame:NSMakeRect(fieldX, 0.0f, fieldW, statusH)];
+    [pagePrevButton setFrame:NSMakeRect(prevX, 0.0f, btnW, statusH)];
+    [statusField setFrame:NSMakeRect(28.0f, 3.0f,
+                                     prevX - 36.0f, statusH - 6.0f)];
 }
 
 - (void)applyEditorWrapConfiguration
@@ -1205,16 +1267,23 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
 {
     NSSize cs;
     NSRect frame;
+    NSTextContainer *tc;
     if (!editorScroll || !textView) return;
     cs = [[editorScroll contentView] bounds].size;
     if (cs.width < 1.0f) cs.width = 390.0f;
     frame = [textView frame];
+    tc = [textView textContainer];
     if (wrapLines) {
-        [[textView textContainer] setContainerSize:NSMakeSize(cs.width,
-                                                              1000000.0f)];
+        float insetW = [textView textContainerInset].width;
+        float cw = cs.width - 2.0f * insetW;
+        if (cw < 1.0f) cw = 1.0f;
+        [tc setWidthTracksTextView:YES];
+        [tc setContainerSize:NSMakeSize(cw, 1000000.0f)];
         if (frame.size.width != cs.width) {
             frame.size.width = cs.width;
             [textView setFrameSize:frame.size];
+        } else {
+            [textView setNeedsDisplay:YES];
         }
     } else {
         if (frame.size.width < cs.width) {
@@ -1222,6 +1291,17 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
             [textView setFrameSize:frame.size];
         }
     }
+}
+
+- (void)splitViewDidResizeSubviews:(NSNotification *)notification
+{
+    (void)notification;
+    if (inSplitResize) return;
+    inSplitResize = YES;
+    [self syncEditorWidth];
+    if (lineRuler) [lineRuler setNeedsDisplay:YES];
+    [self refreshEditorDecorations];
+    inSplitResize = NO;
 }
 
 - (void)toggleWrapLines:(id)sender
@@ -1344,6 +1424,10 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
                         NSOnState : NSOffState)];
         return YES;
     }
+    if (a == @selector(toggleLivePreview:)) {
+        [item setState:(livePreviewEnabled ? NSOnState : NSOffState)];
+        return YES;
+    }
     return YES;
 }
 
@@ -1442,6 +1526,18 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
        Follow-up compiles after a busy compile also schedule only the rest of
        the idle delay instead of waiting a fresh full interval. */
     double elapsed, delay;
+    if (!livePreviewEnabled) {
+        if (debounceTimer) {
+            [debounceTimer invalidate];
+            debounceTimer = nil;
+        }
+        if (!statusText ||
+            ![statusText isEqualToString:
+                @"Live preview paused - press Recompile"])
+            [self setStatus:@"Live preview paused - press Recompile"];
+        [self updateCompileIndicator];
+        return;
+    }
     if (debounceTimer) return;
     elapsed = aqx_now_seconds() - lastEditTime;
     delay = (typingBurst ? typingDebounceSeconds : idleDebounceSeconds) - elapsed;
@@ -1459,6 +1555,10 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     double elapsed, target, wait;
     (void)timer;
     debounceTimer = nil;
+    if (!livePreviewEnabled) {
+        [self updateCompileIndicator];
+        return;
+    }
     /* Do not steal CPU from the editor while a completion popup is open. */
     if (completion && [completion isPopupVisible]) {
         debounceTimer = [NSTimer scheduledTimerWithTimeInterval:0.05
@@ -1701,6 +1801,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
         [pagePrevButton setEnabled:NO];
         [pageNextButton setEnabled:NO];
     }
+    [self layoutStatusBarItems];
 }
 
 - (void)updateCompileIndicator
@@ -1751,6 +1852,9 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     double secs;
     [self stopFormatWaitTimer];
     compiling = NO;
+    [texLog release];
+    texLog = [(outcome->log ? outcome->log : @"") copy];
+    if (errorPanel) [errorPanel setLog:texLog];
     if (syncTimer) { [syncTimer invalidate]; syncTimer = nil; }
     if (syncState) {
         aqx_sync_free((aqx_sync *)syncState);
@@ -1797,14 +1901,17 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     }
     if (needsRecompile) {
         needsRecompile = NO;
-        /* If the user is still typing, wait for the edit debounce before
-           starting the follow-up compile so a slow warm compile cannot
-           trigger back-to-back rebuilds under the keyboard. */
-        if (aqx_now_seconds() - lastEditTime <
-                ((typingBurst ? typingDebounceSeconds : idleDebounceSeconds) - 0.005))
+        if (!livePreviewEnabled) {
+            [self setStatus:@"Live preview paused - press Recompile"];
+        } else if (aqx_now_seconds() - lastEditTime <
+                ((typingBurst ? typingDebounceSeconds : idleDebounceSeconds) - 0.005)) {
+            /* If the user is still typing, wait for the edit debounce before
+               starting the follow-up compile so a slow warm compile cannot
+               trigger back-to-back rebuilds under the keyboard. */
             [self scheduleCompile];
-        else
+        } else {
             [self requestCompile];
+        }
     } else if (pendingIndexPath) {
         NSString *p = pendingIndexPath;
         pendingIndexPath = nil;
@@ -2194,15 +2301,13 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
        re-copy an empty array; AppKit table reloads are expensive on Puma. */
     if ([texErrors count] == 0 && (!errors || [errors count] == 0)) {
         currentErrorIndex = 0;
-        if (errorPanelVisible) [self setErrorPanelVisible:NO];
+        if (errorPanel) [errorPanel setErrors:texErrors];
         return;
     }
     [texErrors release];
     texErrors = errors ? [errors copy] : [[NSArray alloc] init];
     currentErrorIndex = ([texErrors count] > 0) ? -1 : 0;
     if (errorPanel) [errorPanel setErrors:texErrors];
-    if ([texErrors count] == 0 && errorPanelVisible)
-        [self setErrorPanelVisible:NO];
 }
 
 - (void)clearErrors
@@ -2222,14 +2327,30 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
 {
     (void)sender;
     if (!errorPanel) return;
-    if (errorPanelVisible) {
+    if (errorPanelVisible && [errorPanel mode] == 0) {
         [self setErrorPanelVisible:NO];
         return;
     }
-    [errorPanel setErrors:texErrors];
     [self setErrorPanelVisible:YES];
+    [errorPanel setErrors:texErrors];
+    [errorPanel setLog:texLog];
+    [errorPanel setMode:0];
     if (!texErrors || [texErrors count] == 0)
         [self setStatus:@"No TeX errors"];
+}
+
+- (void)showBuildLog:(id)sender
+{
+    (void)sender;
+    if (!errorPanel) return;
+    if (errorPanelVisible && [errorPanel mode] == 1) {
+        [self setErrorPanelVisible:NO];
+        return;
+    }
+    [self setErrorPanelVisible:YES];
+    [errorPanel setErrors:texErrors];
+    [errorPanel setLog:texLog];
+    [errorPanel setMode:1];
 }
 
 - (void)selectLine:(int)line
@@ -2368,18 +2489,31 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
 
 - (void)updateToolbarState
 {
+    NSImage *img;
     if (syncToolbarItem) {
-        [syncToolbarItem setImage:aqx_toolbar_icon(3, synctexEnabled)];
+        img = aqx_toolbar_icon(3, synctexEnabled);
+        [syncToolbarItem setImage:img];
+        [(AQXToolbarButton *)[syncToolbarItem view] setImage:img];
         [syncToolbarItem setToolTip:(synctexEnabled ?
             @"SyncTeX is on (click to disable)" :
             @"SyncTeX is off (click to enable)")];
     }
     if (cropToolbarItem) {
         BOOL crop = previewView && [previewView cropToContent];
-        [cropToolbarItem setImage:aqx_toolbar_icon(4, crop)];
+        img = aqx_toolbar_icon(4, crop);
+        [cropToolbarItem setImage:img];
+        [(AQXToolbarButton *)[cropToolbarItem view] setImage:img];
         [cropToolbarItem setToolTip:(crop ?
             @"Cropped to content (click to fit page)" :
             @"Crop page to content")];
+    }
+    if (liveToolbarItem) {
+        img = aqx_toolbar_icon(7, livePreviewEnabled);
+        [liveToolbarItem setImage:img];
+        [(AQXToolbarButton *)[liveToolbarItem view] setImage:img];
+        [liveToolbarItem setToolTip:(livePreviewEnabled ?
+            @"Live preview on (click to pause auto-compile)" :
+            @"Live preview off (click to enable auto-compile)")];
     }
 }
 
@@ -2388,7 +2522,8 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     (void)tbar;
     return [NSArray arrayWithObjects:
         @"AQXRecompile", @"AQXPrev", @"AQXNext", @"AQXSync", @"AQXCrop",
-        @"AQXZoom", NSToolbarFlexibleSpaceItemIdentifier, nil];
+        @"AQXZoom", @"AQXLog", @"AQXLive",
+        NSToolbarFlexibleSpaceItemIdentifier, nil];
 }
 
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)tbar
@@ -2397,7 +2532,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     return [NSArray arrayWithObjects:
         @"AQXPrev", @"AQXNext", @"AQXCrop", @"AQXZoom",
         NSToolbarFlexibleSpaceItemIdentifier,
-        @"AQXSync", @"AQXRecompile", nil];
+        @"AQXSync", @"AQXLive", @"AQXLog", @"AQXRecompile", nil];
 }
 
 - (NSToolbarItem *)toolbar:(NSToolbar *)tbar
@@ -2422,7 +2557,7 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
         sel = @selector(compileDocument:);
     } else if ([ident isEqualToString:@"AQXPrev"]) {
         img = aqx_toolbar_icon(1, NO);
-        cap = @"Prev Page"; tip = @"Previous page";
+        cap = @"Prev. Page"; tip = @"Previous page";
         sel = @selector(previousPage:);
     } else if ([ident isEqualToString:@"AQXNext"]) {
         img = aqx_toolbar_icon(2, NO);
@@ -2441,6 +2576,14 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
         cap = @"Zoom"; tip = @"Zoom presets (Command+=, Command+-, Command+0)";
         sel = @selector(zoomMenuClicked:);
         isMenu = YES;
+    } else if ([ident isEqualToString:@"AQXLog"]) {
+        img = aqx_toolbar_icon(6, NO);
+        cap = @"Log"; tip = @"Show TeX errors and build log";
+        sel = @selector(showBuildLog:);
+    } else if ([ident isEqualToString:@"AQXLive"]) {
+        img = aqx_toolbar_icon(7, livePreviewEnabled);
+        cap = @"Live"; tip = @"Toggle live preview auto-compile";
+        sel = @selector(toggleLivePreview:);
     } else {
         return nil;
     }
@@ -2458,6 +2601,8 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
         syncToolbarItem = it;
     else if ([ident isEqualToString:@"AQXCrop"])
         cropToolbarItem = it;
+    else if ([ident isEqualToString:@"AQXLive"])
+        liveToolbarItem = it;
     return it;
 }
 
@@ -2535,6 +2680,30 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
     [[NSUserDefaults standardUserDefaults] synchronize];
     [self setStatus:(flag ? @"Cropped pages fit width" :
                             @"Cropped pages fit in view")];
+}
+
+- (void)toggleLivePreview:(id)sender
+{
+    (void)sender;
+    livePreviewEnabled = !livePreviewEnabled;
+    [[NSUserDefaults standardUserDefaults] setBool:livePreviewEnabled
+                                            forKey:@"AQXLivePreviewEnabled"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    if (!livePreviewEnabled) {
+        if (debounceTimer) {
+            [debounceTimer invalidate];
+            debounceTimer = nil;
+        }
+        needsRecompile = NO;
+        [self updateToolbarState];
+        [self updateCompileIndicator];
+        [self setStatus:@"Live preview paused - press Recompile"];
+    } else {
+        [self updateToolbarState];
+        [self setStatus:@"Live preview on"];
+        lastEditTime = aqx_now_seconds();
+        [self scheduleCompile];
+    }
 }
 
 - (void)toggleSyncTeX:(id)sender

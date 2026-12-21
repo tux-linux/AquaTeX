@@ -30,6 +30,7 @@
     AQXErrorPanel *errorPanel;
     AQXPreferencesController *prefsController;
     NSArray *texErrors;
+    NSString *texLog;
     int currentErrorIndex;
     NSRange highlightedLineRange;
     NSString *filePath;
@@ -46,6 +47,8 @@
     BOOL loading;
     BOOL compiling;
     BOOL errorPanelVisible;
+    BOOL livePreviewEnabled;
+    BOOL inSplitResize;
     BOOL needsRecompile;
     BOOL awaitingPreviewStatus;
     BOOL pendingCaretScroll;
@@ -71,6 +74,7 @@
     NSToolbar *toolbar;
     NSToolbarItem *syncToolbarItem;
     NSToolbarItem *cropToolbarItem;
+    NSToolbarItem *liveToolbarItem;
     BOOL synctexEnabled;
 }
 
@@ -93,6 +97,8 @@
 - (void)showPreferences:(id)sender;
 - (void)applyPreferences;
 - (void)showErrors:(id)sender;
+- (void)showBuildLog:(id)sender;
+- (void)toggleLivePreview:(id)sender;
 - (void)nextError:(id)sender;
 - (void)previousError:(id)sender;
 - (void)jumpToLineNumber:(NSNumber *)lineNum;
