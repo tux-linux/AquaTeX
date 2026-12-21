@@ -33,6 +33,9 @@
     int suppressKind;
     unsigned int suppressStart;
     int indexGeneration;
+    NSTimer *updateTimer;
+    BOOL pendingAllowOpen;
+    float completionDelay;
 }
 
 - (id)initWithTextView:(AQXEditorTextView *)tv window:(NSWindow *)window;
@@ -45,6 +48,7 @@
 - (void)setSelectedIndexTo:(int)idx;
 - (void)acceptIndex:(int)idx;
 - (void)startProjectIndexForPath:(NSString *)path;
+- (void)setCompletionDelay:(float)delay;
 
 @end
 

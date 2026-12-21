@@ -18,6 +18,7 @@
     NSButton *wrapCheck;
     NSComboBox *idleDebounceCombo;
     NSComboBox *typingDebounceCombo;
+    NSComboBox *completionDebounceCombo;
     NSButton *closeButton;
 }
 

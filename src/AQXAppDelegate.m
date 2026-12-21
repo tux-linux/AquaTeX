@@ -9,6 +9,8 @@
 
 @interface AQXAppDelegate (Private)
 - (void)buildMenuForController:(AQXMainWindowController *)c;
+- (void)rebuildRecentMenu;
+- (void)recentFilesChanged:(NSNotification *)notification;
 - (NSString *)findEnginePath;
 - (NSString *)findTexmfRoot;
 - (void)quitSheetDidDismiss:(NSWindow *)sheet returnCode:(int)returnCode
@@ -27,9 +29,58 @@
 
 - (void)dealloc
 {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [controller release];
     [initialPath release];
+    [recentMenu release];
     [super dealloc];
+}
+
+- (void)rebuildRecentMenu
+{
+    NSArray *files;
+    int i, n;
+    if (!recentMenu) return;
+    while ([recentMenu numberOfItems] > 0)
+        [recentMenu removeItemAtIndex:0];
+    files = controller ? [controller recentFiles] : [NSArray array];
+    n = (int)[files count];
+    if (n == 0) {
+        NSMenuItem *it = [[NSMenuItem alloc]
+            initWithTitle:@"No Recent Documents" action:NULL
+                                           keyEquivalent:@""];
+        [it setEnabled:NO];
+        [recentMenu addItem:it];
+        [it release];
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        NSString *path = [files objectAtIndex:i];
+        NSMenuItem *it = [[NSMenuItem alloc]
+            initWithTitle:path action:@selector(openRecentDocument:)
+                                           keyEquivalent:@""];
+        [it setTarget:controller];
+        [it setTag:i];
+        [it setEnabled:YES];
+        [recentMenu addItem:it];
+        [it release];
+    }
+    [recentMenu addItem:[NSMenuItem separatorItem]];
+    {
+        NSMenuItem *it = [[NSMenuItem alloc]
+            initWithTitle:@"Clear Menu" action:@selector(clearRecentDocuments:)
+                                           keyEquivalent:@""];
+        [it setTarget:controller];
+        [it setEnabled:YES];
+        [recentMenu addItem:it];
+        [it release];
+    }
+}
+
+- (void)recentFilesChanged:(NSNotification *)notification
+{
+    (void)notification;
+    [self rebuildRecentMenu];
 }
 
 - (NSString *)findEnginePath
@@ -111,6 +162,17 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     fileMenu = [[NSMenu alloc] initWithTitle:@"File"];
     addItem(fileMenu, @"New", @selector(newDocument:), @"n", c, cmd);
     addItem(fileMenu, @"Open...", @selector(openDocument:), @"o", c, cmd);
+    recentMenu = [[NSMenu alloc] initWithTitle:@"Open Recent"];
+    [recentMenu setAutoenablesItems:NO];
+    {
+        NSMenuItem *ri = [[NSMenuItem alloc] initWithTitle:@"Open Recent"
+                                                    action:NULL
+                                             keyEquivalent:@""];
+        [fileMenu addItem:ri];
+        [ri setSubmenu:recentMenu];
+        [ri release];
+    }
+    [fileMenu addItem:[NSMenuItem separatorItem]];
     addItem(fileMenu, @"Save", @selector(saveDocument:), @"s", c, cmd);
     addItem(fileMenu, @"Save As...", @selector(saveDocumentAs:), @"S", c, cmdShift);
     [fileMenu addItem:[NSMenuItem separatorItem]];
@@ -151,7 +213,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     addItem(viewMenu, @"Fit Cropped Page to Width",
             @selector(toggleCropFitWidth:), @"w", c, cmdShift);
     addItem(viewMenu, @"Enable SyncTeX", @selector(toggleSyncTeX:), @"y",
-            c, cmdShift);
+            c, cmd);
 
     viewItem = [[NSMenuItem alloc] initWithTitle:@"View" action:NULL
                                   keyEquivalent:@""];
@@ -162,6 +224,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
 
     /* Build menu */
     buildMenu = [[NSMenu alloc] initWithTitle:@"Build"];
+    addItem(buildMenu, @"Recompile", @selector(compileDocument:), @"r", c, cmd);
     addItem(buildMenu, @"Compile Preview", @selector(compileDocument:), @"b", c, cmd);
     addItem(buildMenu, @"Live Preview", @selector(toggleLivePreview:), @"p", c,
             (NSCommandKeyMask | NSShiftKeyMask));
@@ -171,8 +234,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     [buildMenu addItem:[NSMenuItem separatorItem]];
     addItem(buildMenu, @"Show Errors", @selector(showErrors:), @"e", c,
             (NSCommandKeyMask | NSShiftKeyMask));
-    addItem(buildMenu, @"Show Build Log", @selector(showBuildLog:), @"l", c,
-            (NSCommandKeyMask | NSShiftKeyMask));
+    addItem(buildMenu, @"Show Build Log", @selector(showBuildLog:), @"l", c, cmd);
     addItem(buildMenu, @"Next Error", @selector(nextError:), @".", c, cmd);
     addItem(buildMenu, @"Previous Error", @selector(previousError:), @",", c, cmd);
     buildItem = [[NSMenuItem alloc] initWithTitle:@"Build" action:NULL
@@ -184,6 +246,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
 
     [NSApp setMainMenu:mainMenu];
     [mainMenu release];
+    [self rebuildRecentMenu];
 }
 
 - (void)applicationWillFinishLaunching:(NSNotification *)notification
@@ -195,6 +258,11 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     texmf = [self findTexmfRoot];
     controller = [[AQXMainWindowController alloc] initWithEnginePath:engine
                                                            texmfRoot:texmf];
+    [[NSNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(recentFilesChanged:)
+               name:@"AQXRecentFilesChangedNotification"
+             object:controller];
     [self buildMenuForController:controller];
 }
 

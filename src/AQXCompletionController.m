@@ -411,6 +411,8 @@ static AQXCompletionItem *make_item(NSString *title, NSString *key,
 
 @interface AQXCompletionController (Private)
 - (void)updateContextAllowOpen:(BOOL)allowOpen;
+- (void)scheduleUpdateAllowOpen:(BOOL)allowOpen;
+- (void)updateTimerFired:(NSTimer *)timer;
 - (NSPoint)originForPopupSize:(NSSize)size;
 - (void)closePopup;
 - (void)acceptIndex:(int)idx;
@@ -721,6 +723,9 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
     closeBraceAlready = NO;
     suppressOpen = NO;
     indexGeneration = 0;
+    updateTimer = nil;
+    pendingAllowOpen = NO;
+    completionDelay = 0.12f;
     listView = nil;
 
     popup = [[NSWindow alloc] initWithContentRect:NSMakeRect(-10000, -10000, 300, 100)
@@ -746,6 +751,10 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
 
 - (void)dealloc
 {
+    if (updateTimer) {
+        [updateTimer invalidate];
+        updateTimer = nil;
+    }
     [self closePopup];
     if (popup) [popup release];
     if (listView) [listView release];
@@ -769,7 +778,43 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
 
 - (void)closePopup
 {
+    if (updateTimer) {
+        [updateTimer invalidate];
+        updateTimer = nil;
+    }
     if (popup && [popup isVisible]) [popup orderOut:nil];
+}
+
+- (void)setCompletionDelay:(float)delay
+{
+    if (delay < 0.0f) delay = 0.0f;
+    if (delay > 5.0f) delay = 5.0f;
+    completionDelay = delay;
+}
+
+- (void)scheduleUpdateAllowOpen:(BOOL)allowOpen
+{
+    if (updateTimer) {
+        [updateTimer invalidate];
+        updateTimer = nil;
+    }
+    if (completionDelay <= 0.0001f) {
+        [self updateContextAllowOpen:allowOpen];
+        return;
+    }
+    pendingAllowOpen = allowOpen;
+    updateTimer = [NSTimer scheduledTimerWithTimeInterval:completionDelay
+                                                   target:self
+                                                 selector:@selector(updateTimerFired:)
+                                                 userInfo:nil
+                                                  repeats:NO];
+}
+
+- (void)updateTimerFired:(NSTimer *)timer
+{
+    (void)timer;
+    updateTimer = nil;
+    [self updateContextAllowOpen:pendingAllowOpen];
 }
 
 - (void)setSelectedIndexTo:(int)idx
@@ -1262,14 +1307,14 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
 
 - (void)textViewDidChange
 {
-    [self updateContextAllowOpen:YES];
+    [self scheduleUpdateAllowOpen:YES];
 }
 
 - (void)selectionDidChange
 {
     /* With no popup open, caret movement has no completion work to do. */
     if (![self isPopupVisible]) return;
-    [self updateContextAllowOpen:NO];
+    [self scheduleUpdateAllowOpen:NO];
 }
 
 /* --------------------------- project index ------------------------------ */

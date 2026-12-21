@@ -15,10 +15,45 @@
 }
 @end
 
+@interface NSObject (AQXPageResizeTarget)
+- (void)pageViewDidResize:(id)view;
+@end
+
 @interface AQXTabPageView : NSView
+{
+    NSScrollView *trackedScroll;
+    id resizeTarget;
+}
+- (void)setTrackedScroll:(NSScrollView *)sv;
+- (void)setResizeTarget:(id)t;
 @end
 
 @implementation AQXTabPageView
+- (void)setTrackedScroll:(NSScrollView *)sv
+{
+    trackedScroll = sv;
+}
+- (void)setResizeTarget:(id)t
+{
+    resizeTarget = t;
+}
+- (void)finishResize
+{
+    if (trackedScroll) [trackedScroll setFrame:[self bounds]];
+    if (resizeTarget &&
+        [resizeTarget respondsToSelector:@selector(pageViewDidResize:)])
+        [resizeTarget pageViewDidResize:self];
+}
+- (void)setFrame:(NSRect)frameRect
+{
+    [super setFrame:frameRect];
+    [self finishResize];
+}
+- (void)setFrameSize:(NSSize)newSize
+{
+    [super setFrameSize:newSize];
+    [self finishResize];
+}
 - (BOOL)isOpaque
 {
     return YES;
@@ -63,6 +98,7 @@
 
 @interface AQXErrorPanel (Private)
 - (void)layoutContents;
+- (void)layoutTable;
 - (void)layoutLog;
 @end
 
@@ -121,7 +157,12 @@
     [table setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [table setAllowsEmptySelection:YES];
     [scroll setDocumentView:table];
+    [scroll setFrame:[errorsPage bounds]];
     [errorsPage addSubview:scroll];
+    if ([errorsPage isKindOfClass:[AQXTabPageView class]]) {
+        [(AQXTabPageView *)errorsPage setTrackedScroll:scroll];
+        [(AQXTabPageView *)errorsPage setResizeTarget:self];
+    }
     item = [[NSTabViewItem alloc] initWithIdentifier:@"errors"];
     [item setLabel:@"Errors"];
     [item setView:errorsPage];
@@ -158,7 +199,12 @@
     [[logView textContainer] setContainerSize:NSMakeSize(560.0f, 1000000.0f)];
     [logView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [logScroll setDocumentView:logView];
+    [logScroll setFrame:[logPage bounds]];
     [logPage addSubview:logScroll];
+    if ([logPage isKindOfClass:[AQXTabPageView class]]) {
+        [(AQXTabPageView *)logPage setTrackedScroll:logScroll];
+        [(AQXTabPageView *)logPage setResizeTarget:self];
+    }
     item = [[NSTabViewItem alloc] initWithIdentifier:@"log"];
     [item setLabel:@"Build Log"];
     [item setView:logPage];
@@ -194,16 +240,38 @@
     NSRect b = [self bounds];
     NSSize ccs;
     if (tabView) {
-        [tabView setFrame:NSMakeRect(0.0f, 0.0f, b.size.width,
-                                     b.size.height > 2.0f ?
-                                     b.size.height - 2.0f : b.size.height)];
+        if (b.size.height >= 30.0f)
+            [tabView setFrame:NSMakeRect(0.0f, -5.0f, b.size.width,
+                                         b.size.height - 3.0f)];
+        else
+            [tabView setFrame:NSMakeRect(0.0f, 0.0f, b.size.width,
+                                         b.size.height)];
     }
-    if (scroll && table) {
-        ccs = [[scroll contentView] bounds].size;
-        if (ccs.width < 1.0f) ccs.width = 1.0f;
-        if (ccs.height < 1.0f) ccs.height = 1.0f;
-        [table setFrame:NSMakeRect(0.0f, 0.0f, ccs.width, ccs.height)];
-    }
+    (void)ccs;
+    [self layoutTable];
+    [self layoutLog];
+}
+
+- (void)layoutTable
+{
+    NSSize ccs;
+    float th;
+    if (!scroll || !table) return;
+    ccs = [[scroll contentView] bounds].size;
+    if (ccs.width < 1.0f) ccs.width = [scroll bounds].size.width;
+    if (ccs.height < 1.0f) ccs.height = [scroll bounds].size.height;
+    if (ccs.width < 1.0f) ccs.width = 1.0f;
+    if (ccs.height < 1.0f) ccs.height = 1.0f;
+    th = (float)[errors count] * 17.0f + 2.0f;
+    if (th < ccs.height) th = ccs.height;
+    [table setFrame:NSMakeRect(0.0f, 0.0f, ccs.width, th)];
+    [scroll reflectScrolledClipView:[scroll contentView]];
+}
+
+- (void)pageViewDidResize:(id)view
+{
+    (void)view;
+    [self layoutTable];
     [self layoutLog];
 }
 
@@ -238,16 +306,8 @@
 
 - (void)drawRect:(NSRect)dirty
 {
-    NSRect b = [self bounds];
     (void)dirty;
-    [[NSColor windowBackgroundColor] set];
-    NSRectFill(b);
-    if (b.size.height >= 2.0f) {
-        [[NSColor colorWithCalibratedWhite:0.86f alpha:1.0f] set];
-        NSRectFill(NSMakeRect(0.0f, b.size.height - 2.0f, b.size.width, 1.0f));
-        [[NSColor colorWithCalibratedWhite:0.52f alpha:1.0f] set];
-        NSRectFill(NSMakeRect(0.0f, b.size.height - 1.0f, b.size.width, 1.0f));
-    }
+    NSDrawWindowBackground([self bounds]);
 }
 
 - (void)setErrors:(NSArray *)newErrors
@@ -256,6 +316,7 @@
     [errors release];
     errors = newErrors ? [newErrors copy] : [[NSArray alloc] init];
     [table reloadData];
+    [self layoutContents];
     item = [tabView tabViewItemAtIndex:0];
     if (item) {
         if ([errors count] > 0)

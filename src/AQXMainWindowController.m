@@ -48,26 +48,125 @@ static BOOL aqx_format_cache_ready(void)
         [base stringByAppendingPathComponent:@"format/texlive-xelatex.ini.deps"]];
 }
 
-/* Center splitter drawn as a plain graphite bar; carries the fixed red
-   SyncTeX marker so it stays visible when the page is zoomed or cropped. */
+/* Puma has no public resize cursors, so draw crisp up/down and left/right
+   resize arrows ourselves. */
+static NSCursor *aqx_resize_cursor(BOOL upDown)
+{
+    static NSCursor *vert = nil;
+    static NSCursor *horiz = nil;
+    NSCursor **slot = upDown ? &vert : &horiz;
+    NSImage *img;
+    NSBezierPath *p;
+    NSPoint pts[12];
+    int i;
+    if (*slot) return *slot;
+    img = [[NSImage alloc] initWithSize:NSMakeSize(16.0f, 16.0f)];
+    if (!img) return [NSCursor arrowCursor];
+    [img lockFocus];
+    if (upDown) {
+        pts[0] = NSMakePoint(8.0f, 1.0f);  pts[1] = NSMakePoint(13.0f, 6.0f);
+        pts[2] = NSMakePoint(10.0f, 6.0f); pts[3] = NSMakePoint(10.0f, 10.0f);
+        pts[4] = NSMakePoint(13.0f, 10.0f); pts[5] = NSMakePoint(8.0f, 15.0f);
+        pts[6] = NSMakePoint(3.0f, 10.0f); pts[7] = NSMakePoint(6.0f, 10.0f);
+        pts[8] = NSMakePoint(6.0f, 6.0f); pts[9] = NSMakePoint(3.0f, 6.0f);
+        pts[10] = pts[0]; pts[11] = pts[1];
+    } else {
+        pts[0] = NSMakePoint(1.0f, 8.0f);  pts[1] = NSMakePoint(6.0f, 13.0f);
+        pts[2] = NSMakePoint(6.0f, 10.0f); pts[3] = NSMakePoint(10.0f, 10.0f);
+        pts[4] = NSMakePoint(10.0f, 13.0f); pts[5] = NSMakePoint(15.0f, 8.0f);
+        pts[6] = NSMakePoint(10.0f, 3.0f); pts[7] = NSMakePoint(10.0f, 6.0f);
+        pts[8] = NSMakePoint(6.0f, 6.0f); pts[9] = NSMakePoint(6.0f, 3.0f);
+        pts[10] = pts[0]; pts[11] = pts[1];
+    }
+    p = [NSBezierPath bezierPath];
+    [p moveToPoint:pts[0]];
+    for (i = 1; i < 10; i++) [p lineToPoint:pts[i]];
+    [p closePath];
+    [[NSColor whiteColor] set];
+    [p setLineWidth:3.2f];
+    [p stroke];
+    [[NSColor colorWithCalibratedWhite:0.05f alpha:1.0f] set];
+    [p fill];
+    [p setLineWidth:1.0f];
+    [p stroke];
+    [img unlockFocus];
+    *slot = [[NSCursor alloc] initWithImage:img hotSpot:NSMakePoint(8.0f, 8.0f)];
+    if (!*slot) *slot = [NSCursor arrowCursor];
+    return *slot;
+}
+
+/* Center splitter: pinstriped draggable bar like the panel divider; the
+   SyncTeX marker lives in the fixed gutter at the right edge of the window. */
 @interface AQXSplitView : NSSplitView
+@end
+@implementation AQXSplitView
+- (float)dividerThickness
+{
+    return 6.0f;
+}
+- (NSRect)dividerHitRect
+{
+    NSArray *subs = [self subviews];
+    NSRect a;
+    if ([subs count] < 2) return NSZeroRect;
+    a = [[subs objectAtIndex:0] frame];
+    return NSMakeRect(NSMaxX(a), 0.0f, [self dividerThickness],
+                      [self bounds].size.height);
+}
+- (void)resetCursorRects
+{
+    [super resetCursorRects];
+    [self addCursorRect:[self dividerHitRect]
+                 cursor:aqx_resize_cursor(NO)];
+}
+- (void)drawDividerInRect:(NSRect)rect
+{
+    float cy = rect.origin.y + rect.size.height * 0.5f;
+    NSDrawWindowBackground(rect);
+    [[NSColor colorWithCalibratedWhite:0.86f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(rect.origin.x + 1.0f, rect.origin.y, 1.0f,
+                          rect.size.height));
+    [[NSColor colorWithCalibratedWhite:0.52f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(rect.origin.x, rect.origin.y, 1.0f,
+                          rect.size.height));
+    NSRectFill(NSMakeRect(rect.origin.x + rect.size.width - 1.0f,
+                          rect.origin.y, 1.0f, rect.size.height));
+    [[NSColor colorWithCalibratedWhite:0.66f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(rect.origin.x + 2.0f, cy - 18.0f, 1.0f, 36.0f));
+    NSRectFill(NSMakeRect(rect.origin.x + 4.0f, cy - 18.0f, 1.0f, 36.0f));
+}
+@end
+
+/* Fixed 12 px light-gray gutter on the right edge of the window.  It carries
+   the red-orange SyncTeX marker pointing left at the page. */
+@interface AQXMarkerGutterView : NSView
 {
     float markerY;
     BOOL markerVisible;
 }
 - (void)setMarkerVisible:(BOOL)visible y:(float)y;
 @end
-@implementation AQXSplitView
-- (float)dividerThickness
+@implementation AQXMarkerGutterView
+- (BOOL)isOpaque
 {
-    return 12.0f;
+    return YES;
 }
-- (void)drawDividerInRect:(NSRect)rect
+- (void)setMarkerVisible:(BOOL)visible y:(float)y
 {
-    float cy;
+    if (visible == markerVisible && (!visible || fabs(y - markerY) < 0.5f))
+        return;
+    markerVisible = visible;
+    markerY = y;
+    [self setNeedsDisplay:YES];
+}
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect rect = [self bounds];
     NSColor *base = [NSColor colorWithCalibratedWhite:0.77f alpha:1.0f];
     NSColor *edge = [NSColor colorWithCalibratedWhite:0.58f alpha:1.0f];
     NSColor *shine = [NSColor colorWithCalibratedWhite:0.88f alpha:1.0f];
+    float cy;
+    (void)dirty;
     [base set];
     NSRectFill(rect);
     [shine set];
@@ -85,10 +184,11 @@ static BOOL aqx_format_cache_ready(void)
         cy = rect.origin.y + rect.size.height - 6.0f;
     {
         NSBezierPath *tri = [NSBezierPath bezierPath];
-        [tri moveToPoint:NSMakePoint(rect.origin.x + 1.0f, cy - 6.0f)];
+        [tri moveToPoint:NSMakePoint(rect.origin.x + 1.0f, cy)];
         [tri lineToPoint:NSMakePoint(rect.origin.x + rect.size.width - 1.0f,
-                                     cy)];
-        [tri lineToPoint:NSMakePoint(rect.origin.x + 1.0f, cy + 6.0f)];
+                                     cy - 6.0f)];
+        [tri lineToPoint:NSMakePoint(rect.origin.x + rect.size.width - 1.0f,
+                                     cy + 6.0f)];
         [tri closePath];
         [[NSColor colorWithCalibratedRed:0.88f green:0.10f blue:0.05f
                                    alpha:1.0f] set];
@@ -98,30 +198,84 @@ static BOOL aqx_format_cache_ready(void)
         [tri stroke];
     }
 }
-- (NSRect)markerStripAtY:(float)y
+@end
+
+@interface NSObject (AQXPanelDividerTarget)
+- (void)panelDividerDragDelta:(float)dy;
+- (void)panelDividerDragEnded;
+@end
+
+/* Draggable splitter above the docked errors/log panel. */
+@interface AQXPanelDividerView : NSView
 {
-    NSArray *subs = [self subviews];
-    float x0 = 0.0f, x1 = 0.0f;
-    if ([subs count] >= 2) {
-        NSRect a = [[subs objectAtIndex:0] frame];
-        NSRect b = [[subs objectAtIndex:1] frame];
-        x0 = NSMaxX(a);
-        x1 = NSMinX(b);
-        if (x1 < x0) { float t = x0; x0 = x1; x1 = t; }
-        if (x1 - x0 < 2.0f) { x0 -= 5.0f; x1 += 5.0f; }
-    }
-    return NSMakeRect(x0 - 1.0f, y - 8.0f, x1 - x0 + 2.0f, 16.0f);
+    id target; /* not retained */
 }
-- (void)setMarkerVisible:(BOOL)visible y:(float)y
+- (void)setTarget:(id)t;
+@end
+@implementation AQXPanelDividerView
+- (void)setTarget:(id)t
 {
-    float oldY = markerY;
-    BOOL was = markerVisible;
-    if (visible == markerVisible && (!visible || fabs(y - markerY) < 0.5f))
-        return;
-    markerVisible = visible;
-    markerY = y;
-    if (was) [self setNeedsDisplayInRect:[self markerStripAtY:oldY]];
-    if (visible) [self setNeedsDisplayInRect:[self markerStripAtY:y]];
+    target = t;
+}
+- (void)resetCursorRects
+{
+    [super resetCursorRects];
+    [self addCursorRect:[self bounds] cursor:aqx_resize_cursor(YES)];
+}
+- (void)setFrame:(NSRect)frameRect
+{
+    [super setFrame:frameRect];
+    if ([self window])
+        [[self window] invalidateCursorRectsForView:self];
+}
+- (void)setFrameSize:(NSSize)newSize
+{
+    [super setFrameSize:newSize];
+    if ([self window])
+        [[self window] invalidateCursorRectsForView:self];
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)event
+{
+    (void)event;
+    return YES;
+}
+- (void)mouseDown:(NSEvent *)event
+{
+    NSPoint last = [event locationInWindow];
+    for (;;) {
+        NSEvent *ev = [[self window]
+            nextEventMatchingMask:(NSLeftMouseDraggedMask | NSLeftMouseUpMask)
+                        untilDate:[NSDate distantFuture]
+                           inMode:NSEventTrackingRunLoopMode
+                          dequeue:YES];
+        if (!ev) break;
+        {
+            NSPoint p = [ev locationInWindow];
+            float dy = p.y - last.y;
+            last = p;
+            if (fabs(dy) > 0.01f && target &&
+                [target respondsToSelector:@selector(panelDividerDragDelta:)])
+                [target panelDividerDragDelta:dy];
+        }
+        if ([ev type] == NSLeftMouseUp) break;
+    }
+    if (target && [target respondsToSelector:@selector(panelDividerDragEnded)])
+        [target performSelector:@selector(panelDividerDragEnded)];
+}
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect b = [self bounds];
+    float cx = b.size.width * 0.5f;
+    (void)dirty;
+    NSDrawWindowBackground(b);
+    [[NSColor colorWithCalibratedWhite:0.86f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(0.0f, b.size.height - 2.0f, b.size.width, 1.0f));
+    [[NSColor colorWithCalibratedWhite:0.52f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(0.0f, b.size.height - 1.0f, b.size.width, 1.0f));
+    NSRectFill(NSMakeRect(0.0f, 0.0f, b.size.width, 1.0f));
+    [[NSColor colorWithCalibratedWhite:0.66f alpha:1.0f] set];
+    NSRectFill(NSMakeRect(cx - 18.0f, 2.0f, 36.0f, 1.0f));
+    NSRectFill(NSMakeRect(cx - 18.0f, 4.0f, 36.0f, 1.0f));
 }
 @end
 
@@ -314,6 +468,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)scheduleSyncPreview;
 - (void)syncTimerFired:(NSTimer *)timer;
 - (void)setErrors:(NSArray *)errors;
+- (void)statusMessageClicked:(id)sender;
+- (void)updateStatusTooltip;
 - (void)setErrorPanelVisible:(BOOL)visible;
 - (void)clearErrors;
 - (void)selectLine:(int)line;
@@ -324,6 +480,9 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)updatePageControls;
 - (void)updateCompileIndicator;
 - (void)layoutStatusBarItems;
+- (void)panelDividerDragDelta:(float)dy;
+- (void)panelDividerDragEnded;
+- (void)noteRecentFile:(NSString *)path;
 - (void)pageFieldAction:(id)sender;
 - (void)pagePrevClicked:(id)sender;
 - (void)pageNextClicked:(id)sender;
@@ -744,20 +903,48 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     return [img autorelease];
 }
 
-/* Glossy Aqua status orb: red while compiling/pending, green when the
-   preview is up to date.  Layered spheres/gloss give it the depth of the
-   installer progress orbs rather than a flat LED. */
+/* Status text field that turns clicks into a callback (used to open the
+   errors panel when TeX errors are active). */
+@interface AQXStatusField : NSTextField
+{
+    id clickTarget;
+    SEL clickAction;
+}
+- (void)setClickTarget:(id)t action:(SEL)a;
+@end
+@implementation AQXStatusField
+- (void)setClickTarget:(id)t action:(SEL)a
+{
+    clickTarget = t;
+    clickAction = a;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)event
+{
+    (void)event;
+    return YES;
+}
+- (void)mouseDown:(NSEvent *)event
+{
+    (void)event;
+    if (clickTarget && clickAction &&
+        [clickTarget respondsToSelector:clickAction])
+        [clickTarget performSelector:clickAction withObject:self];
+}
+@end
+
+/* Glossy Aqua status orb: red while compiling/pending, yellow when the
+   preview is shown with TeX errors, green when completely clean. */
 @interface AQXStatusIndicatorView : NSView
 {
-    BOOL busy;
+    int state; /* 0 green, 1 red, 2 yellow */
 }
-- (void)setBusy:(BOOL)b;
+- (void)setState:(int)s;
 @end
 @implementation AQXStatusIndicatorView
-- (void)setBusy:(BOOL)b
+- (void)setState:(int)s
 {
-    if (busy == b) return;
-    busy = b;
+    if (state == s) return;
+    state = s;
     [self setNeedsDisplay:YES];
 }
 - (BOOL)isOpaque { return NO; }
@@ -770,10 +957,14 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     float base[3], light[3], dark[3];
     int i, rows;
     (void)dirty;
-    if (busy) {
+    if (state == 1) {
         base[0] = 0.90f; base[1] = 0.12f; base[2] = 0.08f;
         light[0] = 1.00f; light[1] = 0.56f; light[2] = 0.48f;
         dark[0] = 0.48f; dark[1] = 0.02f; dark[2] = 0.02f;
+    } else if (state == 2) {
+        base[0] = 0.95f; base[1] = 0.72f; base[2] = 0.10f;
+        light[0] = 1.00f; light[1] = 0.94f; light[2] = 0.56f;
+        dark[0] = 0.58f; dark[1] = 0.35f; dark[2] = 0.02f;
     } else {
         base[0] = 0.10f; base[1] = 0.68f; base[2] = 0.20f;
         light[0] = 0.42f; light[1] = 0.92f; light[2] = 0.50f;
@@ -843,11 +1034,14 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     SEL action;
     BOOL pressed;
     BOOL menuOnDown;
+    BOOL enabled;
 }
 - (id)initWithImage:(NSImage *)img target:(id)t action:(SEL)a
          menuOnDown:(BOOL)menu;
 - (void)setImage:(NSImage *)img;
 - (NSImage *)image;
+- (void)setEnabled:(BOOL)flag;
+- (BOOL)isEnabled;
 @end
 @implementation AQXToolbarButton
 - (id)initWithImage:(NSImage *)img target:(id)t action:(SEL)a
@@ -859,6 +1053,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         target = t;
         action = a;
         menuOnDown = menu;
+        enabled = YES;
     }
     return self;
 }
@@ -875,6 +1070,14 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self setNeedsDisplay:YES];
 }
 - (NSImage *)image { return image; }
+- (void)setEnabled:(BOOL)flag
+{
+    if (enabled == flag) return;
+    enabled = flag;
+    if (!enabled) pressed = NO;
+    [self setNeedsDisplay:YES];
+}
+- (BOOL)isEnabled { return enabled; }
 - (BOOL)isOpaque { return NO; }
 - (void)drawRect:(NSRect)dirty
 {
@@ -888,11 +1091,12 @@ static NSImage *aqx_page_arrow_image(BOOL left)
                                      is.width, is.height)
                  fromRect:NSZeroRect
                 operation:NSCompositeSourceOver
-                 fraction:(pressed ? 0.50f : 1.0f)];
+                 fraction:(!enabled ? 0.28f : (pressed ? 0.50f : 1.0f))];
     }
 }
 - (void)mouseDown:(NSEvent *)event
 {
+    if (!enabled) return;
     pressed = YES;
     [self setNeedsDisplay:YES];
     [self display];
@@ -972,6 +1176,16 @@ static NSImage *aqx_page_arrow_image(BOOL left)
             id lv = [ud objectForKey:@"AQXLivePreviewEnabled"];
             livePreviewEnabled = (lv == nil) ? YES : [ud boolForKey:@"AQXLivePreviewEnabled"];
         }
+        {
+            id cv = [ud objectForKey:@"AQXCompletionDelaySeconds"];
+            float v = cv ? [ud floatForKey:@"AQXCompletionDelaySeconds"] : 0.12f;
+            if (v < 0.0f || v > 5.0f) v = 0.12f;
+            completionDelaySeconds = v;
+            cv = [ud objectForKey:@"AQXErrorPanelHeight"];
+            v = cv ? [ud floatForKey:@"AQXErrorPanelHeight"] : 200.0f;
+            if (v < 110.0f || v > 600.0f) v = 200.0f;
+            errorPanelHeight = v;
+        }
     }
     texLog = [@"" retain];
     enginePath = [engine copy];
@@ -987,10 +1201,15 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self buildContent];
     completion = [[AQXCompletionController alloc] initWithTextView:textView
                                                              window:window];
+    [completion setCompletionDelay:completionDelaySeconds];
     errorPanel = [[AQXErrorPanel alloc] initWithTarget:self
                                             jumpAction:@selector(jumpToLineNumber:)];
-    [errorPanel setFrame:NSMakeRect(0, 0, 980, 200)];
+    [errorPanel setFrame:NSMakeRect(0, 0, 980, errorPanelHeight)];
     [[window contentView] addSubview:errorPanel];
+    panelDivider = [[AQXPanelDividerView alloc]
+        initWithFrame:NSMakeRect(0, 0, 980, 0)];
+    [(AQXPanelDividerView *)panelDivider setTarget:self];
+    [[window contentView] addSubview:panelDivider];
     [self layoutViews];
     compileLock = [[NSConditionLock alloc] initWithCondition:0];
     compileDoneLock = [[NSConditionLock alloc] initWithCondition:0];
@@ -1027,6 +1246,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [splitView release];
     [statusField release];
     [compileIndicator release];
+    [markerGutter release];
+    [panelDivider release];
     [pageField release];
     [pageTotalLabel release];
     [pagePrevButton release];
@@ -1112,6 +1333,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [splitView addSubview:previewView];
     [splitView adjustSubviews];
     [content addSubview:splitView];
+    markerGutter = [[AQXMarkerGutterView alloc]
+        initWithFrame:NSMakeRect(968, 22, 12, 658)];
+    [content addSubview:markerGutter];
     [[NSNotificationCenter defaultCenter]
         addObserver:self
            selector:@selector(splitViewDidResizeSubviews:)
@@ -1120,7 +1344,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 
     statusBar = [[AQXStatusBarView alloc] initWithFrame:NSMakeRect(0, 0, 980, 22)];
     [statusBar setAutoresizingMask:(NSViewWidthSizable | NSViewMinYMargin)];
-    statusField = [[NSTextField alloc] initWithFrame:NSMakeRect(10, 3, 960, 16)];
+    statusField = [[AQXStatusField alloc] initWithFrame:NSMakeRect(10, 3, 960, 16)];
+    [(AQXStatusField *)statusField setClickTarget:self
+                                           action:@selector(statusMessageClicked:)];
     [statusField setEditable:NO];
     [statusField setSelectable:NO];
     [statusField setBordered:NO];
@@ -1195,16 +1421,32 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     float statusH = 22.0f;
     float panelH = errorPanelVisible ? 200.0f : 0.0f;
     float splitH;
+    float gutterW = 12.0f, dividerH = errorPanelVisible ? 6.0f : 0.0f;
     if (!window) return;
     content = [window contentView];
     b = [content bounds];
-    splitH = b.size.height - statusH - panelH;
+    if (errorPanelVisible) {
+        float maxH = b.size.height - statusH - dividerH - 140.0f;
+        if (maxH < 110.0f) maxH = 110.0f;
+        if (errorPanelHeight < 110.0f) errorPanelHeight = 110.0f;
+        if (errorPanelHeight > maxH) errorPanelHeight = maxH;
+        panelH = errorPanelHeight;
+    }
+    splitH = b.size.height - statusH - panelH - dividerH;
     if (splitH < 0.0f) splitH = 0.0f;
-    [splitView setFrame:NSMakeRect(0, statusH + panelH, b.size.width, splitH)];
+    [splitView setFrame:NSMakeRect(0, statusH + panelH + dividerH,
+                                   b.size.width - gutterW, splitH)];
     [splitView adjustSubviews];
+    if (markerGutter)
+        [markerGutter setFrame:NSMakeRect(b.size.width - gutterW,
+                                          statusH + panelH + dividerH,
+                                          gutterW, splitH)];
     [self syncEditorWidth];
     if (errorPanel)
         [errorPanel setFrame:NSMakeRect(0, statusH, b.size.width, panelH)];
+    if (panelDivider)
+        [panelDivider setFrame:NSMakeRect(0, statusH + panelH,
+                                          b.size.width, dividerH)];
     if (statusBar)
         [statusBar setFrame:NSMakeRect(0, 0, b.size.width, statusH)];
     [self layoutStatusBarItems];
@@ -1240,6 +1482,28 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [pagePrevButton setFrame:NSMakeRect(prevX, 0.0f, btnW, statusH)];
     [statusField setFrame:NSMakeRect(28.0f, 3.0f,
                                      prevX - 36.0f, statusH - 6.0f)];
+}
+
+- (void)panelDividerDragDelta:(float)dy
+{
+    NSRect cb;
+    float maxH;
+    if (!errorPanelVisible || !window) return;
+    errorPanelHeight += dy;
+    cb = [[window contentView] bounds];
+    maxH = cb.size.height - 22.0f - 6.0f - 140.0f;
+    if (maxH < 110.0f) maxH = 110.0f;
+    if (errorPanelHeight < 110.0f) errorPanelHeight = 110.0f;
+    if (errorPanelHeight > maxH) errorPanelHeight = maxH;
+    [self layoutViews];
+    [self refreshEditorDecorations];
+}
+
+- (void)panelDividerDragEnded
+{
+    [[NSUserDefaults standardUserDefaults] setFloat:errorPanelHeight
+                                             forKey:@"AQXErrorPanelHeight"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
 - (void)applyEditorWrapConfiguration
@@ -1368,7 +1632,12 @@ static NSImage *aqx_page_arrow_image(BOOL left)
                 (float)AQX_TYPING_DEBOUNCE_SECONDS;
         if (d < 0.0f || d > 5.0f) d = (float)AQX_TYPING_DEBOUNCE_SECONDS;
         typingDebounceSeconds = d;
+        v = [ud objectForKey:@"AQXCompletionDelaySeconds"];
+        d = v ? [ud floatForKey:@"AQXCompletionDelaySeconds"] : 0.12f;
+        if (d < 0.0f || d > 5.0f) d = 0.12f;
+        completionDelaySeconds = d;
     }
+    if (completion) [completion setCompletionDelay:completionDelaySeconds];
 
     font = [NSFont fontWithName:editorFontName size:editorFontSize];
     if (!font) font = [NSFont userFixedPitchFontOfSize:editorFontSize];
@@ -1516,7 +1785,29 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [statusText release];
     statusText = [s copy];
     [statusField setStringValue:statusText];
+    [self updateStatusTooltip];
     [self updateCompileIndicator];
+}
+
+- (void)updateStatusTooltip
+{
+    if (!statusField) return;
+    if (texErrors && [texErrors count] > 0)
+        [statusField setToolTip:@"Click to show TeX errors"];
+    else
+        [statusField setToolTip:nil];
+}
+
+- (void)statusMessageClicked:(id)sender
+{
+    (void)sender;
+    if (!texErrors || [texErrors count] == 0 || !errorPanel) return;
+    if (!errorPanelVisible || [errorPanel mode] != 0) {
+        [self setErrorPanelVisible:YES];
+        [errorPanel setErrors:texErrors];
+        [errorPanel setLog:texLog];
+        [errorPanel setMode:0];
+    }
 }
 
 - (void)scheduleCompile
@@ -1802,26 +2093,35 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         [pageNextButton setEnabled:NO];
     }
     [self layoutStatusBarItems];
+    [self updateToolbarState];
 }
 
 - (void)updateCompileIndicator
 {
     BOOL busy;
+    int state;
     if (!compileIndicator) return;
     busy = (compiling || needsRecompile || debounceTimer != nil ||
             awaitingPreviewStatus || loading);
-    [(AQXStatusIndicatorView *)compileIndicator setBusy:busy];
+    if (busy)
+        state = 1;
+    else if (texErrors && [texErrors count] > 0)
+        state = 2;
+    else
+        state = 0;
+    [(AQXStatusIndicatorView *)compileIndicator setState:state];
 }
 
 - (void)previewViewDidUpdateMarker:(AQXPreviewView *)view
 {
     float y;
-    if (!splitView) return;
+    if (!markerGutter) return;
     if ([view getMarkerScreenY:&y]) {
-        NSPoint pt = [view convertPoint:NSMakePoint(0.0f, y) toView:splitView];
-        [(AQXSplitView *)splitView setMarkerVisible:YES y:pt.y];
+        NSPoint pt = [view convertPoint:NSMakePoint(0.0f, y)
+                                 toView:markerGutter];
+        [(AQXMarkerGutterView *)markerGutter setMarkerVisible:YES y:pt.y];
     } else {
-        [(AQXSplitView *)splitView setMarkerVisible:NO y:0.0f];
+        [(AQXMarkerGutterView *)markerGutter setMarkerVisible:NO y:0.0f];
     }
 }
 
@@ -2078,6 +2378,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self clearErrors];
     [lineRuler setCurrentLine:1];
     [self refreshEditorDecorations];
+    [self noteRecentFile:path];
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [path copy];
     typingBurst = NO;
@@ -2156,6 +2457,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     untitled = NO;
     dirty = NO;
     [self updateTitle];
+    [self noteRecentFile:path];
     if (completion) [completion startProjectIndexForPath:path];
     return YES;
 }
@@ -2191,6 +2493,65 @@ static NSImage *aqx_page_arrow_image(BOOL left)
             [self scheduleCompile];
         }
     }
+}
+
+- (NSArray *)recentFiles
+{
+    id arr = [[NSUserDefaults standardUserDefaults] objectForKey:@"AQXRecentFiles"];
+    if ([arr isKindOfClass:[NSArray class]]) return arr;
+    return [NSArray array];
+}
+
+- (void)noteRecentFile:(NSString *)path
+{
+    NSMutableArray *list;
+    NSString *p;
+    NSUserDefaults *d;
+    if (!path || ![path length]) return;
+    p = [path stringByStandardizingPath];
+    if (!p) return;
+    d = [NSUserDefaults standardUserDefaults];
+    list = [NSMutableArray arrayWithArray:[self recentFiles]];
+    {
+        unsigned int i = 0;
+        while (i < [list count]) {
+            NSString *old = [list objectAtIndex:i];
+            if ([old isEqualToString:p]) [list removeObjectAtIndex:i];
+            else i++;
+        }
+    }
+    [list insertObject:p atIndex:0];
+    while ([list count] > 10) [list removeLastObject];
+    [d setObject:list forKey:@"AQXRecentFiles"];
+    [d synchronize];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:@"AQXRecentFilesChangedNotification"
+                      object:self];
+}
+
+- (void)openRecentDocument:(id)sender
+{
+    int idx = [sender tag];
+    NSArray *files = [self recentFiles];
+    if (idx >= 0 && idx < (int)[files count]) {
+        NSString *p = [files objectAtIndex:idx];
+        if ([[NSFileManager defaultManager] fileExistsAtPath:p])
+            [self openPath:p];
+        else
+            [self setStatus:@"Recent file no longer exists"];
+    }
+}
+
+- (void)clearRecentDocuments:(id)sender
+{
+    NSUserDefaults *d;
+    (void)sender;
+    d = [NSUserDefaults standardUserDefaults];
+    [d setObject:[NSArray array] forKey:@"AQXRecentFiles"];
+    [d synchronize];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:@"AQXRecentFilesChangedNotification"
+                      object:self];
 }
 
 - (void)moveCaretToLine:(int)line
@@ -2302,12 +2663,16 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     if ([texErrors count] == 0 && (!errors || [errors count] == 0)) {
         currentErrorIndex = 0;
         if (errorPanel) [errorPanel setErrors:texErrors];
+        [self updateStatusTooltip];
+        [self updateCompileIndicator];
         return;
     }
     [texErrors release];
     texErrors = errors ? [errors copy] : [[NSArray alloc] init];
     currentErrorIndex = ([texErrors count] > 0) ? -1 : 0;
     if (errorPanel) [errorPanel setErrors:texErrors];
+    [self updateStatusTooltip];
+    [self updateCompileIndicator];
 }
 
 - (void)clearErrors
@@ -2490,13 +2855,27 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 - (void)updateToolbarState
 {
     NSImage *img;
+    if (prevToolbarItem) {
+        int n = previewView ? [previewView pageNumber] : 0;
+        int count = previewView ? [previewView pageCount] : 0;
+        BOOL canPrev = (count > 0 && n > 1);
+        [(AQXToolbarButton *)[prevToolbarItem view] setEnabled:canPrev];
+        [prevToolbarItem setToolTip:@"Previous page (Command+[)"];
+    }
+    if (nextToolbarItem) {
+        int n = previewView ? [previewView pageNumber] : 0;
+        int count = previewView ? [previewView pageCount] : 0;
+        BOOL canNext = (count > 0 && n < count);
+        [(AQXToolbarButton *)[nextToolbarItem view] setEnabled:canNext];
+        [nextToolbarItem setToolTip:@"Next page (Command+])"];
+    }
     if (syncToolbarItem) {
         img = aqx_toolbar_icon(3, synctexEnabled);
         [syncToolbarItem setImage:img];
         [(AQXToolbarButton *)[syncToolbarItem view] setImage:img];
         [syncToolbarItem setToolTip:(synctexEnabled ?
-            @"SyncTeX is on (click to disable)" :
-            @"SyncTeX is off (click to enable)")];
+            @"SyncTeX on (Command+Y to disable)" :
+            @"SyncTeX off (Command+Y to enable)")];
     }
     if (cropToolbarItem) {
         BOOL crop = previewView && [previewView cropToContent];
@@ -2512,8 +2891,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         [liveToolbarItem setImage:img];
         [(AQXToolbarButton *)[liveToolbarItem view] setImage:img];
         [liveToolbarItem setToolTip:(livePreviewEnabled ?
-            @"Live preview on (click to pause auto-compile)" :
-            @"Live preview off (click to enable auto-compile)")];
+            @"Live preview on (Command+Shift+P to pause)" :
+            @"Live preview paused (Command+Shift+P to enable)")];
     }
 }
 
@@ -2553,23 +2932,23 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [it setTarget:self];
     if ([ident isEqualToString:@"AQXRecompile"]) {
         img = aqx_toolbar_icon(0, NO);
-        cap = @"Recompile"; tip = @"Recompile preview (Command+B)";
+        cap = @"Recompile"; tip = @"Recompile preview (Command+R)";
         sel = @selector(compileDocument:);
     } else if ([ident isEqualToString:@"AQXPrev"]) {
         img = aqx_toolbar_icon(1, NO);
-        cap = @"Prev. Page"; tip = @"Previous page";
+        cap = @"Prev. Page"; tip = @"Previous page (Command+[)";
         sel = @selector(previousPage:);
     } else if ([ident isEqualToString:@"AQXNext"]) {
         img = aqx_toolbar_icon(2, NO);
-        cap = @"Next Page"; tip = @"Next page";
+        cap = @"Next Page"; tip = @"Next page (Command+])";
         sel = @selector(nextPage:);
     } else if ([ident isEqualToString:@"AQXSync"]) {
         img = aqx_toolbar_icon(3, synctexEnabled);
-        cap = @"SyncTeX"; tip = @"Toggle SyncTeX";
+        cap = @"SyncTeX"; tip = @"Toggle SyncTeX (Command+Y)";
         sel = @selector(toggleSyncTeX:);
     } else if ([ident isEqualToString:@"AQXCrop"]) {
         img = aqx_toolbar_icon(4, previewView && [previewView cropToContent]);
-        cap = @"Crop"; tip = @"Crop page to content";
+        cap = @"Crop"; tip = @"Crop page to content (Command+Shift+C)";
         sel = @selector(toggleCropToContent:);
     } else if ([ident isEqualToString:@"AQXZoom"]) {
         img = aqx_toolbar_icon(5, YES);
@@ -2578,11 +2957,11 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         isMenu = YES;
     } else if ([ident isEqualToString:@"AQXLog"]) {
         img = aqx_toolbar_icon(6, NO);
-        cap = @"Log"; tip = @"Show TeX errors and build log";
+        cap = @"Log"; tip = @"Show TeX errors and build log (Command+L)";
         sel = @selector(showBuildLog:);
     } else if ([ident isEqualToString:@"AQXLive"]) {
         img = aqx_toolbar_icon(7, livePreviewEnabled);
-        cap = @"Live"; tip = @"Toggle live preview auto-compile";
+        cap = @"Live"; tip = @"Toggle live preview (Command+Shift+P)";
         sel = @selector(toggleLivePreview:);
     } else {
         return nil;
@@ -2603,6 +2982,10 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         cropToolbarItem = it;
     else if ([ident isEqualToString:@"AQXLive"])
         liveToolbarItem = it;
+    else if ([ident isEqualToString:@"AQXPrev"])
+        prevToolbarItem = it;
+    else if ([ident isEqualToString:@"AQXNext"])
+        nextToolbarItem = it;
     return it;
 }
 

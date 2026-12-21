@@ -2726,3 +2726,60 @@ a different incremental typesetter or unsound page-level reuse.
   log tab switching, log growing, Live toggle pause/manual build, split
   drag rewrap, pager layout/spacing/arrow centering, borderless crop and
   all 31 regression checks.  Deployed the final build to VM and PowerBook.
+
+### Step 68 - Resizable log panel, yellow error status, completion debounce, recent files, right gutter, shortcuts
+
+- **Docked panel padding/tabs**: `NSTabView` page frame offset so top and
+  bottom visual padding match (about 8-9 px including native bottom shadow)
+  instead of clipping the shadow at the bottom edge.  Error table height is
+  now computed from row count so the error list actually scrolls and shows
+  its vertical scrollbar when there are more rows than fit; page resize
+  callbacks keep the table and log views fitted when tabs/resize change.
+- **Panel resizable**: added a draggable 6 px splitter bar above the panel
+  (pinstriped like the rest of the chrome with separator lines and grip
+  lines); dragging resizes the panel between 110 px and the space allowed
+  (leaving at least 140 px for the editor/preview), persisted in
+  `AQXErrorPanelHeight`.  Window restores that height on launch.
+- **Resize cursors**: Puma has no public resize cursors, so crisp 16 px
+  up/down and left/right double-arrow cursors are generated as NSImages;
+  the horizontal panel splitter and vertical editor/preview splitter both
+  register cursor rects (`resetCursorRects`) and update them on resize.
+- **Vertical splitter style**: matched the horizontal splitter style with
+  pinstriped background, edge separator lines, and centered gray grip
+  lines.
+- **SyncTeX gutter moved to right edge**: the 12 px light-gray gutter now
+  sits at the far right of the window (above the panel/status bar), with the
+  red-orange marker triangle pointing left at the page; the center splitter
+  is now a thin draggable pinstriped bar without the marker.
+- **Status orb + errors**: orb turns yellow when compile produced TeX errors
+  while the preview still displays, red while busy, green when clean.
+  Status text becomes clickable (with tooltip "Click to show TeX errors")
+  only while `texErrors` is non-empty, opening/switching the bottom panel to
+  the Errors tab.  Click is ignored when there are no active errors.
+- **Disabled prev/next toolbar buttons**: custom toolbar buttons now have an
+  enabled state; Prev/Next Page dim to 28% and ignore mouseDown entirely
+  when there is no page before/after (so clicking a disabled button cannot
+  dim it further).  State updates on every page change.
+- **Completion debounce**: completion context/candidate refresh is deferred
+  through a timer (`AQXCompletionDelaySeconds`, default 0.12 s) instead of
+  sorting/filtering synchronously on every keystroke; pending updates are
+  cancelled when the popup closes.  Added "Completion (s):" row and hint in
+  Settings (window height increased, top/bottom margins preserved).
+- **Recent documents**: `File > Open Recent` submenu populated from
+  `AQXRecentFiles` (most recent first, max 10), rebuilt on open/save via
+  `AQXRecentFilesChangedNotification`, with "Clear Menu".  Opening a recent
+  document routes through `openPath:` and updates the list.
+- **Keyboard shortcuts**: Recompile Cmd+R (Cmd+B still compiles), Live
+  Preview Cmd+Shift+P, SyncTeX Cmd+Y, Show Build Log Cmd+L, Show Errors
+  Cmd+Shift+E; toolbar tooltips mention the shortcuts.  Build/View menu key
+  equivalents updated.
+- **Settings persistence**: everything is stored through NSUserDefaults in
+  `~/Library/Preferences/com.aquatex.AquaTeX.plist` (font, size, spacing,
+  indent, wrap, idle/typing/completion delays, SyncTeX, crop/fit width, live
+  preview, error panel height, recent files); preferences calls
+  `synchronize` on apply.
+- Verified on Puma VM: native tabs left aligned, table scrolling and
+  scrollbar with 30 errors, yellow status orb, clickable status opening
+  Errors, panel drag-resize, resize cursors on both splitters, right-edge
+  marker gutter, disabled Prev Page dimming, completion settings layout,
+  recent-files defaults, and all 31 regression checks.

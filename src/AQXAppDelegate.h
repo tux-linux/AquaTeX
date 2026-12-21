@@ -9,6 +9,7 @@
 {
     AQXMainWindowController *controller;
     NSString *initialPath;
+    NSMenu *recentMenu;
     BOOL quitSheetActive;
     BOOL launched;
 }

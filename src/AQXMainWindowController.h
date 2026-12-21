@@ -21,6 +21,8 @@
     NSTextField *statusField;
     NSView *statusBar;
     NSView *compileIndicator;
+    NSView *markerGutter;
+    NSView *panelDivider;
     NSTextField *pageField;
     NSTextField *pageTotalLabel;
     id pagePrevButton;
@@ -60,6 +62,8 @@
     double lastEditTime;
     float idleDebounceSeconds;
     float typingDebounceSeconds;
+    float completionDelaySeconds;
+    float errorPanelHeight;
     BOOL typingBurst;
     NSString *pendingIndexPath;
     void *syncState; /* aqx_sync *, rebuilt after each successful compile */
@@ -75,6 +79,8 @@
     NSToolbarItem *syncToolbarItem;
     NSToolbarItem *cropToolbarItem;
     NSToolbarItem *liveToolbarItem;
+    NSToolbarItem *prevToolbarItem;
+    NSToolbarItem *nextToolbarItem;
     BOOL synctexEnabled;
 }
 
@@ -99,6 +105,9 @@
 - (void)showErrors:(id)sender;
 - (void)showBuildLog:(id)sender;
 - (void)toggleLivePreview:(id)sender;
+- (NSArray *)recentFiles;
+- (void)openRecentDocument:(id)sender;
+- (void)clearRecentDocuments:(id)sender;
 - (void)nextError:(id)sender;
 - (void)previousError:(id)sender;
 - (void)jumpToLineNumber:(NSNumber *)lineNum;
