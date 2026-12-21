@@ -18,6 +18,7 @@
     NSButton *wrapCheck;
     NSComboBox *idleDebounceCombo;
     NSComboBox *typingDebounceCombo;
+    NSButton *closeButton;
 }
 
 - (id)initWithController:(AQXMainWindowController *)c;

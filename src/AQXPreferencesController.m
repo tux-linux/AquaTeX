@@ -44,7 +44,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
 - (id)initWithController:(AQXMainWindowController *)c
 {
     NSWindow *w;
-    NSRect frame = NSMakeRect(0, 0, 420, 330);
+    NSRect frame = NSMakeRect(0, 0, 420, 372);
     w = [[NSWindow alloc] initWithContentRect:frame
                                      styleMask:(NSTitledWindowMask | NSClosableWindowMask)
                                        backing:NSBackingStoreBuffered
@@ -70,8 +70,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     NSView *cv = [[self window] contentView];
     NSButton *closeBtn;
 
-    aqx_add_label(cv, @"Font:", NSMakeRect(20, 274, 100, 20));
-    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 270, 260, 26)
+    aqx_add_label(cv, @"Font:", NSMakeRect(20, 316, 100, 20));
+    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 312, 260, 26)
                                             pullsDown:NO];
     {
         NSArray *families = [[NSFontManager sharedFontManager] availableFontFamilies];
@@ -96,8 +96,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:fontPopup];
     [fontPopup release];
 
-    aqx_add_label(cv, @"Size:", NSMakeRect(20, 238, 100, 20));
-    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 234, 90, 26)];
+    aqx_add_label(cv, @"Size:", NSMakeRect(20, 280, 100, 20));
+    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 276, 90, 26)];
     {
         NSArray *sizes = [NSArray arrayWithObjects:@"9",@"10",@"11",@"12",@"13",@"14",@"16",@"18",@"20",@"24",nil];
         [sizeCombo addItemsWithObjectValues:sizes];
@@ -107,8 +107,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:sizeCombo];
     [sizeCombo release];
 
-    aqx_add_label(cv, @"Line spacing:", NSMakeRect(20, 202, 100, 20));
-    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 198, 90, 26)];
+    aqx_add_label(cv, @"Line spacing:", NSMakeRect(20, 244, 100, 20));
+    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 240, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0",@"1",@"2",@"3",@"4",@"6",@"8",nil];
         [lineSpacingCombo addItemsWithObjectValues:vals];
@@ -118,8 +118,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:lineSpacingCombo];
     [lineSpacingCombo release];
 
-    aqx_add_label(cv, @"Indent width:", NSMakeRect(20, 166, 100, 20));
-    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 164, 90, 26)];
+    aqx_add_label(cv, @"Indent width:", NSMakeRect(20, 208, 100, 20));
+    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 206, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"2", @"4", @"8", nil];
         [indentCombo addItemsWithObjectValues:vals];
@@ -129,7 +129,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:indentCombo];
     [indentCombo release];
 
-    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(130, 126, 200, 20)];
+    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(130, 168, 200, 20)];
     [wrapCheck setButtonType:NSSwitchButton];
     [wrapCheck setTitle:@"Wrap lines"];
     [wrapCheck setTarget:self];
@@ -137,8 +137,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:wrapCheck];
     [wrapCheck release];
 
-    aqx_add_label(cv, @"Idle delay (s):", NSMakeRect(20, 88, 100, 20));
-    idleDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 86, 90, 26)];
+    aqx_add_label(cv, @"Idle delay (s):", NSMakeRect(20, 128, 100, 20));
+    idleDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 126, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.02", @"0.05", @"0.1",
                                                   @"0.15", @"0.25", @"0.4", @"0.6", @"1", nil];
@@ -149,8 +149,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:idleDebounceCombo];
     [idleDebounceCombo release];
 
-    aqx_add_label(cv, @"Typing delay (s):", NSMakeRect(20, 52, 100, 20));
-    typingDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 50, 90, 26)];
+    aqx_add_label(cv, @"Typing delay (s):", NSMakeRect(20, 92, 100, 20));
+    typingDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(130, 90, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.05", @"0.1", @"0.2",
                                                   @"0.25", @"0.35", @"0.4", @"0.6", @"1", nil];
@@ -167,18 +167,20 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
         [typingDebounceCombo setToolTip:
             @"Seconds to wait after rapid typing pauses before compiling (default 0.35)."];
     aqx_add_hint(cv, @"Idle: wait before compiling an isolated edit.",
-                 NSMakeRect(20, 30, 270, 14));
+                 NSMakeRect(20, 66, 380, 14));
     aqx_add_hint(cv, @"Typing: pause required after rapid edits.",
-                 NSMakeRect(20, 14, 270, 14));
+                 NSMakeRect(20, 52, 380, 14));
 
     /* Compile debounce values are edited above the Close button. */
-    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(310, 12, 90, 28)];
+    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(165, 12, 90, 28)];
     [closeBtn setTitle:@"Close"];
     [closeBtn setBezelStyle:NSRoundedBezelStyle];
     [closeBtn setTarget:self];
     [closeBtn setAction:@selector(closePanel:)];
     [closeBtn setKeyEquivalent:@"\r"];
+    [closeBtn setToolTip:@"Close settings (Return)"];
     [cv addSubview:closeBtn];
+    closeButton = closeBtn;
     [[self window] setDefaultButtonCell:[closeBtn cell]];
     [closeBtn release];
 }
@@ -260,6 +262,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [self showWindow:nil];
     [[self window] makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
+    if (closeButton) [[self window] makeFirstResponder:closeButton];
 }
 
 - (void)closePanel:(id)sender

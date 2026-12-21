@@ -750,6 +750,7 @@ struct fz_device
 {
   int refs;
   CGContextRef cg;
+  float *bbox; /* optional content-bounds sink (cg == NULL) */
 };
 
 fz_colorspace *fz_device_rgb(fz_context *ctx)
@@ -769,6 +770,55 @@ fz_device *fz_new_cg_device(fz_context *ctx, void *cg_context)
   dev->refs = 1;
   dev->cg = (CGContextRef)cg_context;
   return dev;
+}
+
+fz_device *fz_new_bbox_device(fz_context *ctx, float *bbox)
+{
+  fz_device *dev = (fz_device *)fz_calloc(ctx, 1, sizeof(fz_device));
+  dev->refs = 1;
+  dev->cg = NULL;
+  dev->bbox = bbox;
+  return dev;
+}
+
+static void bbox_add_point(float *bb, float x, float y)
+{
+  if (x < bb[0]) bb[0] = x;
+  if (y < bb[1]) bb[1] = y;
+  if (x > bb[2]) bb[2] = x;
+  if (y > bb[3]) bb[3] = y;
+}
+
+static void bbox_add_path(float *bb, fz_path *path, fz_matrix m, float lw)
+{
+  int i;
+  float sx, sy, ex, ey;
+  for (i = 0; i < path->len; ++i)
+  {
+    path_item *it = &path->items[i];
+    float x, y;
+    if (it->op == PATH_CLOSE) continue;
+    x = m.a * it->x1 + m.c * it->y1 + m.e;
+    y = m.b * it->x1 + m.d * it->y1 + m.f;
+    bbox_add_point(bb, x, y);
+    if (it->op == PATH_CURVE)
+    {
+      x = m.a * it->x2 + m.c * it->y2 + m.e;
+      y = m.b * it->x2 + m.d * it->y2 + m.f;
+      bbox_add_point(bb, x, y);
+      x = m.a * it->x3 + m.c * it->y3 + m.e;
+      y = m.b * it->x3 + m.d * it->y3 + m.f;
+      bbox_add_point(bb, x, y);
+    }
+  }
+  if (lw > 0.0f)
+  {
+    sx = (float)sqrt((double)(m.a * m.a + m.b * m.b));
+    sy = (float)sqrt((double)(m.c * m.c + m.d * m.d));
+    ex = lw * 0.5f * (sx + sy);
+    bbox_add_point(bb, bb[0] - ex, bb[1] - ex);
+    bbox_add_point(bb, bb[2] + ex, bb[3] + ex);
+  }
 }
 
 fz_device *fz_keep_device(fz_context *ctx, fz_device *dev)
@@ -849,7 +899,12 @@ void fz_fill_path(fz_context *ctx, fz_device *dev, fz_path *path,
 {
   CGContextRef cg;
   (void)ctx; (void)cs; (void)params;
-  if (!dev || !dev->cg || !path || path->len == 0) return;
+  if (!dev || !path || path->len == 0) return;
+  if (!dev->cg)
+  {
+    if (dev->bbox) bbox_add_path(dev->bbox, path, ctm, 0.0f);
+    return;
+  }
   cg = dev->cg;
   CGContextSaveGState(cg);
   CGContextConcatCTM(cg, cg_affine(ctm));
@@ -867,8 +922,13 @@ void fz_stroke_path(fz_context *ctx, fz_device *dev, fz_path *path,
 {
   CGContextRef cg;
   (void)ctx; (void)cs; (void)params;
-  if (!dev || !dev->cg || !path || path->len == 0 || !stroke) return;
+  if (!dev || !path || path->len == 0 || !stroke) return;
   if (stroke->linewidth <= 0.0f) return;
+  if (!dev->cg)
+  {
+    if (dev->bbox) bbox_add_path(dev->bbox, path, ctm, stroke->linewidth);
+    return;
+  }
   cg = dev->cg;
   CGContextSaveGState(cg);
   CGContextConcatCTM(cg, cg_affine(ctm));
@@ -1090,12 +1150,60 @@ static void cg_draw_text(CGContextRef cg, fz_text *text, fz_matrix ctm,
   }
 }
 
+static void bbox_add_text(float *bb, fz_text *text, fz_matrix ctm,
+                          float lw)
+{
+  int i;
+  for (i = 0; i < text->len; ++i)
+  {
+    glyph_item *g = &text->glyphs[i];
+    fz_matrix m = fz_concat(g->trm, ctm);
+    glyph_outline *out = get_glyph_outline(g->font, g->gid);
+    int k;
+    if (!out) continue;
+    for (k = 0; k < out->count; ++k)
+    {
+      glyph_cmd *cmd = &out->cmds[k];
+      float x, y;
+      if (cmd->op == 2)
+      {
+        x = m.a * cmd->p[0] + m.c * cmd->p[1] + m.e;
+        y = m.b * cmd->p[0] + m.d * cmd->p[1] + m.f;
+        bbox_add_point(bb, x, y);
+        x = m.a * cmd->p[2] + m.c * cmd->p[3] + m.e;
+        y = m.b * cmd->p[2] + m.d * cmd->p[3] + m.f;
+        bbox_add_point(bb, x, y);
+        x = m.a * cmd->p[4] + m.c * cmd->p[5] + m.e;
+        y = m.b * cmd->p[4] + m.d * cmd->p[5] + m.f;
+        bbox_add_point(bb, x, y);
+      }
+      else
+      {
+        x = m.a * cmd->p[0] + m.c * cmd->p[1] + m.e;
+        y = m.b * cmd->p[0] + m.d * cmd->p[1] + m.f;
+        bbox_add_point(bb, x, y);
+      }
+    }
+  }
+  if (lw > 0.0f)
+  {
+    float ex = lw * 0.5f;
+    bbox_add_point(bb, bb[0] - ex, bb[1] - ex);
+    bbox_add_point(bb, bb[2] + ex, bb[3] + ex);
+  }
+}
+
 void fz_fill_text(fz_context *ctx, fz_device *dev, fz_text *text,
                   fz_matrix ctm, fz_colorspace *cs, const float color[3],
                   float alpha, fz_color_params params)
 {
   (void)ctx; (void)cs; (void)params;
-  if (!dev || !dev->cg || !text) return;
+  if (!dev || !text) return;
+  if (!dev->cg)
+  {
+    if (dev->bbox) bbox_add_text(dev->bbox, text, ctm, 0.0f);
+    return;
+  }
   cg_draw_text(dev->cg, text, ctm, color, alpha, 0, NULL);
 }
 
@@ -1105,8 +1213,13 @@ void fz_stroke_text(fz_context *ctx, fz_device *dev, fz_text *text,
                     fz_color_params params)
 {
   (void)ctx; (void)cs; (void)params;
-  if (!dev || !dev->cg || !text || !stroke) return;
+  if (!dev || !text || !stroke) return;
   if (stroke->linewidth <= 0.0f) return;
+  if (!dev->cg)
+  {
+    if (dev->bbox) bbox_add_text(dev->bbox, text, ctm, stroke->linewidth);
+    return;
+  }
   cg_draw_text(dev->cg, text, ctm, color, alpha, 1, stroke);
 }
 
@@ -1131,7 +1244,23 @@ void fz_fill_image(fz_context *ctx, fz_device *dev, fz_image *image,
 {
   CGContextRef cg;
   (void)ctx; (void)params;
-  if (!dev || !dev->cg || !image || !image->cg_image) return;
+  if (!dev || !image || !image->cg_image) return;
+  if (!dev->cg)
+  {
+    if (dev->bbox)
+    {
+      float xs[4] = {0.0f, 1.0f, 0.0f, 1.0f};
+      float ys[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+      int k;
+      for (k = 0; k < 4; ++k)
+      {
+        float x = ctm.a * xs[k] + ctm.c * ys[k] + ctm.e;
+        float y = ctm.b * xs[k] + ctm.d * ys[k] + ctm.f;
+        bbox_add_point(dev->bbox, x, y);
+      }
+    }
+    return;
+  }
   cg = dev->cg;
   CGContextSaveGState(cg);
   CGContextConcatCTM(cg, cg_affine(ctm));

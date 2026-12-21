@@ -2533,3 +2533,40 @@ engine runs on a test document.  All 25 regression checks still pass.
   ("Idle: wait before compiling an isolated edit." / "Typing: pause required
   after rapid edits.") and provides tooltips on the debounce combo boxes.
   The idle/typing defaults remain 0.05 s / 0.35 s, user-configurable 0-5 s.
+
+### Step 63 - Mid-document delay analysis, toolbar, crop to content, gutter bar
+
+**Mid-document edit analysis (25-page `exercices.tex`).**  Accumulating
+headless edits at byte 36806 (inside the math body) roll back to the
+checkpoint at trace 360 and replay pages 13-25; pages 1-12 (60 KB of 123 KB
+XDV) are retained.  Steady VM timings: 7.2 s with periodic snapshot creation
+during replay, 5.6 s with snapshot creation disabled (the same test binary
+with a temporary policy switch), so checkpoint forks are ~1.6 s of the cost
+on Puma.  On the PowerBook the same suffix takes ~25 s (end edits replay < 1
+page: 1.29 s).  The remaining cost is XeTeX executing 13 pages of the
+document; TeX page breaking/counters/macros are stateful forward, so a
+checkpoint *after* the edit cannot be reused and no snapshot density removes
+the suffix execution.  Normal TeXpresso uses the same rollback/replay model;
+sub-second mid-doc latency on modern hardware comes from faster TeX
+execution, not from avoiding the suffix.  Cutting this on a G4 would require
+a different incremental typesetter or unsound page-level reuse.
+
+**UI work in this pass:**
+- **Native Aqua toolbar**: Recompile, Previous, Next, SyncTeX (red target /
+  grey when off), Crop, and a Zoom popup (Fit/50/75/100/125/150/200%).
+  Icons are drawn programmatically, labels appear under each item, and
+  toolbar space items add padding; View menu gained Crop to Content
+  (Cmd+Shift+C) and Enable SyncTeX (Cmd+Shift+Y).  SyncTeX disabled skips
+  lazy SyncTeX fetches and hides the gutter marker; re-enabling recompiles.
+- **Crop to content**: the MuPDF shim gained a bounds-only `fz_device`
+  (`fz_new_bbox_device`) that tracks path and glyph outline bounds without
+  drawing; `aqx_xdv_page_content_bbox()` exposes per-page content bounds.
+  The preview worker caches the bbox per page and fits/renders the padded
+  content box (capped at 6x zoom) when Crop is on.  Crop state is persisted.
+- **Center divider**: replaced NSSplitView pinstripes with a 9 px graphite
+  bar (subtle edge lines, no texture).  The SyncTeX marker moved to this
+  fixed divider as a bright red-orange triangle with a light outline, so it
+  stays visible when zoomed or cropped; the in-margin triangle was removed.
+- **Settings layout**: explanations sit above a dedicated centered Close
+  button row; opening Settings focuses the Close button so Return closes
+  when nothing else is focused.  Confirmed with Return key on the VM.

@@ -248,6 +248,7 @@ fz_rect fz_make_rect(float x0, float y0, float x1, float y1);
 
 /* Device lifetime and CoreGraphics bridge. */
 fz_device *fz_new_cg_device(fz_context *ctx, void *cg_context);
+fz_device *fz_new_bbox_device(fz_context *ctx, float *bbox);
 fz_device *fz_keep_device(fz_context *ctx, fz_device *dev);
 void fz_drop_device(fz_context *ctx, fz_device *dev);
 

@@ -238,6 +238,27 @@ int aqx_xdv_page_size(aqx_xdv *doc, int page, float *width, float *height,
   return 1;
 }
 
+int aqx_xdv_page_content_bbox(aqx_xdv *doc, int page,
+                              float *x0, float *y0, float *x1, float *y1)
+{
+  float bb[4];
+  fz_device *dev;
+  if (!doc || !doc->dvi || !doc->ctx) return 0;
+  if (page < 0 || page >= aqx_xdv_page_count(doc)) return 0;
+  bb[0] = 1e30f; bb[1] = 1e30f;
+  bb[2] = -1e30f; bb[3] = -1e30f;
+  dev = fz_new_bbox_device(doc->ctx, bb);
+  if (!dev) return 0;
+  incdvi_render_page(doc->ctx, doc->dvi, doc->buf, page, dev);
+  fz_drop_device(doc->ctx, dev);
+  if (bb[0] > bb[2] || bb[1] > bb[3]) return 0;
+  if (x0) *x0 = bb[0];
+  if (y0) *y0 = bb[1];
+  if (x1) *x1 = bb[2];
+  if (y1) *y1 = bb[3];
+  return 1;
+}
+
 int aqx_xdv_render_page_region(aqx_xdv *doc, int page, float zoom,
                                float x0, float y0, float x1, float y1,
                                aqx_page_bitmap *bmp)

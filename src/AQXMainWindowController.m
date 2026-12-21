@@ -48,6 +48,79 @@ static BOOL aqx_format_cache_ready(void)
         [base stringByAppendingPathComponent:@"format/texlive-xelatex.ini.deps"]];
 }
 
+/* Center splitter drawn as a plain graphite bar; carries the fixed red
+   SyncTeX marker so it stays visible when the page is zoomed or cropped. */
+@interface AQXSplitView : NSSplitView
+{
+    float markerY;
+    BOOL markerVisible;
+}
+- (void)setMarkerVisible:(BOOL)visible y:(float)y;
+@end
+@implementation AQXSplitView
+- (float)dividerThickness
+{
+    return 9.0f;
+}
+- (void)drawDividerInRect:(NSRect)rect
+{
+    float cy;
+    NSColor *base = [NSColor colorWithCalibratedWhite:0.22f alpha:1.0f];
+    NSColor *edge = [NSColor colorWithCalibratedWhite:0.13f alpha:1.0f];
+    [base set];
+    NSRectFill(rect);
+    [edge set];
+    NSRectFill(NSMakeRect(rect.origin.x, rect.origin.y, 1.0f,
+                          rect.size.height));
+    NSRectFill(NSMakeRect(rect.origin.x + rect.size.width - 1.0f,
+                          rect.origin.y, 1.0f, rect.size.height));
+    if (!markerVisible) return;
+    cy = markerY;
+    if (cy < rect.origin.y + 6.0f) cy = rect.origin.y + 6.0f;
+    if (cy > rect.origin.y + rect.size.height - 6.0f)
+        cy = rect.origin.y + rect.size.height - 6.0f;
+    {
+        NSBezierPath *tri = [NSBezierPath bezierPath];
+        [tri moveToPoint:NSMakePoint(rect.origin.x + 1.0f, cy - 6.0f)];
+        [tri lineToPoint:NSMakePoint(rect.origin.x + rect.size.width - 1.0f,
+                                     cy)];
+        [tri lineToPoint:NSMakePoint(rect.origin.x + 1.0f, cy + 6.0f)];
+        [tri closePath];
+        [[NSColor colorWithCalibratedRed:1.0f green:0.28f blue:0.14f
+                                   alpha:1.0f] set];
+        [tri fill];
+        [[NSColor colorWithCalibratedWhite:1.0f alpha:0.75f] set];
+        [tri setLineWidth:1.0f];
+        [tri stroke];
+    }
+}
+- (NSRect)markerStripAtY:(float)y
+{
+    NSArray *subs = [self subviews];
+    float x0 = 0.0f, x1 = 0.0f;
+    if ([subs count] >= 2) {
+        NSRect a = [[subs objectAtIndex:0] frame];
+        NSRect b = [[subs objectAtIndex:1] frame];
+        x0 = NSMaxX(a);
+        x1 = NSMinX(b);
+        if (x1 < x0) { float t = x0; x0 = x1; x1 = t; }
+        if (x1 - x0 < 2.0f) { x0 -= 5.0f; x1 += 5.0f; }
+    }
+    return NSMakeRect(x0 - 1.0f, y - 8.0f, x1 - x0 + 2.0f, 16.0f);
+}
+- (void)setMarkerVisible:(BOOL)visible y:(float)y
+{
+    float oldY = markerY;
+    BOOL was = markerVisible;
+    if (visible == markerVisible && (!visible || fabs(y - markerY) < 0.5f))
+        return;
+    markerVisible = visible;
+    markerY = y;
+    if (was) [self setNeedsDisplayInRect:[self markerStripAtY:oldY]];
+    if (visible) [self setNeedsDisplayInRect:[self markerStripAtY:y]];
+}
+@end
+
 @interface AQXCompileJob : NSObject
 {
 @public
@@ -56,6 +129,7 @@ static BOOL aqx_format_cache_ready(void)
     NSString *engine;
     NSString *texmf;
     unsigned long editSerial;
+    BOOL wantSync;
 }
 - (id)initWithPath:(NSString *)p sourceText:(NSString *)s
              engine:(NSString *)e texmf:(NSString *)t;
@@ -241,6 +315,9 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)selectLine:(int)line;
 - (void)cycleErrorBy:(int)delta;
 - (void)applyFormattedString:(NSString *)formatted fromString:(NSString *)src;
+- (void)buildToolbar;
+- (void)updateToolbarState;
+- (void)zoomPresetSelected:(id)sender;
 @end
 
 static void aqx_line_col_for_location(NSString *str, unsigned int loc,
@@ -378,6 +455,126 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     return arr;
 }
 
+
+static NSImage *aqx_toolbar_icon(int kind, BOOL active)
+{
+    NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(22.0f, 22.0f)];
+    NSColor *ink = active
+        ? [NSColor colorWithCalibratedRed:0.16f green:0.36f blue:0.62f alpha:1.0f]
+        : [NSColor colorWithCalibratedRed:0.30f green:0.34f blue:0.40f alpha:1.0f];
+    NSColor *soft = [NSColor colorWithCalibratedRed:0.42f green:0.55f blue:0.72f alpha:0.55f];
+    NSBezierPath *p;
+    if (!img) return nil;
+    [img lockFocus];
+    switch (kind) {
+        case 0: /* recompile: circular arrow */
+        {
+            NSBezierPath *arc = [NSBezierPath bezierPath];
+            [arc appendBezierPathWithArcWithCenter:NSMakePoint(11.0f, 11.0f)
+                                            radius:7.0f
+                                        startAngle:35.0f
+                                          endAngle:315.0f
+                                         clockwise:NO];
+            [arc setLineWidth:2.4f];
+            [ink set];
+            [arc stroke];
+            p = [NSBezierPath bezierPath];
+            [p moveToPoint:NSMakePoint(3.2f, 15.5f)];
+            [p lineToPoint:NSMakePoint(9.4f, 17.2f)];
+            [p lineToPoint:NSMakePoint(5.0f, 20.5f)];
+            [p closePath];
+            [p fill];
+            break;
+        }
+        case 1: /* previous page */
+        case 2: /* next page */
+        {
+            BOOL left = (kind == 1);
+            p = [NSBezierPath bezierPath];
+            if (left) {
+                [p moveToPoint:NSMakePoint(4.0f, 11.0f)];
+                [p lineToPoint:NSMakePoint(12.0f, 18.0f)];
+                [p lineToPoint:NSMakePoint(12.0f, 14.0f)];
+                [p lineToPoint:NSMakePoint(18.0f, 14.0f)];
+                [p lineToPoint:NSMakePoint(18.0f, 8.0f)];
+                [p lineToPoint:NSMakePoint(12.0f, 8.0f)];
+                [p lineToPoint:NSMakePoint(12.0f, 4.0f)];
+            } else {
+                [p moveToPoint:NSMakePoint(18.0f, 11.0f)];
+                [p lineToPoint:NSMakePoint(10.0f, 18.0f)];
+                [p lineToPoint:NSMakePoint(10.0f, 14.0f)];
+                [p lineToPoint:NSMakePoint(4.0f, 14.0f)];
+                [p lineToPoint:NSMakePoint(4.0f, 8.0f)];
+                [p lineToPoint:NSMakePoint(10.0f, 8.0f)];
+                [p lineToPoint:NSMakePoint(10.0f, 4.0f)];
+            }
+            [p closePath];
+            [ink set];
+            [p fill];
+            [[NSColor colorWithCalibratedWhite:1.0f alpha:0.45f] set];
+            [NSBezierPath strokeLineFromPoint:NSMakePoint(left ? 6.0f : 16.0f, 10.5f)
+                                      toPoint:NSMakePoint(left ? 16.0f : 6.0f, 10.5f)];
+            break;
+        }
+        case 3: /* SyncTeX target */
+        {
+            NSColor *c = active
+                ? [NSColor colorWithCalibratedRed:0.80f green:0.14f blue:0.14f alpha:1.0f]
+                : [NSColor colorWithCalibratedWhite:0.58f alpha:1.0f];
+            p = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(4.0f, 4.0f, 14.0f, 14.0f)];
+            [p setLineWidth:2.0f];
+            [c set];
+            [p stroke];
+            p = [NSBezierPath bezierPath];
+            [p moveToPoint:NSMakePoint(11.0f, 1.5f)];
+            [p lineToPoint:NSMakePoint(11.0f, 7.0f)];
+            [p moveToPoint:NSMakePoint(11.0f, 15.0f)];
+            [p lineToPoint:NSMakePoint(11.0f, 20.5f)];
+            [p moveToPoint:NSMakePoint(1.5f, 11.0f)];
+            [p lineToPoint:NSMakePoint(7.0f, 11.0f)];
+            [p moveToPoint:NSMakePoint(15.0f, 11.0f)];
+            [p lineToPoint:NSMakePoint(20.5f, 11.0f)];
+            [p setLineWidth:1.8f];
+            [p stroke];
+            p = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(9.0f, 9.0f, 4.0f, 4.0f)];
+            [c set];
+            [p fill];
+            break;
+        }
+        case 4: /* Crop to content */
+        {
+            float m = 4.0f, len = 5.0f;
+            p = [NSBezierPath bezierPath];
+            [p moveToPoint:NSMakePoint(m, m + len)];
+            [p lineToPoint:NSMakePoint(m, m)];
+            [p lineToPoint:NSMakePoint(m + len, m)];
+            [p moveToPoint:NSMakePoint(22.0f - m - len, m)];
+            [p lineToPoint:NSMakePoint(22.0f - m, m)];
+            [p lineToPoint:NSMakePoint(22.0f - m, m + len)];
+            [p moveToPoint:NSMakePoint(m, 22.0f - m - len)];
+            [p lineToPoint:NSMakePoint(m, 22.0f - m)];
+            [p lineToPoint:NSMakePoint(m + len, 22.0f - m)];
+            [p moveToPoint:NSMakePoint(22.0f - m - len, 22.0f - m)];
+            [p lineToPoint:NSMakePoint(22.0f - m, 22.0f - m)];
+            [p lineToPoint:NSMakePoint(22.0f - m, 22.0f - m - len)];
+            [p setLineWidth:2.2f];
+            [ink set];
+            [p stroke];
+            if (active) {
+                NSRect r = NSMakeRect(7.5f, 7.5f, 7.0f, 7.0f);
+                [soft set];
+                [[NSBezierPath bezierPathWithRect:r] fill];
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    [img unlockFocus];
+    return [img autorelease];
+}
+
+
 @implementation AQXMainWindowController
 
 - (id)initWithEnginePath:(NSString *)engine texmfRoot:(NSString *)texmf
@@ -408,6 +605,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
                     (float)AQX_TYPING_DEBOUNCE_SECONDS;
             if (v < 0.0f || v > 5.0f) v = (float)AQX_TYPING_DEBOUNCE_SECONDS;
             typingDebounceSeconds = v;
+        }
+        {
+            id sv = [ud objectForKey:@"AQXSyncTeXEnabled"];
+            synctexEnabled = (sv == nil) ? YES : [ud boolForKey:@"AQXSyncTeXEnabled"];
         }
     }
     enginePath = [engine copy];
@@ -467,6 +668,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [statusText release];
     [editorFontName release];
     if (compileJob) { [compileJob release]; compileJob = nil; }
+    [zoomPopup release];
+    [toolbar release];
     [compileLock release];
     [compileDoneLock release];
     [super dealloc];
@@ -479,7 +682,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [window setContentView:content];
     [content release];
 
-    splitView = [[NSSplitView alloc] initWithFrame:NSMakeRect(0, 22, 980, 658)];
+    splitView = [[AQXSplitView alloc] initWithFrame:NSMakeRect(0, 22, 980, 658)];
     [splitView setVertical:YES];
     [splitView setIsPaneSplitter:YES];
 
@@ -527,6 +730,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     previewView = [[AQXPreviewView alloc] initWithFrame:NSMakeRect(391, 0, 589, 658)];
     [previewView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [previewView setDelegate:self];
+    [previewView setCropToContent:
+        [[NSUserDefaults standardUserDefaults] boolForKey:@"AQXPreviewCropToContent"]];
 
     [splitView addSubview:editorScroll];
     [splitView addSubview:previewView];
@@ -545,6 +750,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [statusField setStringValue:@"Ready"];
     [statusBar addSubview:statusField];
     [content addSubview:statusBar];
+    [self buildToolbar];
 }
 
 - (void)layoutViews
@@ -717,6 +923,15 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     }
     if (a == @selector(setIndentWidth8:)) {
         [item setState:(indentWidth == 8 ? NSOnState : NSOffState)];
+        return YES;
+    }
+    if (a == @selector(toggleCropToContent:)) {
+        [item setState:((previewView && [previewView cropToContent]) ?
+                        NSOnState : NSOffState)];
+        return YES;
+    }
+    if (a == @selector(toggleSyncTeX:)) {
+        [item setState:(synctexEnabled ? NSOnState : NSOffState)];
         return YES;
     }
     return YES;
@@ -910,6 +1125,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     job = [[AQXCompileJob alloc] initWithPath:filePath sourceText:source
                                        engine:enginePath texmf:texmfRoot];
     job->editSerial = editSerial;
+    job->wantSync = synctexEnabled;
     compiling = YES;
     needsRecompile = NO;
     awaitingPreviewStatus = NO;
@@ -1006,7 +1222,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
                         waitUntilDone:NO];
     [out release];
 
-    if (compiledOk && editSerial == job->editSerial) {
+    if (job->wantSync && compiledOk && editSerial == job->editSerial) {
         aqx_compile_result sr;
         memset(&sr, 0, sizeof(sr));
         if (aqx_compile_fetch_synctex([job->engine UTF8String], cgPath, cgPath,
@@ -1042,6 +1258,18 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     [self setStatus:[NSString stringWithFormat:
         @"Building TeX format cache (first run; may take several minutes)... %.1f s",
         aqx_now_seconds() - formatWaitStart]];
+}
+
+- (void)previewViewDidUpdateMarker:(AQXPreviewView *)view
+{
+    float y;
+    if (!splitView) return;
+    if ([view getMarkerScreenY:&y]) {
+        NSPoint pt = [view convertPoint:NSMakePoint(0.0f, y) toView:splitView];
+        [(AQXSplitView *)splitView setMarkerVisible:YES y:pt.y];
+    } else {
+        [(AQXSplitView *)splitView setMarkerVisible:NO y:0.0f];
+    }
 }
 
 - (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error
@@ -1136,6 +1364,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)synctexReady:(AQXSyncOutcome *)so
 {
+    if (!synctexEnabled) return;
     if (loading || compiling || needsRecompile || debounceTimer) return;
     if (syncTimer) {
         [syncTimer invalidate];
@@ -1220,6 +1449,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)scheduleSyncPreview
 {
+    if (!synctexEnabled) return;
     if (!syncState || syncStateStale || !previewView) return;
     /* While a compile (or the pending edit debounce) is under way the
        compile result will position the preview; do not render stale XDV. */
@@ -1245,6 +1475,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     int line, page;
     float x = 0.0f, y = 0.0f;
     NSString *name;
+    if (!synctexEnabled) return;
     if (!syncState || syncStateStale || !previewView || !textView ||
         !filePath) return;
     if (loading) return;
@@ -1589,6 +1820,173 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         return;
     }
     [self applyFormattedString:formatted fromString:src];
+}
+
+/* ------------------------------ toolbar -------------------------------- */
+
+- (void)buildToolbar
+{
+    toolbar = [[NSToolbar alloc] initWithIdentifier:@"AQXMainToolbar"];
+    [toolbar setDelegate:self];
+    [toolbar setDisplayMode:NSToolbarDisplayModeIconAndLabel];
+    [toolbar setAllowsUserCustomization:NO];
+    [toolbar setAutosavesConfiguration:NO];
+    [window setToolbar:toolbar];
+    [self updateToolbarState];
+}
+
+- (void)updateToolbarState
+{
+    if (syncToolbarItem) {
+        [syncToolbarItem setImage:aqx_toolbar_icon(3, synctexEnabled)];
+        [syncToolbarItem setToolTip:(synctexEnabled ?
+            @"SyncTeX is on (click to disable)" :
+            @"SyncTeX is off (click to enable)")];
+    }
+    if (cropToolbarItem) {
+        BOOL crop = previewView && [previewView cropToContent];
+        [cropToolbarItem setImage:aqx_toolbar_icon(4, crop)];
+        [cropToolbarItem setToolTip:(crop ?
+            @"Cropped to content (click to fit page)" :
+            @"Crop page to content")];
+    }
+}
+
+- (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)tbar
+{
+    (void)tbar;
+    return [NSArray arrayWithObjects:
+        @"AQXRecompile", @"AQXPrev", @"AQXNext", @"AQXSync", @"AQXCrop",
+        @"AQXZoom", NSToolbarSpaceItemIdentifier,
+        NSToolbarFlexibleSpaceItemIdentifier, nil];
+}
+
+- (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)tbar
+{
+    (void)tbar;
+    return [NSArray arrayWithObjects:
+        @"AQXRecompile", NSToolbarSpaceItemIdentifier,
+        @"AQXPrev", NSToolbarSpaceItemIdentifier,
+        @"AQXNext", NSToolbarSpaceItemIdentifier,
+        @"AQXSync", NSToolbarSpaceItemIdentifier,
+        @"AQXCrop", NSToolbarSpaceItemIdentifier,
+        @"AQXZoom", nil];
+}
+
+- (NSToolbarItem *)toolbar:(NSToolbar *)tbar
+      itemForItemIdentifier:(NSString *)ident
+  willBeInsertedIntoToolbar:(BOOL)flag
+{
+    NSToolbarItem *it;
+    (void)tbar;
+    (void)flag;
+    it = [[[NSToolbarItem alloc] initWithItemIdentifier:ident] autorelease];
+    [it setPaletteLabel:ident];
+    [it setTarget:self];
+    if ([ident isEqualToString:@"AQXRecompile"]) {
+        [it setLabel:@"Recompile"];
+        [it setToolTip:@"Recompile preview (⌘B)"];
+        [it setImage:aqx_toolbar_icon(0, NO)];
+        [it setAction:@selector(compileDocument:)];
+    } else if ([ident isEqualToString:@"AQXPrev"]) {
+        [it setLabel:@"Previous"];
+        [it setToolTip:@"Previous page"];
+        [it setImage:aqx_toolbar_icon(1, NO)];
+        [it setAction:@selector(previousPage:)];
+    } else if ([ident isEqualToString:@"AQXNext"]) {
+        [it setLabel:@"Next"];
+        [it setToolTip:@"Next page"];
+        [it setImage:aqx_toolbar_icon(2, NO)];
+        [it setAction:@selector(nextPage:)];
+    } else if ([ident isEqualToString:@"AQXSync"]) {
+        [it setLabel:@"SyncTeX"];
+        [it setImage:aqx_toolbar_icon(3, synctexEnabled)];
+        [it setAction:@selector(toggleSyncTeX:)];
+        syncToolbarItem = it;
+    } else if ([ident isEqualToString:@"AQXCrop"]) {
+        [it setLabel:@"Crop"];
+        [it setImage:aqx_toolbar_icon(4, NO)];
+        [it setAction:@selector(toggleCropToContent:)];
+        cropToolbarItem = it;
+    } else if ([ident isEqualToString:@"AQXZoom"]) {
+        zoomPopup = [[NSPopUpButton alloc]
+            initWithFrame:NSMakeRect(0.0f, 0.0f, 82.0f, 24.0f)
+                   pullsDown:NO];
+        [zoomPopup addItemsWithTitles:[NSArray arrayWithObjects:
+            @"Fit", @"50%", @"75%", @"100%", @"125%", @"150%", @"200%", nil]];
+        [zoomPopup setFont:[NSFont systemFontOfSize:11.0f]];
+        [zoomPopup setTarget:self];
+        [zoomPopup setAction:@selector(zoomPresetSelected:)];
+        [it setLabel:@"Zoom"];
+        [it setPaletteLabel:@"Zoom"];
+        [it setToolTip:@"Zoom preset"];
+        [it setView:zoomPopup];
+        [it setMinSize:NSMakeSize(82.0f, 24.0f)];
+        [it setMaxSize:NSMakeSize(96.0f, 26.0f)];
+    }
+    return it;
+}
+
+- (BOOL)validateToolbarItem:(NSToolbarItem *)item
+{
+    (void)item;
+    return YES;
+}
+
+- (void)zoomPresetSelected:(id)sender
+{
+    NSString *title;
+    (void)sender;
+    if (!zoomPopup || !previewView) return;
+    title = [zoomPopup titleOfSelectedItem];
+    if (!title) return;
+    if ([title isEqualToString:@"Fit"]) {
+        [previewView zoomToFit];
+        [self setStatus:@"Zoom: fit page"];
+    } else {
+        float pct = [title floatValue];
+        if (pct > 1.0f) {
+            [previewView setZoomFactor:pct / 100.0f];
+            [self setStatus:[NSString stringWithFormat:@"Zoom: %d%%",
+                                                      (int)pct]];
+        }
+    }
+    [self updateToolbarState];
+}
+
+- (void)toggleCropToContent:(id)sender
+{
+    BOOL flag;
+    (void)sender;
+    if (!previewView) return;
+    flag = ![previewView cropToContent];
+    [previewView setCropToContent:flag];
+    [[NSUserDefaults standardUserDefaults] setBool:flag
+                                            forKey:@"AQXPreviewCropToContent"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    [self updateToolbarState];
+    [self setStatus:flag ? @"Cropped to content" : @"Fit page"];
+}
+
+- (void)toggleSyncTeX:(id)sender
+{
+    (void)sender;
+    synctexEnabled = !synctexEnabled;
+    [[NSUserDefaults standardUserDefaults] setBool:synctexEnabled
+                                            forKey:@"AQXSyncTeXEnabled"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    if (!synctexEnabled) {
+        if (syncTimer) { [syncTimer invalidate]; syncTimer = nil; }
+        if (syncState) {
+            aqx_sync_free((aqx_sync *)syncState);
+            syncState = NULL;
+        }
+        syncStateStale = YES;
+        [previewView clearMarker];
+    }
+    [self updateToolbarState];
+    [self setStatus:synctexEnabled ? @"SyncTeX on" : @"SyncTeX off"];
+    if (synctexEnabled) [self compileDocument:nil];
 }
 
 @end

@@ -16,6 +16,7 @@
 
 @protocol AQXPreviewViewDelegate
 - (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error;
+- (void)previewViewDidUpdateMarker:(AQXPreviewView *)view;
 @end
 
 @interface AQXPreviewView : NSView
@@ -23,7 +24,11 @@
     /* Display state, owned by the main thread. */
     aqx_page_bitmap bitmap;
     void *image;
-    NSRect markerDirtyRect;
+    BOOL cropToContent;
+    float viewBoxX0;
+    float viewBoxY0;
+    float viewBoxX1;
+    float viewBoxY1;
     int pageIndex;
     int pageCount;
     float pageWidth;
@@ -61,6 +66,7 @@
     NSPoint sharedTarget;
     float sharedZoom;
     BOOL sharedFit;
+    BOOL sharedCrop;
     float sharedPanX;
     float sharedPanY;
     float sharedBoundsW;
@@ -88,6 +94,12 @@
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)zoomToFit;
+- (void)setZoomFactor:(float)z;
+- (void)setCropToContent:(BOOL)flag;
+- (BOOL)cropToContent;
+- (void)clearMarker;
+/* Marker y in the preview view's coordinate system. */
+- (BOOL)getMarkerScreenY:(float *)outY;
 
 @end
 

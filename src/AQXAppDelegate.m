@@ -146,6 +146,10 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     addItem(viewMenu, @"Zoom In", @selector(zoomIn:), @"=", c, cmd);
     addItem(viewMenu, @"Zoom Out", @selector(zoomOut:), @"-", c, cmd);
     addItem(viewMenu, @"Zoom to Fit", @selector(zoomToFit:), @"0", c, cmd);
+    addItem(viewMenu, @"Crop to Content", @selector(toggleCropToContent:), @"c",
+            c, cmdShift);
+    addItem(viewMenu, @"Enable SyncTeX", @selector(toggleSyncTeX:), @"y",
+            c, cmdShift);
 
     viewItem = [[NSMenuItem alloc] initWithTitle:@"View" action:NULL
                                   keyEquivalent:@""];

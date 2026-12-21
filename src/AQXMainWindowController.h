@@ -63,6 +63,11 @@
     id compileJob;
     BOOL compileWorkerStarted;
     BOOL compileStop;
+    NSToolbar *toolbar;
+    NSToolbarItem *syncToolbarItem;
+    NSToolbarItem *cropToolbarItem;
+    NSPopUpButton *zoomPopup;
+    BOOL synctexEnabled;
 }
 
 - (id)initWithEnginePath:(NSString *)engine texmfRoot:(NSString *)texmf;
@@ -92,6 +97,8 @@
 - (void)zoomIn:(id)sender;
 - (void)zoomOut:(id)sender;
 - (void)zoomToFit:(id)sender;
+- (void)toggleCropToContent:(id)sender;
+- (void)toggleSyncTeX:(id)sender;
 
 @end
 

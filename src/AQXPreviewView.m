@@ -30,6 +30,7 @@
     aqx_page_bitmap bitmap;
     BOOL hasTarget;
     NSPoint target;
+    float boxX0, boxY0, boxX1, boxY1;
 }
 @end
 
@@ -48,6 +49,7 @@
 - (void)stopWorker;
 - (void)stopWorkerLocked;
 - (void)applyResult:(AQXPreviewResult *)res;
+- (void)updateMarkerOverlay;
 - (void)releaseImage;
 @end
 
@@ -65,6 +67,8 @@
         pageHeight = 0.0f;
         zoom = 1.0f;
         fitToWindow = YES;
+        cropToContent = NO;
+        viewBoxX0 = viewBoxY0 = viewBoxX1 = viewBoxY1 = 0.0f;
         panX = panY = 0.0f;
         imageRect = NSZeroRect;
         pageRect = NSZeroRect;
@@ -92,10 +96,9 @@
         sharedTarget = NSZeroPoint;
         sharedZoom = 1.0f;
         sharedFit = YES;
+        sharedCrop = NO;
         sharedPanX = sharedPanY = 0.0f;
         sharedBoundsW = sharedBoundsH = 0.0f;
-
-        markerDirtyRect = NSZeroRect;
 
         workerStarted = YES;
         [NSThread detachNewThreadSelector:@selector(workerMain:)
@@ -171,6 +174,7 @@
     sharedTarget = pt;
     sharedZoom = zoom;
     sharedFit = fitToWindow;
+    sharedCrop = cropToContent;
     sharedPanX = panX;
     sharedPanY = panY;
     sharedBoundsW = (float)b.width;
@@ -260,6 +264,7 @@
     sharedTarget = pt;
     sharedZoom = zoom;
     sharedFit = fitToWindow;
+    sharedCrop = cropToContent;
     sharedPanX = panX;
     sharedPanY = panY;
     sharedBoundsW = (float)[self bounds].size.width;
@@ -287,6 +292,7 @@
     pageCount = 0;
     pageWidth = 0.0f;
     pageHeight = 0.0f;
+    viewBoxX0 = viewBoxY0 = viewBoxX1 = viewBoxY1 = 0.0f;
     zoom = 1.0f;
     fitToWindow = YES;
     panX = panY = 0.0f;
@@ -299,24 +305,60 @@
     [self setNeedsDisplay:YES];
 }
 
+- (BOOL)getMarkerScreenY:(float *)outY
+{
+    float frac, my, bh;
+    if (!markerVisible || markerPage != pageIndex) return NO;
+    if (pageRect.size.height <= 0.0f) return NO;
+    if (viewBoxY1 <= viewBoxY0) return NO;
+    frac = (markerPoint.y - viewBoxY0) / (viewBoxY1 - viewBoxY0);
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    my = pageRect.origin.y + pageRect.size.height * (1.0f - frac);
+    bh = [self bounds].size.height;
+    if (my < 0.0f) my = 0.0f;
+    if (my > bh) my = bh;
+    if (outY) *outY = my;
+    return YES;
+}
+
 - (void)updateMarkerOverlay
 {
-    float my;
-    NSRect newRect = NSZeroRect;
-    if (markerVisible && markerPage == pageIndex &&
-        pageWidth > 0.0f && pageHeight > 0.0f &&
-        pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
-        my = pageRect.origin.y + pageRect.size.height -
-             (markerPoint.y / pageHeight) * pageRect.size.height;
-        newRect = NSMakeRect(pageRect.origin.x - 12.0f, my - 8.0f,
-                             12.0f, 16.0f);
-    }
-    if (!NSEqualRects(markerDirtyRect, newRect)) {
-        NSRect dirty = NSUnionRect(markerDirtyRect, newRect);
-        markerDirtyRect = newRect;
-        dirty = NSInsetRect(dirty, -2.0f, -2.0f);
-        [self setNeedsDisplayInRect:dirty];
-    }
+    id d = delegate;
+    if (d && [d respondsToSelector:@selector(previewViewDidUpdateMarker:)])
+        [(id<AQXPreviewViewDelegate>)d previewViewDidUpdateMarker:self];
+}
+
+- (void)clearMarker
+{
+    markerVisible = NO;
+    markerPage = -1;
+    [self updateMarkerOverlay];
+}
+
+- (void)setCropToContent:(BOOL)flag
+{
+    if (cropToContent == flag) return;
+    cropToContent = flag;
+    if (flag) { fitToWindow = YES; zoom = 1.0f; }
+    panX = panY = 0.0f;
+    if (hasDocument) [self invalidateRender];
+}
+
+- (BOOL)cropToContent
+{
+    return cropToContent;
+}
+
+- (void)setZoomFactor:(float)z
+{
+    if (z < 0.05f) z = 0.05f;
+    if (z > 10.0f) z = 10.0f;
+    zoom = z;
+    fitToWindow = NO;
+    cropToContent = NO;
+    panX = panY = 0.0f;
+    if (hasDocument) [self invalidateRender];
 }
 
 - (int)pageCount
@@ -379,9 +421,12 @@
         return;
     }
     {
-        float vx = pageRect.origin.x + (pt.x / pageWidth) * pageRect.size.width;
+        float fbx = (viewBoxX1 > viewBoxX0) ? (viewBoxX1 - viewBoxX0) : pageWidth;
+        float fby = (viewBoxY1 > viewBoxY0) ? (viewBoxY1 - viewBoxY0) : pageHeight;
+        float vx = pageRect.origin.x +
+                   ((pt.x - viewBoxX0) / fbx) * pageRect.size.width;
         float vy = pageRect.origin.y + pageRect.size.height -
-                   (pt.y / pageHeight) * pageRect.size.height;
+                   ((pt.y - viewBoxY0) / fby) * pageRect.size.height;
         float margin = 16.0f;
         if (vx < margin || vx > b.size.width - margin ||
             vy < margin || vy > b.size.height - margin) {
@@ -418,6 +463,7 @@
     float cur = fitToWindow ? [self fitZoom] : zoom;
     zoom = cur * 1.25f;
     fitToWindow = NO;
+    cropToContent = NO;
     panX = panY = 0.0f;
     [self invalidateRender];
 }
@@ -428,6 +474,7 @@
     zoom = cur / 1.25f;
     if (zoom < 0.15f) zoom = 0.15f;
     fitToWindow = NO;
+    cropToContent = NO;
     panX = panY = 0.0f;
     [self invalidateRender];
 }
@@ -435,6 +482,7 @@
 - (void)zoomToFit
 {
     fitToWindow = YES;
+    cropToContent = NO;
     panX = panY = 0.0f;
     [self invalidateRender];
 }
@@ -457,6 +505,10 @@
     pageIndex = res->pageIndex;
     pageWidth = res->pageWidth;
     pageHeight = res->pageHeight;
+    viewBoxX0 = res->boxX0;
+    viewBoxY0 = res->boxY0;
+    viewBoxX1 = res->boxX1;
+    viewBoxY1 = res->boxY1;
     panX = res->panX;
     panY = res->panY;
     if (res->ok && res->pageCount > 0) {
@@ -529,6 +581,9 @@
     aqx_xdv *doc = NULL;
     unsigned long long loadedGen = 0;
     BOOL hasLoaded = NO;
+    float cachedBox[4];
+    int cachedBoxPage = -1;
+    BOOL cachedBoxValid = NO;
 
     (void)unused;
     AQXLowerCurrentThreadPriority();
@@ -541,7 +596,7 @@
         NSString *root;
         int reqPage;
         float reqZoom, reqPanX, reqPanY, bw, bh;
-        BOOL reqFit, reqHasTarget, stop, skip;
+        BOOL reqFit, reqCrop, reqHasTarget, stop, skip;
         NSPoint reqTarget;
         AQXPreviewResult *res;
 
@@ -561,6 +616,7 @@
         reqTarget = sharedTarget;
         reqZoom = sharedZoom;
         reqFit = sharedFit;
+        reqCrop = sharedCrop;
         reqPanX = sharedPanX;
         reqPanY = sharedPanY;
         bw = sharedBoundsW;
@@ -581,6 +637,8 @@
             if (!doc && bytes && len > 0)
                 doc = aqx_xdv_open(bytes, len, root ? [root UTF8String] : "");
             loadedGen = gen;
+            cachedBoxValid = NO;
+            cachedBoxPage = -1;
             hasLoaded = YES;
         }
 
@@ -635,22 +693,60 @@
                 float vx0, vy0, vx1, vy1;
                 float px0, py0, px1, py1;
                 int ix0, iy0, ix1, iy1;
+                float bx0, by0, bx1, by1, ew, eh;
 
                 if (bW < 1.0f) bW = 1.0f;
                 if (bH < 1.0f) bH = 1.0f;
+                bx0 = 0.0f; by0 = 0.0f; bx1 = pwpt; by1 = phpt;
                 res->pageWidth = pwpt;
                 res->pageHeight = phpt;
+                if (reqCrop) {
+                    if (!cachedBoxValid || cachedBoxPage != page) {
+                        if (aqx_xdv_page_content_bbox(doc, page,
+                                &cachedBox[0], &cachedBox[1],
+                                &cachedBox[2], &cachedBox[3])) {
+                            cachedBoxValid = YES;
+                        } else {
+                            cachedBoxValid = NO;
+                        }
+                        cachedBoxPage = page;
+                    }
+                    if (cachedBoxValid) {
+                        float pad = 12.0f;
+                        float cx0 = cachedBox[0] - pad;
+                        float cy0 = cachedBox[1] - pad;
+                        float cx1 = cachedBox[2] + pad;
+                        float cy1 = cachedBox[3] + pad;
+                        if (cx0 < 0.0f) cx0 = 0.0f;
+                        if (cy0 < 0.0f) cy0 = 0.0f;
+                        if (cx1 > pwpt) cx1 = pwpt;
+                        if (cy1 > phpt) cy1 = phpt;
+                        if (cx1 - cx0 > 1.0f && cy1 - cy0 > 1.0f) {
+                            bx0 = cx0; by0 = cy0;
+                            bx1 = cx1; by1 = cy1;
+                        }
+                    }
+                }
+                res->boxX0 = bx0;
+                res->boxY0 = by0;
+                res->boxX1 = bx1;
+                res->boxY1 = by1;
+                ew = bx1 - bx0;
+                eh = by1 - by0;
+                if (ew <= 0.0f) ew = pwpt;
+                if (eh <= 0.0f) eh = phpt;
                 if (reqFit) {
-                    float fw = (bW - 24.0f) / pwpt;
-                    float fh = (bH - 24.0f) / phpt;
+                    float fw = (bW - 24.0f) / ew;
+                    float fh = (bH - 24.0f) / eh;
                     dz = fw < fh ? fw : fh;
                     if (dz < 0.1f) dz = 0.1f;
+                    if (reqCrop && dz > 6.0f) dz = 6.0f;
                 } else {
                     dz = reqZoom;
                     if (dz < 0.05f) dz = 0.05f;
                 }
-                pw = pwpt * dz;
-                ph = phpt * dz;
+                pw = ew * dz;
+                ph = eh * dz;
                 if (pw <= bW) {
                     pan_x = 0.0f;
                 } else {
@@ -669,8 +765,12 @@
                 cy = (bH - ph) * 0.5f;
                 if (reqHasTarget) {
                     float tx, ty, margin = 16.0f;
-                    float fx = pwpt > 0.0f ? reqTarget.x / pwpt : 0.0f;
-                    float fy = phpt > 0.0f ? reqTarget.y / phpt : 0.0f;
+                    float fx = ew > 0.0f ? (reqTarget.x - bx0) / ew : 0.0f;
+                    float fy = eh > 0.0f ? (reqTarget.y - by0) / eh : 0.0f;
+                    if (fx < 0.0f) fx = 0.0f;
+                    if (fx > 1.0f) fx = 1.0f;
+                    if (fy < 0.0f) fy = 0.0f;
+                    if (fy > 1.0f) fy = 1.0f;
                     tx = cx + pan_x + fx * pw;
                     ty = cy + pan_y + (1.0f - fy) * ph;
                     if (tx < margin || tx > bW - margin ||
@@ -719,14 +819,14 @@
                     if (ix1 > (int)bW) ix1 = (int)bW;
                     if (iy1 > (int)bH) iy1 = (int)bH;
                     if (ix1 > ix0 && iy1 > iy0) {
-                        px0 = (ix0 - x) / dz;
-                        px1 = (ix1 - x) / dz;
-                        py0 = (y + ph - iy1) / dz;
-                        py1 = (y + ph - iy0) / dz;
-                        if (px0 < 0.0f) px0 = 0.0f;
-                        if (py0 < 0.0f) py0 = 0.0f;
-                        if (px1 > pwpt) px1 = pwpt;
-                        if (py1 > phpt) py1 = phpt;
+                        px0 = bx0 + (ix0 - x) / dz;
+                        px1 = bx0 + (ix1 - x) / dz;
+                        py0 = by0 + (y + ph - iy1) / dz;
+                        py1 = by0 + (y + ph - iy0) / dz;
+                        if (px0 < bx0) px0 = bx0;
+                        if (py0 < by0) py0 = by0;
+                        if (px1 > bx1) px1 = bx1;
+                        if (py1 > by1) py1 = by1;
                         if (px1 > px0 && py1 > py0 &&
                             aqx_xdv_render_page_region(doc, page, dz,
                                                        px0, py0, px1, py1,
@@ -802,19 +902,6 @@
                                               imageRect.size.height),
                                (CGImageRef)image);
         }
-    }
-    if (markerVisible && markerPage == pageIndex &&
-        pageWidth > 0.0f && pageHeight > 0.0f &&
-        pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
-        float my = pageRect.origin.y + pageRect.size.height -
-                   (markerPoint.y / pageHeight) * pageRect.size.height;
-        /* Small triangle in the left margin, pointing at the target line. */
-        CGContextSetRGBFillColor(cg, 0.85f, 0.10f, 0.10f, 0.85f);
-        CGContextMoveToPoint(cg, pageRect.origin.x - 10.0f, my - 4.0f);
-        CGContextAddLineToPoint(cg, pageRect.origin.x - 10.0f, my + 4.0f);
-        CGContextAddLineToPoint(cg, pageRect.origin.x - 3.0f, my);
-        CGContextClosePath(cg);
-        CGContextFillPath(cg);
     }
     CGContextRestoreGState(cg);
 }
