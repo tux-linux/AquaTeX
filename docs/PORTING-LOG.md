@@ -3154,3 +3154,24 @@ a different incremental typesetter or unsound page-level reuse.
   - `vendor/texpresso/UPSTREAM.md`: headless frontend pieces now compiled,
     AquaTeX-specific engine/SyncTeX/process-group modifications; removed the
     stale "frontend not ported" statement.
+
+### Step 82 - Preserve texmf timestamps across packaging to avoid format-cache rebuilds
+
+- Symptom: after reinstalling a newly packaged Tiger app, a tiny untitled
+  document showed `Compiling...` with `texpresso-xetex` at ~90% CPU for about
+  95 s; screenshot showed this was `bootstrap_format` rebuilding
+  `~/.cache/texpresso/format` (`texlive-xelatex.ini.deps` had been truncated
+  to 0 bytes and `.fmt` was regenerated at 22,348,120 bytes).  Once done,
+  `Preview ready (1.84 s)` appeared and editing worked.
+- Cause: `package-ppc-app.sh` used `cp -R`/`cp` without preserving source
+  mtimes when embedding `texmf`/the engine in the app bundle, and
+  `deploy-ppc.sh`/`build-current.sh` used `cp -R` when installing the app.
+  TeX Live's `.deps` validation compares every TeX file's mtime, so each
+  reinstall made the cache stale and forced a one-minute format rebuild.
+- Fix: use `cp -Rp`/`cp -p` in `scripts/package-ppc-app.sh`,
+  `scripts/deploy-ppc.sh` and `scripts/build-current.sh` so stable texmf
+  timestamps survive packaging/install and the format cache remains valid
+  across rebuilds.
+- Note: the first deploy after this change may still rebuild the cache once
+  because the installed bundle's old mtimes change to the preserved source
+  mtimes; subsequent deploys keep the same mtimes.

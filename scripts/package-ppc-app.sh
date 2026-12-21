@@ -47,8 +47,8 @@ esac
 RES=$APP/Contents/Resources
 rm -rf "$RES/texmf" "$RES/texpresso-xetex" "$RES/cache"
 
-cp -R "$TEXMF" "$RES/texmf"
-cp "$ENGINE" "$RES/texpresso-xetex"
+cp -Rp "$TEXMF" "$RES/texmf"
+cp -p "$ENGINE" "$RES/texpresso-xetex"
 chmod 755 "$RES/texpresso-xetex"
 
 # Do not ship Finder metadata, AppleDouble files, or tar AppleDouble headers.

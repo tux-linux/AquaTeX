@@ -38,7 +38,7 @@ mkdir -p "$(dirname "$DEST")"
 if [ -n "$AQX_APP_DEST" ] && [ -d "$DEST" ]; then
     rm -rf "$DEST"
 fi
-cp -R "$ROOT/build/AquaTeX.app" "$DEST"
+cp -Rp "$ROOT/build/AquaTeX.app" "$DEST"
 echo "Installed $DEST"
 
 if [ "$FRESH" = 1 ]; then

@@ -154,7 +154,7 @@ ln -s "\$ASSET_DIR/toolchain" /tmp/aqx-prefix
 
 if [ "$NEED_ENGINE" = "1" ]; then
     echo "-- installing engine --"
-    cp /tmp/aquatex-deploy-engine "\$ASSET_DIR/builds/texpresso-xetex-2026-12-19"
+    cp -p /tmp/aquatex-deploy-engine "\$ASSET_DIR/builds/texpresso-xetex-2026-12-19"
     chmod 755 "\$ASSET_DIR/builds/texpresso-xetex-2026-12-19"
     rm -f /tmp/aquatex-deploy-engine
 fi
@@ -200,7 +200,7 @@ tail -3 /tmp/aquatex-package.log
 echo "-- installing to \$APP_DIR/AquaTeX.app --"
 mkdir -p "\$APP_DIR"
 rm -rf "\$APP_DIR/AquaTeX.app"
-cp -R "\$SRC_DIR/build/AquaTeX.app" "\$APP_DIR/AquaTeX.app"
+cp -Rp "\$SRC_DIR/build/AquaTeX.app" "\$APP_DIR/AquaTeX.app"
 if [ -x /Developer/Tools/SetFile ]; then
     /Developer/Tools/SetFile -a B -t APPL -c '????' "\$APP_DIR/AquaTeX.app"
     /Developer/Tools/SetFile -a B -t APPL -c '????' "\$SRC_DIR/build/AquaTeX.app"
