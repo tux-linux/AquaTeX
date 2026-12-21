@@ -3071,3 +3071,6 @@ a different incremental typesetter or unsound page-level reuse.
     With an edited/dirty document, Cmd+Q still shows the Save / Don't Save /
     Cancel sheet first; clicking Don't Save during an active slow compile
     exits immediately and kills the engine processes.
+  - AquaTerm after the `5f8638c` modifications: `tests/vt_test.c` passes
+    (`ALL TESTS PASSED`) and the standalone AquaTerm 10.1 `build.sh 10.1`
+    still builds `AquaTerm.app`.
