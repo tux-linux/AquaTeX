@@ -13,13 +13,21 @@
    first keystroke after a thinking pause. */
 #define AQX_SLOW_COMPILE_SECONDS 0.9f
 
+/* Keystrokes closer than this belong to the same typing session even across
+   short thinking pauses; the delay then scales with the observed key gap. */
+#define AQX_TYPING_SESSION_GAP_SECONDS 2.0f
+#define AQX_TYPING_DELAY_CAP_SECONDS 1.0f
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 float aqx_effective_compile_delay(int typing_burst, float idle_seconds,
                                   float typing_seconds,
-                                  float last_compile_seconds);
+                                  float last_compile_seconds,
+                                  float last_edit_gap_seconds);
+float aqx_typing_delay_for_gap(float typing_seconds,
+                               float last_edit_gap_seconds);
 int aqx_engine_child_nice_value(void);
 
 #ifdef __cplusplus

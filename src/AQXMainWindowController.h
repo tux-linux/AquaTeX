@@ -66,6 +66,7 @@
     float typingDebounceSeconds;
     float completionDelaySeconds;
     float errorPanelHeight;
+    float lastEditGapSeconds;
     BOOL typingBurst;
     NSString *pendingIndexPath;
     void *syncState; /* aqx_sync *, rebuilt after each successful compile */

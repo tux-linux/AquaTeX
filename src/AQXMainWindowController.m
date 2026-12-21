@@ -334,6 +334,7 @@ static NSCursor *aqx_resize_cursor(BOOL upDown)
     NSData *xdv;
     aqx_sync *sync;
     float texScale;
+    unsigned long editSerial;
     NSArray *errors;
     NSString *message;
     NSString *log;
@@ -1907,7 +1908,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     elapsed = aqx_now_seconds() - lastEditTime;
     base = (double)aqx_effective_compile_delay(typingBurst ? 1 : 0,
                                 idleDebounceSeconds, typingDebounceSeconds,
-                                (float)lastCompileDurationSeconds);
+                                (float)lastCompileDurationSeconds,
+                                lastEditGapSeconds);
     delay = base - elapsed;
     if (delay < 0.01) delay = 0.01;
     debounceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
@@ -1940,7 +1942,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     elapsed = aqx_now_seconds() - lastEditTime;
     target = (double)aqx_effective_compile_delay(typingBurst ? 1 : 0,
                                 idleDebounceSeconds, typingDebounceSeconds,
-                                (float)lastCompileDurationSeconds);
+                                (float)lastCompileDurationSeconds,
+                                lastEditGapSeconds);
     if (elapsed < target - 0.005) {
         wait = target - elapsed;
         if (wait < 0.01) wait = 0.01;
@@ -1989,6 +1992,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         debounceTimer = nil;
     }
     typingBurst = NO;
+    lastEditGapSeconds = 0.0f;
     lastEditTime = aqx_now_seconds();
     [self requestCompile];
 }
@@ -2079,6 +2083,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
                          [job->texmf UTF8String], &r);
     out->exitCode = r.exit_code;
     out->texScale = r.tex_scale;
+    out->editSerial = job->editSerial;
     if (rc == 0 && r.ok && r.xdv && r.xdv_len > 0) {
         out->ok = YES;
         compiledOk = YES;
@@ -2238,52 +2243,65 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     compiling = NO;
     lastCompileDurationSeconds = aqx_now_seconds() - compileStartTime;
     if (lastCompileDurationSeconds < 0.0) lastCompileDurationSeconds = 0.0;
-    [texLog release];
-    texLog = [(outcome->log ? outcome->log : @"") copy];
-    if (errorPanel) [errorPanel setLog:texLog];
     if (syncTimer) { [syncTimer invalidate]; syncTimer = nil; }
     if (syncState) {
         aqx_sync_free((aqx_sync *)syncState);
         syncState = NULL;
     }
     syncStateStale = YES;
-    if (outcome->ok) {
-        NSArray *errs = outcome->errors ? outcome->errors :
-                                            [NSArray array];
-        BOOL queued;
-        int wantPage;
-        if ([errs count] > 0)
-            [self setErrors:errs];
-        else
-            [self clearErrors];
-        wantPage = [previewView pageNumber] - 1;
-        if (wantPage < 0) wantPage = 0;
-        queued = [previewView loadXdv:
-                    (const unsigned char *)[outcome->xdv bytes]
-                                length:(size_t)[outcome->xdv length]
-                             texmfRoot:[texmfRoot UTF8String]
-                                  page:wantPage
-                             hasTarget:NO
-                                target:NSZeroPoint];
-        if (queued) {
-            awaitingPreviewStatus = YES;
-            if (!needsRecompile) [self setStatus:@"Rendering preview..."];
-        } else {
+    {
+        BOOL stale = (livePreviewEnabled && outcome->editSerial != editSerial);
+        if (stale) {
+            /* Stale result while the user kept typing: do not flash an old
+               preview/error list or redraw the preview under the keyboard. A
+               follow-up compile for the latest edit is queued below. */
             awaitingPreviewStatus = NO;
-            [self setStatus:@"Could not parse generated XDV"];
+            needsRecompile = YES;
+            if (!statusText || ![statusText isEqualToString:@"Compiling..."])
+                [self setStatus:@"Compiling..."];
+        } else {
+        [texLog release];
+        texLog = [(outcome->log ? outcome->log : @"") copy];
+        if (errorPanel) [errorPanel setLog:texLog];
+        if (outcome->ok) {
+            NSArray *errs = outcome->errors ? outcome->errors :
+                                                [NSArray array];
+            BOOL queued;
+            int wantPage;
+            if ([errs count] > 0)
+                [self setErrors:errs];
+            else
+                [self clearErrors];
+            wantPage = [previewView pageNumber] - 1;
+            if (wantPage < 0) wantPage = 0;
+            queued = [previewView loadXdv:
+                        (const unsigned char *)[outcome->xdv bytes]
+                                    length:(size_t)[outcome->xdv length]
+                                 texmfRoot:[texmfRoot UTF8String]
+                                      page:wantPage
+                                 hasTarget:NO
+                                    target:NSZeroPoint];
+            if (queued) {
+                awaitingPreviewStatus = YES;
+                if (!needsRecompile) [self setStatus:@"Rendering preview..."];
+            } else {
+                awaitingPreviewStatus = NO;
+                [self setStatus:@"Could not parse generated XDV"];
+            }
+        } else {
+            NSString *m = outcome->message ? outcome->message : @"Compile failed";
+            NSArray *errs = outcome->errors ? outcome->errors : [NSArray array];
+            awaitingPreviewStatus = NO;
+            secs = aqx_now_seconds() - compileStartTime;
+            if (secs < 0.0) secs = 0.0;
+            [self setErrors:errs];
+            if ([errs count] > 1)
+                [self setStatus:[NSString stringWithFormat:@"%@ (%d errors, %.1f s)",
+                                                           m, (int)[errs count], secs]];
+            else
+                [self setStatus:[NSString stringWithFormat:@"%@ (%.1f s)", m, secs]];
         }
-    } else {
-        NSString *m = outcome->message ? outcome->message : @"Compile failed";
-        NSArray *errs = outcome->errors ? outcome->errors : [NSArray array];
-        awaitingPreviewStatus = NO;
-        secs = aqx_now_seconds() - compileStartTime;
-        if (secs < 0.0) secs = 0.0;
-        [self setErrors:errs];
-        if ([errs count] > 1)
-            [self setStatus:[NSString stringWithFormat:@"%@ (%d errors, %.1f s)",
-                                                       m, (int)[errs count], secs]];
-        else
-            [self setStatus:[NSString stringWithFormat:@"%@ (%.1f s)", m, secs]];
+        }
     }
     if (needsRecompile) {
         needsRecompile = NO;
@@ -2292,7 +2310,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         } else {
             double target = (double)aqx_effective_compile_delay(
                 typingBurst ? 1 : 0, idleDebounceSeconds, typingDebounceSeconds,
-                (float)lastCompileDurationSeconds);
+                (float)lastCompileDurationSeconds,
+                lastEditGapSeconds);
             if (aqx_now_seconds() - lastEditTime < target - 0.005) {
                 /* If the user is still typing, wait for the edit debounce
                    before starting the follow-up compile so a slow warm
@@ -2340,12 +2359,15 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     dirty = YES;
     {
         double now = aqx_now_seconds();
-        double gap = typingDebounceSeconds > AQX_TYPING_GAP_SECONDS ?
-                     typingDebounceSeconds : AQX_TYPING_GAP_SECONDS;
-        if (lastEditTime > 0.0 && now - lastEditTime < gap)
+        double gap = lastEditTime > 0.0 ? now - lastEditTime : 0.0;
+        if (lastEditTime > 0.0 &&
+            gap < (double)AQX_TYPING_SESSION_GAP_SECONDS) {
             typingBurst = YES;
-        else
+            lastEditGapSeconds = (float)gap;
+        } else {
             typingBurst = NO;
+            lastEditGapSeconds = 0.0f;
+        }
         lastEditTime = now;
     }
     if (!wasDirty) [self updateTitle];
@@ -2472,6 +2494,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self updateEditorScrollerVisibility];
     [self noteRecentFile:path];
     lastCompileDurationSeconds = 0.0;
+    lastEditGapSeconds = 0.0f;
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [path copy];
     typingBurst = NO;
@@ -2521,6 +2544,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     if (pendingIndexPath) [pendingIndexPath release];
     pendingIndexPath = [filePath copy];
     lastCompileDurationSeconds = 0.0;
+    lastEditGapSeconds = 0.0f;
     [self setStatus:@"New document"];
     [window makeFirstResponder:textView];
 }

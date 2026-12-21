@@ -2889,3 +2889,27 @@ a different incremental typesetter or unsound page-level reuse.
   auto-detection as `build.sh`.  Plain `sh build.sh 10.1` and plain
   `sh tests/run_tests.sh` now both succeed on the VM; total **39** checks pass.
   Verified spawned `texpresso-xetex` processes report `NI=15` on the VM.
+
+### Step 74 - Math/align* typing cadence and stale compile-result suppression
+
+- **Root cause for math typing lag**: typing LaTeX math has short thinking
+  pauses (>0.4 s) between symbols/commands.  The old typing-burst test reset
+  after 0.4 s, so the next key used the 0.05 s idle delay, launched a warm
+  compile, and the following symbol arrived while the compile/painter was
+  busy; repeating pauses kept compiling back-to-back while live preview was
+  on.  Plain prose had tighter key spacing and mostly avoided this.
+- **Adaptive typing cadence**: `AQX_TYPING_SESSION_GAP_SECONDS` is now 2.0 s
+  and the typing delay scales with the last edit gap
+  (`aqx_typing_delay_for_gap`: `max(typing_delay, 1.5 * gap)`, capped at
+  1.0 s).  Math typing with 0.4-0.6 s pauses therefore waits ~0.6-0.9 s
+  before compiling instead of firing 0.05 s after a pause; fast prose keeps
+  the configured typing delay, and isolated edits after >2 s still use the
+  fast idle delay on fast documents.
+- **Stale results suppressed**: `AQXCompileOutcome` records the job's
+  `editSerial`; if the user kept typing while a compile was running,
+  `compileFinished` skips swapping in the stale XDV/log/error list and
+  queues the latest compile instead of flashing old previews under the
+  keyboard.  SyncTeX state is invalidated on every finish as before.
+- **Policy tests**: `tests/test_policy.c` extended to 12 checks (gap scaling,
+  cap, fast-typing base delay, slow compile threshold, nice policy); total
+  **42** checks pass on the VM.  Verified build and plain `run_tests.sh`.
