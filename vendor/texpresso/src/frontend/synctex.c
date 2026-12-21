@@ -843,6 +843,177 @@ int synctex_page_line_position(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
   return 1;
 }
 
+static int synctex_doc_tag_matches(fz_context *ctx, synctex_t *stx,
+                                   fz_buffer *buf, int tag,
+                                   const char *base, int base_len)
+{
+  const char *fname = NULL;
+  int flen = get_input(buf, stx, tag - 1, &fname);
+  return flen >= base_len &&
+         memcmp(fname + flen - base_len, base, base_len) == 0 &&
+         (flen == base_len ||
+          fname[flen - base_len - 1] == '/' ||
+          fname[flen - base_len - 1] == '\\');
+}
+
+int synctex_page_line_next(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                           unsigned page, const char *doc_name, int line,
+                           int *out_line, int *out_x, int *out_y, int *out_column)
+{
+  int bop, eop;
+  const uint8_t *ptr, *end;
+  struct record r;
+  const char *base = doc_name;
+  size_t base_len;
+  int found_exact = 0, exact_x = 0, exact_y = 0, exact_col = 0, exact_line = 0;
+  int found_next = 0, next_x = 0, next_y = 0, next_col = 0, next_line = 0;
+  int chosen_line, chosen_x, chosen_y, chosen_col;
+
+  if (!stx || !buf || !doc_name || line <= 0 ||
+      page >= (unsigned)synctex_page_count(stx))
+    return 0;
+  {
+    const char *slash = strrchr(doc_name, '/');
+    if (slash) base = slash + 1;
+  }
+  base_len = strlen(base);
+  synctex_page_offset(ctx, stx, page, &bop, &eop);
+  if (bop < 0 || eop < bop || (size_t)eop > buf->len)
+    return 0;
+  ptr = &buf->data[bop];
+  end = &buf->data[eop];
+  for (;;)
+  {
+    const uint8_t *next;
+    if (ptr >= end) break;
+    next = parse_line(ptr, &r);
+    if (!next) break;
+    ptr = next;
+    if ((r.kind == STEX_CURRENT || r.kind == STEX_KERN ||
+         r.kind == STEX_GLUE || r.kind == STEX_MATH) &&
+        r.link.tag > 0 && r.link.line > 0)
+    {
+      if (!synctex_doc_tag_matches(ctx, stx, buf, r.link.tag, base, base_len))
+        continue;
+      if (r.link.line == line)
+      {
+        if (!found_exact || r.point.y < exact_y)
+        {
+          found_exact = 1;
+          exact_x = r.point.x;
+          exact_y = r.point.y;
+          exact_col = r.link.column;
+          exact_line = r.link.line;
+        }
+      }
+      else if (r.link.line > line)
+      {
+        if (!found_next || r.link.line < next_line ||
+            (r.link.line == next_line && r.point.y < next_y))
+        {
+          found_next = 1;
+          next_x = r.point.x;
+          next_y = r.point.y;
+          next_col = r.link.column;
+          next_line = r.link.line;
+        }
+      }
+    }
+  }
+  if (found_exact)
+  {
+    chosen_line = exact_line;
+    chosen_x = exact_x;
+    chosen_y = exact_y;
+    chosen_col = exact_col;
+  }
+  else if (found_next)
+  {
+    chosen_line = next_line;
+    chosen_x = next_x;
+    chosen_y = next_y;
+    chosen_col = next_col;
+  }
+  else
+    return 0;
+  if (out_line) *out_line = chosen_line;
+  if (out_x) *out_x = chosen_x;
+  if (out_y) *out_y = chosen_y;
+  if (out_column) *out_column = chosen_col;
+  return 1;
+}
+
+int synctex_page_line_row_positions(fz_context *ctx, synctex_t *stx,
+                                    fz_buffer *buf, unsigned page,
+                                    const char *doc_name, int line,
+                                    int *out_xs, int *out_ys, int max_rows)
+{
+  int bop, eop, pass, count = 0, min_x = 0, have_min = 0;
+  const uint8_t *ptr, *end;
+  struct record r;
+  const char *base = doc_name;
+  size_t base_len;
+
+  if (!stx || !buf || !doc_name || line <= 0 || max_rows <= 0 ||
+      page >= (unsigned)synctex_page_count(stx))
+    return 0;
+  {
+    const char *slash = strrchr(doc_name, '/');
+    if (slash) base = slash + 1;
+  }
+  base_len = strlen(base);
+  synctex_page_offset(ctx, stx, page, &bop, &eop);
+  if (bop < 0 || eop < bop || (size_t)eop > buf->len)
+    return 0;
+
+  for (pass = 0; pass < 2; pass++)
+  {
+    ptr = &buf->data[bop];
+    end = &buf->data[eop];
+    for (;;)
+    {
+      const uint8_t *next;
+      if (ptr >= end) break;
+      next = parse_line(ptr, &r);
+      if (!next) break;
+      ptr = next;
+      if (!((r.kind == STEX_CURRENT || r.kind == STEX_KERN ||
+             r.kind == STEX_GLUE || r.kind == STEX_MATH) &&
+            r.link.tag > 0 && r.link.line == line))
+        continue;
+      if (!synctex_doc_tag_matches(ctx, stx, buf, r.link.tag, base, base_len))
+        continue;
+      if (pass == 0)
+      {
+        if (!have_min || r.point.x < min_x)
+        {
+          have_min = 1;
+          min_x = r.point.x;
+        }
+      }
+      else if (r.point.x <= min_x + 1024)
+      {
+        int i, y = r.point.y;
+        for (i = 0; i < count; i++)
+          if (out_ys[i] == y) break;
+        if (i < count) continue;
+        if (count >= max_rows) continue;
+        i = count;
+        while (i > 0 && out_ys[i - 1] > y)
+        {
+          out_ys[i] = out_ys[i - 1];
+          if (out_xs) out_xs[i] = out_xs[i - 1];
+          i--;
+        }
+        out_ys[i] = y;
+        if (out_xs) out_xs[i] = r.point.x;
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
 int synctex_inverse_search(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
                            unsigned page, int x, int y,
                            const char **path, int *path_len,

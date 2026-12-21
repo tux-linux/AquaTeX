@@ -2437,7 +2437,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     NSRange sel;
     int line, page;
     float x = 0.0f, y = 0.0f;
-    NSString *name;
+    NSString *name, *source;
+    const char *src;
+    size_t srcLen;
     if (!synctexEnabled) return;
     if (!syncState || syncStateStale || !previewView || !textView ||
         !filePath) return;
@@ -2447,8 +2449,11 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     name = [filePath lastPathComponent];
     page = [previewView pageNumber] - 1;
     if (page < 0) page = 0;
-    if (aqx_sync_forward((aqx_sync *)syncState, [name UTF8String], line,
-                         page, &page, &x, &y))
+    source = [textView string];
+    src = source ? [source UTF8String] : NULL;
+    srcLen = src ? strlen(src) : 0;
+    if (aqx_sync_forward_source((aqx_sync *)syncState, [name UTF8String],
+                                src, srcLen, line, page, &page, &x, &y))
         [previewView showPage:page atPagePoint:NSMakePoint(x, y)];
 }
 

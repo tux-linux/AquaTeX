@@ -85,6 +85,209 @@ int aqx_sync_forward(aqx_sync *s, const char *path, int line,
   return 1;
 }
 
+static int aqx_is_display_math_env(const char *name, size_t n)
+{
+  static const char *const envs[] = {
+    "align", "align*", "alignat", "alignat*", "flalign", "flalign*",
+    "gather", "gather*", "multline", "multline*", "equation", "equation*",
+    "displaymath", "eqnarray", "eqnarray*", "math"
+  };
+  size_t i;
+  for (i = 0; i < sizeof(envs) / sizeof(envs[0]); i++)
+  {
+    size_t m = strlen(envs[i]);
+    if (m == n && memcmp(envs[i], name, n) == 0) return 1;
+  }
+  return 0;
+}
+
+static size_t aqx_line_start_offset(const char *src, size_t len, int line)
+{
+  size_t i = 0;
+  int cur = 1;
+  if (line <= 1) return 0;
+  while (i < len && cur < line)
+  {
+    if (src[i] == '\n') cur++;
+    i++;
+  }
+  return i;
+}
+
+static int aqx_line_number_at(const char *src, size_t offset)
+{
+  size_t i;
+  int line = 1;
+  for (i = 0; i < offset; i++)
+    if (src[i] == '\n') line++;
+  return line;
+}
+
+/* Locate the display math environment containing target_line, if any, and
+   compute its 0-based row index from top-level `\\` row separators. */
+static int aqx_source_env_row(const char *src, size_t len, int target_line,
+                              int *out_end_line, int *out_row)
+{
+  size_t i = 0;
+  while (i < len)
+  {
+    unsigned char c = (unsigned char)src[i];
+    if (c == '%')
+    {
+      while (i < len && src[i] != '\n') i++;
+      continue;
+    }
+    if (c == '\\')
+    {
+      if (i + 1 < len && src[i + 1] == '%')
+      {
+        i += 2;
+        continue;
+      }
+      if (i + 7 <= len && memcmp(src + i, "\\begin{", 7) == 0)
+      {
+        size_t name_start = i + 7, name_end = name_start;
+        size_t env_len, k;
+        int begin_line, end_line = -1;
+        size_t end_pos = 0;
+        while (name_end < len && src[name_end] != '}' &&
+               src[name_end] != '\n' && src[name_end] != '\r')
+          name_end++;
+        env_len = name_end - name_start;
+        if (name_end < len && src[name_end] == '}' &&
+            aqx_is_display_math_env(src + name_start, env_len))
+        {
+          begin_line = aqx_line_number_at(src, i);
+          k = name_end + 1;
+          while (k < len)
+          {
+            unsigned char e = (unsigned char)src[k];
+            if (e == '%')
+            {
+              while (k < len && src[k] != '\n') k++;
+              continue;
+            }
+            if (e == '\\' && k + 1 < len && src[k + 1] == '%')
+            {
+              k += 2;
+              continue;
+            }
+            if (e == '\\' && k + 6 + env_len + 1 <= len &&
+                memcmp(src + k, "\\end{", 5) == 0 &&
+                memcmp(src + k + 5, src + name_start, env_len) == 0 &&
+                src[k + 5 + env_len] == '}')
+            {
+              end_pos = k;
+              end_line = aqx_line_number_at(src, k);
+              break;
+            }
+            k++;
+          }
+          if (end_line > begin_line &&
+              target_line > begin_line && target_line < end_line)
+          {
+            size_t stop = aqx_line_start_offset(src, len, target_line);
+            size_t p = name_end + 1;
+            int depth = 0, rows = 0;
+            if (stop > len) stop = len;
+            while (p < stop)
+            {
+              unsigned char q = (unsigned char)src[p];
+              if (q == '%')
+              {
+                while (p < stop && src[p] != '\n') p++;
+                continue;
+              }
+              if (q == '\\')
+              {
+                if (p + 1 < stop && src[p + 1] == '%')
+                {
+                  p += 2;
+                  continue;
+                }
+                if (p + 1 < stop && src[p + 1] == '\\')
+                {
+                  if (depth == 0) rows++;
+                  p += 2;
+                  continue;
+                }
+                p += 2;
+                continue;
+              }
+              if (q == '{') depth++;
+              else if (q == '}' && depth > 0) depth--;
+              p++;
+            }
+            *out_end_line = end_line;
+            *out_row = rows;
+            return 1;
+          }
+          if (end_line > 0)
+          {
+            i = end_pos + 1;
+            continue;
+          }
+        }
+        i = name_end;
+        continue;
+      }
+      if (i + 1 < len && src[i + 1] == '\\')
+      {
+        i += 2;
+        continue;
+      }
+      i += (i + 1 < len) ? 2 : 1;
+      continue;
+    }
+    i++;
+  }
+  return 0;
+}
+
+int aqx_sync_forward_source(aqx_sync *s, const char *path,
+                            const char *source, size_t source_len,
+                            int line, int current_page,
+                            int *page, float *x, float *y)
+{
+  int px = 0, py = 0, col = 0;
+  if (!s || !path || !path[0])
+    return 0;
+  if (source && source_len > 0 && current_page >= 0)
+  {
+    int env_end_line = 0, row = 0;
+    if (aqx_source_env_row(source, source_len, line,
+                           &env_end_line, &row))
+    {
+      int xs[64], ys[64];
+      int n = synctex_page_line_row_positions(s->ctx, s->stx, s->buf,
+                                              (unsigned)current_page, path,
+                                              env_end_line, xs, ys, 64);
+      if (n > 0)
+      {
+        if (row < 0) row = 0;
+        if (row >= n) row = n - 1;
+        if (page) *page = current_page;
+        if (x) *x = (float)xs[row] * s->tex_scale;
+        if (y) *y = (float)ys[row] * s->tex_scale;
+        return 1;
+      }
+    }
+    {
+      int matched = 0;
+      if (synctex_page_line_next(s->ctx, s->stx, s->buf,
+                                 (unsigned)current_page, path, line,
+                                 &matched, &px, &py, &col))
+      {
+        if (page) *page = current_page;
+        if (x) *x = (float)px * s->tex_scale;
+        if (y) *y = (float)py * s->tex_scale;
+        return 1;
+      }
+    }
+  }
+  return aqx_sync_forward(s, path, line, current_page, page, x, y);
+}
+
 int aqx_sync_inverse(aqx_sync *s, int page, float px, float py,
                      char *out_path, size_t out_cap,
                      int *out_line, int *out_column)

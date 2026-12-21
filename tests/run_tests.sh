@@ -103,6 +103,12 @@ echo "CC(test) tests/test_compile_synctex.c"
     $CORE_OBJS "$FTLIB" \
     -framework ApplicationServices -framework CoreFoundation -lm
 
+echo "CC(test) tests/test_sync_align.c"
+"$GCC" $CFLAGS -c "$ROOT/tests/test_sync_align.c" -o "$OUT/test_sync_align.o"
+"$CC" -o "$OUT/test_sync_align" "$OUT/test_sync_align.o" \
+    $CORE_OBJS "$FTLIB" \
+    -framework ApplicationServices -framework CoreFoundation -lm
+
 echo "CC(test) tests/test_policy.c"
 "$GCC" $CFLAGS -c "$ROOT/tests/test_policy.c" -o "$OUT/test_policy.o"
 "$CC" -o "$OUT/test_policy" "$OUT/test_policy.o" "$OUT/core_aqx_policy.o" -lm
@@ -148,6 +154,20 @@ Third page gamma.
 TEX
     echo "== compile/synctex integration test =="
     "$OUT/test_compile_synctex" "$ENGINE" "$TMP/multi.tex" "$TEXMF"
+    cat > "$TMP/align.tex" <<'TEX'
+\documentclass{article}
+\usepackage{amsmath}
+\begin{document}
+\begin{align*}
+a &= b\\
+c &= d\\
+e &= f
+\end{align*}
+trailing text
+\end{document}
+TEX
+    echo "== align SyncTeX source mapping test =="
+    "$OUT/test_sync_align" "$ENGINE" "$TMP/align.tex" "$TEXMF"
     rm -rf "$TMP"
 else
     echo "SKIP compile/synctex integration test: engine/texmf not found"

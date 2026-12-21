@@ -25,6 +25,16 @@ void aqx_sync_free(aqx_sync *s);
 int aqx_sync_forward(aqx_sync *s, const char *path, int line,
                      int current_page, int *page, float *x, float *y);
 
+/* Source-aware forward search.  `source` is the current editor buffer
+   (UTF-8/byte offsets).  Maps display-math rows (align/gather/... whose
+   SyncTeX records all carry the environment end line) to the right visual
+   row, and follows lines after display math whose positions are recorded
+   under the following SyncTeX line. */
+int aqx_sync_forward_source(aqx_sync *s, const char *path,
+                            const char *source, size_t source_len,
+                            int line, int current_page,
+                            int *page, float *x, float *y);
+
 /* Inverse search: source file path/line at page point (page points,
    top-left origin, y downwards).  Returns 1 on match. */
 int aqx_sync_inverse(aqx_sync *s, int page, float px, float py,

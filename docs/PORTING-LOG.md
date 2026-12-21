@@ -2983,3 +2983,40 @@ a different incremental typesetter or unsound page-level reuse.
   document (`/tmp/aquatex-align-test.tex`, 236 bytes) instead of the big
   `exercices.tex`; it opens with the same three-line `align*` for testing
   adding `&` on the integral row.
+
+### Step 77 - Align-aware SyncTeX marker (rows in align/gather and lines after display math)
+
+- **Observed on PowerBook**: cursor on the text line after `\end{align*}`
+  (line 9) still put the red SyncTeX gutter triangle over the align formulas;
+  moving through align rows did not track the individual rendered rows.
+- **Root causes**:
+  - XeTeX + amsmath records every row of `align*`/`align`/`gather*`/
+    `equation*` under the environment end line (`\end{align*}`), with distinct
+    row y positions.  Cursor lines inside the environment therefore all mapped
+    to the first/combined align record, and lines after the environment had no
+    exact SyncTeX line (XeTeX attributes them to the following recorded line).
+  - The existing exact-line lookup skipped every record whose tag/line matched
+    the shipout record.  If the final text line collided with `\end{document}`
+    (e.g., the line after align shifted to line 10), its content records were
+    discarded and fallback picked the previous align record.
+  - Existing forward lookup only compared exact lines and `synctex_find_target`
+    preferred the previous candidate, so a missing line after display math
+    resolved back to the align rows instead of forward to the next line.
+- **Fix**:
+  - Added `synctex_page_line_next()` (exact line on the visible page, otherwise
+    the next recorded line) and `synctex_page_line_row_positions()` (distinct
+    row-start y positions from records at the shared left x of a SyncTeX line).
+  - Added `aqx_sync_forward_source()`: parses the current editor buffer for
+    display-math environments (`align*`, `align`, `gather*`, `equation*`, ...)
+    and top-level `\\` rows so each source row maps to the corresponding visual
+    row; lines after an environment use the next recorded SyncTeX line.
+  - `AQXMainWindowController` now passes the editor UTF-8 source to the
+    source-aware lookup instead of calling the line-only forward search.
+  - New lookups do not apply the broad shipout-line skip, so trailing content
+    on the final source line is not dropped when it shares the shipout line.
+- **Tests**: added `tests/test_sync_align.c` integration checks (rows 1-3 map
+  to distinct increasing y positions; the trailing text line maps below the
+  align block), plus `run_tests.sh` fixture.  Total **63** checks pass on the
+  VM.  Verified in the GUI: cursor on lines 5/6/7 puts the marker on the
+  corresponding align row, and cursor on the trailing text line points at the
+  rendered text rather than the formulas.

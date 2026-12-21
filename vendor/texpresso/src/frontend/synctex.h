@@ -61,4 +61,19 @@ int synctex_page_line_position(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
                                unsigned page, const char *doc_name, int line,
                                int *x, int *y, int *column);
 
+/* Source-aware forward lookup on one page: prefer an exact line match, else
+   the next recorded line (handles XeTeX/amsmath line attribution around
+   display math).  Returns the matched SyncTeX line number in out_line. */
+int synctex_page_line_next(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
+                           unsigned page, const char *doc_name, int line,
+                           int *out_line, int *x, int *y, int *column);
+
+/* Return the row-start positions (top to bottom) recorded for a SyncTeX
+   line.  Used for align/gather environments whose rows all share the
+   environment end line in SyncTeX output. */
+int synctex_page_line_row_positions(fz_context *ctx, synctex_t *stx,
+                                    fz_buffer *buf, unsigned page,
+                                    const char *doc_name, int line,
+                                    int *out_xs, int *out_ys, int max_rows);
+
 #endif // SYNCTEX_H_
