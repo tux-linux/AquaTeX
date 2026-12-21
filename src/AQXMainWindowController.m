@@ -59,7 +59,16 @@ static NSCursor *aqx_resize_cursor(BOOL upDown)
     NSBezierPath *p;
     NSPoint pts[12];
     int i;
+    SEL nativeSel;
     if (*slot) return *slot;
+    /* Prefer AppKit's built-in Puma resize cursors (the same ones
+       NSSplitView uses) when available; otherwise draw a fallback. */
+    nativeSel = upDown ? NSSelectorFromString(@"_verticalResizeCursor")
+                       : NSSelectorFromString(@"_horizontalResizeCursor");
+    if ([NSCursor respondsToSelector:nativeSel]) {
+        *slot = [[NSCursor performSelector:nativeSel] retain];
+        if (*slot) return *slot;
+    }
     img = [[NSImage alloc] initWithSize:NSMakeSize(16.0f, 16.0f)];
     if (!img) return [NSCursor arrowCursor];
     [img lockFocus];

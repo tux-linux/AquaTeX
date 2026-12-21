@@ -2740,10 +2740,12 @@ a different incremental typesetter or unsound page-level reuse.
   lines); dragging resizes the panel between 110 px and the space allowed
   (leaving at least 140 px for the editor/preview), persisted in
   `AQXErrorPanelHeight`.  Window restores that height on launch.
-- **Resize cursors**: Puma has no public resize cursors, so crisp 16 px
-  up/down and left/right double-arrow cursors are generated as NSImages;
-  the horizontal panel splitter and vertical editor/preview splitter both
-  register cursor rects (`resetCursorRects`) and update them on resize.
+- **Resize cursors**: the split bars use AppKit's native Puma resize
+  cursors (`_verticalResizeCursor` for the horizontal panel splitter and
+  `_horizontalResizeCursor` for the vertical editor/preview splitter, the
+  same cursors `NSSplitView` uses).  A drawn fallback remains only if those
+  selectors are unavailable; both splitters register cursor rects and
+  invalidate them on resize.
 - **Vertical splitter style**: matched the horizontal splitter style with
   pinstriped background, edge separator lines, and centered gray grip
   lines.
