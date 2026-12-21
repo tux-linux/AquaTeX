@@ -237,6 +237,9 @@ static NSCursor *aqx_resize_cursor(BOOL upDown)
     [super setFrame:frameRect];
     if ([self window])
         [[self window] invalidateCursorRectsForView:self];
+    /* Tiger may not repaint a view exposed from zero height when the panel
+       is first shown; explicitly mark the divider dirty. */
+    [self setNeedsDisplay:YES];
 }
 - (void)setFrameSize:(NSSize)newSize
 {
@@ -1463,9 +1466,11 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self syncEditorWidth];
     if (errorPanel)
         [errorPanel setFrame:NSMakeRect(0, statusH, b.size.width, panelH)];
-    if (panelDivider)
+    if (panelDivider) {
         [panelDivider setFrame:NSMakeRect(0, statusH + panelH,
                                           b.size.width, dividerH)];
+        [panelDivider setNeedsDisplay:YES];
+    }
     if (statusBar)
         [statusBar setFrame:NSMakeRect(0, 0, b.size.width, statusH)];
     [self layoutStatusBarItems];

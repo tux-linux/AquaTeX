@@ -20,13 +20,35 @@
 - (void)pageViewDidResize:(id)view;
 @end
 
+#ifndef AQX_PUMA
+/* Tiger's NSTopTabsBezelBorder does not visibly frame our custom white page
+   views.  Draw a crisp 1 px border on top of the page contents (without
+   intercepting clicks) so the panel does not look like a gray-to-white seam. */
+@interface AQXPageBorderView : NSView
+@end
+@implementation AQXPageBorderView
+- (BOOL)isOpaque { return NO; }
+- (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
+- (void)drawRect:(NSRect)r
+{
+    (void)r;
+    [[NSColor colorWithCalibratedWhite:0.58f alpha:1.0f] set];
+    NSFrameRect([self bounds]);
+}
+@end
+#endif
+
 @interface AQXTabPageView : NSView
 {
     NSScrollView *trackedScroll;
     id resizeTarget;
+#ifndef AQX_PUMA
+    NSView *tigerBorder;
+#endif
 }
 - (void)setTrackedScroll:(NSScrollView *)sv;
 - (void)setResizeTarget:(id)t;
+- (void)showTigerBorder;
 @end
 
 @implementation AQXTabPageView
@@ -38,9 +60,22 @@
 {
     resizeTarget = t;
 }
+- (void)showTigerBorder
+{
+#ifndef AQX_PUMA
+    if (tigerBorder) return;
+    tigerBorder = [[AQXPageBorderView alloc] initWithFrame:[self bounds]];
+    [tigerBorder setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    [self addSubview:tigerBorder];
+    [tigerBorder release];
+#endif
+}
 - (void)finishResize
 {
     if (trackedScroll) [trackedScroll setFrame:[self bounds]];
+#ifndef AQX_PUMA
+    if (tigerBorder) [tigerBorder setFrame:[self bounds]];
+#endif
     if (resizeTarget &&
         [resizeTarget respondsToSelector:@selector(pageViewDidResize:)])
         [resizeTarget pageViewDidResize:self];
@@ -172,6 +207,7 @@
     if ([errorsPage isKindOfClass:[AQXTabPageView class]]) {
         [(AQXTabPageView *)errorsPage setTrackedScroll:scroll];
         [(AQXTabPageView *)errorsPage setResizeTarget:self];
+        [(AQXTabPageView *)errorsPage showTigerBorder];
     }
     item = [[NSTabViewItem alloc] initWithIdentifier:@"errors"];
     [item setLabel:@"Errors"];
@@ -214,6 +250,7 @@
     if ([logPage isKindOfClass:[AQXTabPageView class]]) {
         [(AQXTabPageView *)logPage setTrackedScroll:logScroll];
         [(AQXTabPageView *)logPage setResizeTarget:self];
+        [(AQXTabPageView *)logPage showTigerBorder];
     }
     item = [[NSTabViewItem alloc] initWithIdentifier:@"log"];
     [item setLabel:@"Build Log"];
@@ -230,6 +267,7 @@
     [terminalPage addSubview:terminal];
     if ([terminalPage isKindOfClass:[AQXTabPageView class]]) {
         [(AQXTabPageView *)terminalPage setResizeTarget:self];
+        [(AQXTabPageView *)terminalPage showTigerBorder];
     }
     item = [[NSTabViewItem alloc] initWithIdentifier:@"terminal"];
     [item setLabel:@"Terminal"];

@@ -1,7 +1,7 @@
 /*
  * AQXEditorTextView.m -- LaTeX editing behaviour on top of NSTextView:
  *   - undoable programmatic edits
- *   - bracket pairing for { }
+ *   - bracket pairing for { }, ( ) and [ ]
  *   - \begin{env} ... \end{env} auto-closing and body indentation
  *   - auto-indent on Return and auto-tab on Tab
  *   - snippet insertion with Tab stops
@@ -765,6 +765,44 @@
             }
             return;
         }
+        if (c == '(' || c == '[') {
+            unichar close = (c == '(') ? ')' : ']';
+            if (sel.length > 0) {
+                NSString *selected = [[self string] substringWithRange:sel];
+                NSString *wrapped = [NSString stringWithFormat:@"%C%@%C",
+                    c, selected, close];
+                [self clearSnippetStops];
+                [self applyReplacementRange:sel withString:wrapped
+                                  selection:NSMakeRange(sel.location + 1,
+                                                        sel.length)
+                               registerUndo:YES];
+            } else {
+                unichar pair[2];
+                NSString *pairStr;
+                pair[0] = c;
+                pair[1] = close;
+                pairStr = [NSString stringWithCharacters:pair length:2];
+                [self clearSnippetStops];
+                [self applyReplacementRange:sel withString:pairStr
+                                  selection:NSMakeRange(sel.location + 1, 0)
+                               registerUndo:YES];
+            }
+            return;
+        }
+        if (c == ')' || c == ']') {
+            NSString *whole = [self string];
+            if (sel.length == 0 && sel.location < oldLen &&
+                [whole characterAtIndex:sel.location] == c)
+            {
+                [self clearSnippetStops];
+                [self setSelectedRange:NSMakeRange(sel.location + 1, 0)];
+                return;
+            }
+            [super insertText:insertString];
+            newLen = [[self string] length];
+            [self adjustStopsForRange:sel delta:(int)newLen - (int)oldLen];
+            return;
+        }
         if (c == '}') {
             NSString *whole = [self string];
             if (sel.length == 0 && [self tryCloseEnvironmentWithBrace])
@@ -808,7 +846,9 @@
     {
         unichar before = [str characterAtIndex:sel.location - 1];
         unichar after = [str characterAtIndex:sel.location];
-        if (before == '{' && after == '}') {
+        if ((before == '{' && after == '}') ||
+            (before == '(' && after == ')') ||
+            (before == '[' && after == ']')) {
             [self clearSnippetStops];
             [self applyReplacementRange:NSMakeRange(sel.location - 1, 2)
                               withString:@""

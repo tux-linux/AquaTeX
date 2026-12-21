@@ -3175,3 +3175,26 @@ a different incremental typesetter or unsound page-level reuse.
 - Note: the first deploy after this change may still rebuild the cache once
   because the installed bundle's old mtimes change to the preserved source
   mtimes; subsequent deploys keep the same mtimes.
+
+### Step 83 - Tiger panel border/divider visibility and parenthesis auto-pairing
+
+- **Tiger-only panel border**: custom white `AQXTabPageView` pages had no visible
+  frame under Tiger's `NSTopTabsBezelBorder`, leaving a gray-to-white seam.
+  Added an `AQXPageBorderView` overlay (`#ifndef AQX_PUMA`) on each panel page
+  (Errors/Build Log/Terminal) drawing a 1 px gray frame on top of contents
+  without intercepting clicks; Puma keeps its previous native border look.
+- **Divider repaint on Tiger**: the horizontal draggable `AQXPanelDividerView`
+  above the panel tabs was exposed from zero height when the panel first
+  opened but not repainted on Tiger, so only the pinstriped background showed
+  and the 6 px divider's edge lines/grab marks were missing. `setFrame:` and
+  `layoutViews` now explicitly `setNeedsDisplay:YES`; verified on Tiger that
+  the toolbar divider and centered grab lines are visible again.
+- **Parenthesis/square-bracket auto-pairing**: `AQXEditorTextView` now handles
+  `(`/`[` like `{`: with no selection it inserts `()`/`[]` with the caret
+  between them; with a selection it wraps the selection; typing the matching
+  close character skips over the auto-inserted one; Backspace deletes an empty
+  auto-paired `()`, `[]` or `{}` together. Verified in the Tiger test app:
+  typing `(x)` produces `(x)` with no duplicate closing parenthesis.
+- Verification: 63 core tests and Puma 10.1 build pass; Tiger 10.4 build
+  succeeds (58,932 KiB app) and the changes were installed to
+  `~/Applications/AquaTeX.app`.
