@@ -112,19 +112,36 @@ if [ "$FORCE_ASSETS" = "1" ] || \
 fi
 echo "upload: source=1 toolchain=$NEED_TOOLCHAIN engine=$NEED_ENGINE texmf=$NEED_TEXMF"
 
+# Old 10.1 sshd/scp can occasionally return success without leaving the file
+# in /tmp.  Verify each upload and fall back to a direct SSH stream if needed.
+upload_file() {
+    src=$1
+    dest=$2
+    label=$3
+    $SCP "$src" "$HOST:$dest" >/dev/null || true
+    if ! $SSH "$HOST" "test -s '$dest'" >/dev/null 2>&1; then
+        echo "== retrying $label upload over ssh =="
+        $SSH "$HOST" "sh -c 'cat > "$dest"'" < "$src" || true
+    fi
+    if ! $SSH "$HOST" "test -s '$dest'" >/dev/null 2>&1; then
+        echo "error: failed to upload $label to $dest" >&2
+        exit 1
+    fi
+}
+
 echo "== uploading source =="
-$SCP "$TMP/aquatex-src.tgz" "$HOST:/tmp/aquatex-deploy-src.tgz" >/dev/null
+upload_file "$TMP/aquatex-src.tgz" /tmp/aquatex-deploy-src.tgz source
 if [ "$NEED_TOOLCHAIN" = "1" ]; then
     echo "== uploading toolchain ($(ls -l "$TOOLCHAIN_TGZ" | awk '{print $5}') bytes) =="
-    $SCP "$TOOLCHAIN_TGZ" "$HOST:/tmp/aquatex-deploy-toolchain.tgz" >/dev/null
+    upload_file "$TOOLCHAIN_TGZ" /tmp/aquatex-deploy-toolchain.tgz toolchain
 fi
 if [ "$NEED_ENGINE" = "1" ]; then
     echo "== uploading engine ($(ls -l "$ENGINE" | awk '{print $5}') bytes) =="
-    $SCP "$ENGINE" "$HOST:/tmp/aquatex-deploy-engine" >/dev/null
+    upload_file "$ENGINE" /tmp/aquatex-deploy-engine engine
 fi
 if [ "$NEED_TEXMF" = "1" ]; then
     echo "== uploading texmf ($(ls -l "$TEXMF_TGZ" | awk '{print $5}') bytes) =="
-    $SCP "$TEXMF_TGZ" "$HOST:/tmp/aquatex-deploy-texmf.tgz" >/dev/null
+    upload_file "$TEXMF_TGZ" /tmp/aquatex-deploy-texmf.tgz texmf
 fi
 
 echo "== remote extract, build, package, install =="
@@ -172,9 +189,17 @@ if [ "$NEED_TEXMF" = "1" ]; then
 fi
 
 echo "-- extracting source to \$SRC_DIR --"
+if [ ! -s /tmp/aquatex-deploy-src.tgz ]; then
+    echo "error: source archive missing on target (/tmp/aquatex-deploy-src.tgz)" >&2
+    exit 1
+fi
+if ! tar tzf /tmp/aquatex-deploy-src.tgz >/dev/null 2>&1; then
+    echo "error: source archive is corrupt on target (/tmp/aquatex-deploy-src.tgz)" >&2
+    exit 1
+fi
 rm -rf "\$SRC_DIR"
 mkdir -p "\$SRC_DIR"
-tar xzf /tmp/aquatex-deploy-src.tgz -C "\$SRC_DIR"
+tar xzf /tmp/aquatex-deploy-src.tgz -C "\$SRC_DIR" || exit 1
 rm -f /tmp/aquatex-deploy-src.tgz
 
 cd "\$SRC_DIR"
