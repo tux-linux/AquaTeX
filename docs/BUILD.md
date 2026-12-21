@@ -66,17 +66,17 @@ scp puma:~/Development/aqx/builds/texpresso-xetex-2026-12-19 \
 
 ```sh
 AQX_SSH_PASS=password \
-sh scripts/deploy-puma.sh user@host
+sh scripts/deploy-ppc.sh user@host
 ```
 
 Examples (tested):
 
 ```sh
 # G3 iMac, Mac OS X 10.1
-AQX_SSH_PASS=abcde sh scripts/deploy-puma.sh nicolas@192.168.1.62
+AQX_SSH_PASS=abcde sh scripts/deploy-ppc.sh nicolas@192.168.1.62
 
 # PowerBook G4, Mac OS X 10.4.11 (password "a")
-AQX_SSH_PASS=a sh scripts/deploy-puma.sh nicolas@192.168.1.32
+AQX_SSH_PASS=a sh scripts/deploy-ppc.sh nicolas@192.168.1.32
 ```
 
 The script:
@@ -91,7 +91,7 @@ The script:
    `~/Development/aqx/texmf/`, and source to `~/Development/AquaTeX/`;
 5. detects the remote OS from `uname -r` and runs `build.sh 10.1` on Puma or
    `build.sh 10.4` on Tiger with `AQX_TOOLCHAIN`/`AQX_GNUPREFIX` set;
-6. runs `scripts/package-puma-app.sh` to embed the engine and texmf;
+6. runs `scripts/package-ppc-app.sh` to embed the engine and texmf;
 7. installs the app to `~/Applications/AquaTeX.app`.
 
 Useful overrides:
@@ -168,7 +168,7 @@ Package the engine and texmf into the app and install it:
 ```sh
 env AQX_ENGINE=$HOME/Development/aqx/builds/texpresso-xetex-2026-12-19 \
     AQX_TEXMF=$HOME/Development/aqx/texmf \
-    sh scripts/package-puma-app.sh
+    sh scripts/package-ppc-app.sh
 
 mkdir -p ~/Applications
 rm -rf ~/Applications/AquaTeX.app
@@ -179,7 +179,7 @@ cp -R build/AquaTeX.app ~/Applications/AquaTeX.app
 
 Tested on a PowerBook G4 running 10.4.11 (`nicolas@192.168.1.32`):
 
-- `AQX_SSH_PASS=a sh scripts/deploy-puma.sh nicolas@192.168.1.32` uploaded the
+- `AQX_SSH_PASS=a sh scripts/deploy-ppc.sh nicolas@192.168.1.32` uploaded the
   Puma toolchain/engine/texmf, built with target `10.4`, packaged and
   installed `~/Applications/AquaTeX.app` (~59 MB).
 - The app previews and edits normally.  On a new engine/cache layout, the
@@ -192,7 +192,7 @@ Tested on a PowerBook G4 running 10.4.11 (`nicolas@192.168.1.32`):
   Choosing Don't Save exits and shuts down the terminal/engine child processes;
   Cancel keeps the window open.
 - On Tiger, GNU tar otherwise creates a `._AquaTeX.app` AppleDouble entry for
-  the app bundle; `package-puma-app.sh` now sets both `COPYFILE_DISABLE=1` and
+  the app bundle; `package-ppc-app.sh` now sets both `COPYFILE_DISABLE=1` and
   `COPY_EXTENDED_ATTRIBUTES_DISABLE=1` when archiving.
 
 ### G3 iMac notes
@@ -202,11 +202,11 @@ The same native procedure was used successfully on a G3 iMac running 10.1
 
 - `cc` is Apple GCC 2.95.2; there is no Git or Python, so prepare
   `third_party/aquaterm` and the source tarball on the modern Mac (or use
-  `scripts/deploy-puma.sh`).
+  `scripts/deploy-ppc.sh`).
 - The build installs to `~/Applications/AquaTeX.app` (about 60 MB with
   embedded engine/texmf).  The first launch builds the TeX format cache and
   may take several minutes; later launches reuse `~/.cache/texpresso/format`.
-- For source-only updates, `deploy-puma.sh` skips the already-present
+- For source-only updates, `deploy-ppc.sh` skips the already-present
   toolchain/engine/texmf and only uploads the small source archive.
 
 ## Running
@@ -247,7 +247,7 @@ editor-core and compile/SyncTeX integration checks.
   `sh scripts/fetch-aquaterm.sh` on the modern Mac before packing/deploying.
 - **Legacy SSH failures** — 10.1 hosts need `diffie-hellman-group1-sha1`,
   `ssh-rsa`, `aes128-cbc`/`3des-cbc`, `hmac-sha1` and legacy `scp -O`;
-  `deploy-puma.sh` already uses these.
+  `deploy-ppc.sh` already uses these.
 - **No `/tmp/aqx-prefix` writable** — on a fresh host create it as your user:
   `ln -s ~/Development/aqx/toolchain /tmp/aqx-prefix`.
 - **Finder shows `AquaTeX.app` as a folder instead of an application** — on

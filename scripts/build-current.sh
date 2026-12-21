@@ -1,6 +1,7 @@
 #!/bin/sh
-# build-current.sh -- build the current AquaTeX source tree on Puma, copy the
-# app to ~/Development/aqx/AquaTeX.app, and optionally launch it.
+# build-current.sh -- build the current AquaTeX source tree on Puma (default)
+# or Tiger (AQX_TARGET=10.4), copy the app to ~/Development/aqx/AquaTeX.app,
+# and optionally launch it.
 #
 # Usage (from the repository root or anywhere):
 #   sh scripts/build-current.sh

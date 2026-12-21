@@ -1743,7 +1743,7 @@ preview).  Fixes:
   hidden but bundled cache present, the app compiled and rendered the preview
   (`Preview ready - page 1 of 1 (0.5 s)`) without recreating
   `~/.cache/texpresso`.
-- **Reusable packaging script.**  Added `scripts/package-puma-app.sh` for the
+- **Reusable packaging script.**  Added `scripts/package-ppc-app.sh` for the
   Puma build host.  It copies the newest
   `~/Development/aqx/builds/texpresso-xetex-*` engine, staged
   `~/Development/aqx/texmf`, and `~/.cache/texpresso/format` cache into
@@ -1761,7 +1761,7 @@ preview).  Fixes:
 
 - **Never bundle the format cache.**  Reverted the Step 38 bundle-cache
   behavior at the user's request.  `AQXAppDelegate` no longer overrides
-  `XDG_CACHE_HOME`, and `scripts/package-puma-app.sh` now removes
+  `XDG_CACHE_HOME`, and `scripts/package-ppc-app.sh` now removes
   `Contents/Resources/cache` and rejects archives containing
   `cache/texpresso/format`.  The first-run status message is now explicit:
   `Building TeX format cache (first run; may take several minutes)... N s`
@@ -3077,7 +3077,7 @@ a different incremental typesetter or unsound page-level reuse.
 
 ### Step 79 - G3 iMac native compile/install and reusable Puma deploy script
 
-- Added `scripts/deploy-puma.sh`: from a modern Mac it packs the source
+- Added `scripts/deploy-ppc.sh`: from a modern Mac it packs the source
   (including fetched `third_party/aquaterm`), uploads source/toolchain/engine/
   texmf over one legacy 10.1 SSH connection, extracts under
   `~/Development/aqx` and `~/Development/AquaTeX`, builds natively with
@@ -3092,7 +3092,7 @@ a different incremental typesetter or unsound page-level reuse.
   Mac deployment, direct Puma-host builds, G3 notes, packaging, tests and
   FreeType/toolchain troubleshooting.
 - Set the Finder app package metadata (`SetFile -a B -t APPL -c '????'`) in
-  `build.sh`, `package-puma-app.sh` and `deploy-puma.sh`; on 10.1 a copied app
+  `build.sh`, `package-ppc-app.sh` and `deploy-ppc.sh`; on 10.1 a copied app
   bundle otherwise appears as a folder in Finder.  Also killed the interrupted
   G3 integration-test leftover (`test_compile_synctex`/`texpresso-xetex`) that
   was consuming CPU; first launch on the G3 spends a few minutes building the
@@ -3111,9 +3111,9 @@ a different incremental typesetter or unsound page-level reuse.
     Puma dispatcher call guarded, AquaTerm embedded category already guarded,
     `NSMainMenu`/`NSAppleMenu` private names on Tiger, and `_layoutTabs`
     override kept Puma-only.
-  - `scripts/package-puma-app.sh` sets both `COPYFILE_DISABLE=1` and
+  - `scripts/package-ppc-app.sh` sets both `COPYFILE_DISABLE=1` and
     `COPY_EXTENDED_ATTRIBUTES_DISABLE=1`; Tiger tar otherwise emits
-    `._AquaTeX.app` AppleDouble entries.  `scripts/deploy-puma.sh` detects
+    `._AquaTeX.app` AppleDouble entries.  `scripts/deploy-ppc.sh` detects
     remote OS via `uname -r` (1.x -> 10.1, 8.x -> 10.4) and picks the target
     automatically.
 - **Close/quit prompt crash fix**:
@@ -3126,9 +3126,31 @@ a different incremental typesetter or unsound page-level reuse.
     `applicationShouldTerminate:`.
 - **Verified on Tiger** (`nicolas@192.168.1.32`, 10.4.11, system GCC 4.0.1):
   `AQX_SSH_PASS=a AQX_REMOTE_SRC=~/Development/AquaTeX-tiger-deploy
-  sh scripts/deploy-puma.sh nicolas@192.168.1.32` built, packaged (58,924 KiB)
+  sh scripts/deploy-ppc.sh nicolas@192.168.1.32` built, packaged (58,924 KiB)
   and installed `~/Applications/AquaTeX.app`.  Preview/edit works; clicking
   the red close button on a modified document now shows the sheet, Cancel
   keeps it open, Don't Save closes/quit without a new crash log; Cmd+Q dirty
   sheet also works; first-run format cache rebuild completed (~1m35s) and
   subsequent preview was 0.10 s.  Puma VM rebuild + 63 tests still pass.
+
+### Step 81 - Target-neutral deploy/package script names and documentation sweep
+
+- Renamed `scripts/deploy-puma.sh` to `scripts/deploy-ppc.sh` and
+  `scripts/package-puma-app.sh` to `scripts/package-ppc-app.sh` now that both
+  Puma 10.1 and Tiger 10.4 builds are supported; scripts log to
+  `/tmp/aquatex-build.log` and `/tmp/aquatex-package.log` instead of
+  G3-specific names.
+- Updated all references and swept documentation:
+  - `README.md`: working Puma+Tiger status, updated limitations/backlog,
+    build/deploy/package/test sections, tester notes and layout.
+  - `AGENTS.md`: replaced the obsolete "documentation only / M0 in progress"
+    handoff with the current implemented feature set, accurate build/deploy
+    commands, remaining work and updated Puma/Tiger pitfalls.
+  - `DESIGN.md`: marked as historical design context and updated G3
+    developer-tools/native-build notes.
+  - `docs/BUILD.md`: deploy-ppc/package-ppc names, tested G3/Tiger hosts, and
+    Tiger cache/format/close-sheet notes.
+  - `tools/README.md`: Puma/Tiger GUI helper scope and screen resolutions.
+  - `vendor/texpresso/UPSTREAM.md`: headless frontend pieces now compiled,
+    AquaTeX-specific engine/SyncTeX/process-group modifications; removed the
+    stale "frontend not ported" statement.

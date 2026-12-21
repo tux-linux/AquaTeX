@@ -63,8 +63,16 @@ Applied so far (details in `../../docs/PORTING-LOG.md` and in git history):
   (`cache_path_`/`mkdir_path`), `texpresso_protocol.c` (receives after
   sends), `xetex-xetex0.c` (`make_string` after name loop) and
   `dpx-dvi.c` (`parse_ident` after `skip_white`).
-- TeXpresso frontend/editor/viewer (`src/frontend`) is **not** yet ported to
-  Puma; MuPDF and SDL2 are still required for the upstream GUI.
+- TeXpresso frontend pieces used by AquaTeX (`sprotocol`, engine protocol
+  client `engine_tex.c`, `state`/`fs`, `incdvi`, SyncTeX parser, `myabort`
+  trap, abort/process-group tracking) are compiled headless into AquaTeX; the
+  upstream MuPDF/SDL2 viewer GUI is **not** used.  AquaTeX renders XDV with
+  its own native AppKit/CoreGraphics renderer (`src/aqx_xdv.c` + shim).
+- Frontend mods for AquaTeX: engine abort trap via `aqx_engine_abort_trap`,
+  `SIGPIPE` ignore, select fallback on Puma, engine/group PID tracking,
+  snapshot barrier sync, source-aware SyncTeX forward search for align rows
+  and trailing lines, and initial-sync owner workarounds in the embedded
+  frontend/editor hooks.
 - `src/dvi/vstack.c`: replaced anonymous-union designated initializers
   with assignments for GCC 3.3 compatibility (native renderer build).
 - Engine `-texpresso` protocol mode is exercised by

@@ -1,7 +1,10 @@
 # AquaTeX design and feasibility notes
 
-This file records the analysis done before starting implementation. Read
-[AGENTS.md](AGENTS.md) for the current task queue and working rules.
+This file records the feasibility/architecture analysis done before
+implementation and is kept as historical design context.  Current features,
+limitations and build instructions live in [README.md](README.md),
+[docs/BUILD.md](docs/BUILD.md) and [docs/PORTING-LOG.md](docs/PORTING-LOG.md).
+Read [AGENTS.md](AGENTS.md) for current handoff rules.
 
 ## 1. Conclusion
 
@@ -39,10 +42,11 @@ around it. Keep the Tiger compatibility path buildable from the same sources.
 
 ## 2. Target environment and constraints
 
-- **Puma:** Mac OS X 10.1, PowerPC. Development/test VM at the existing Puma
-  guest used for AquaTerm; deploy copies to the G3 iMac test machine, which
-  has no developer tools. System `cc` is old; do not assume C++17 or modern
-  C99/library availability.
+- **Puma:** Mac OS X 10.1, PowerPC. Development/test VM at the Puma guest;
+  the G3 iMac test machine now has developer tools installed and can build
+  natively via `scripts/deploy-ppc.sh` (also supports copy-only deployment).
+  System `cc` is GCC 2.95.2; the C core is built with the staged GCC 3.3.6
+  toolchain, and older C99/library assumptions still require care.
 - **Tiger:** Mac OS X 10.4.11, PowerPC, gcc 4.0.1 +
   `MacOSX10.4u.sdk`, access via the existing Tiger G4.
 - **Host:** modern arm64 Mac at `/Users/nicolas/Development`; can compile pure
@@ -59,7 +63,9 @@ around it. Keep the Tiger compatibility path buildable from the same sources.
   - Some AppKit selectors/APIs either do not exist or misbehave (e.g. detached
     view repaint, `NSTabView` hiding, `NSColor`/Quartz details). Prefer direct
     invalidate/display paths where needed and verify with `/tmp` logs.
-  - The G3 machine cannot compile; build on the Puma VM and copy the app.
+  - The G3 machine can compile natively once developer tools are installed,
+    but it is slow; prebuilt copy-only deployment remains useful for quick
+    tests (see `docs/BUILD.md`).
   - Do not leak credentials into a committed repository. Machine access
     details live with the local environment/AquaTerm notes.
 - Reference: `~/Development/AquaTerm/DEVELOPMENT.md` has the full Puma

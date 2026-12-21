@@ -10,7 +10,8 @@ using the same source tree, in the same spirit as sibling project
 
 ## Status
 
-AquaTeX is now a working Puma application (not just a design spike):
+AquaTeX is a working native application on Mac OS X 10.1 (Puma) and
+10.4 (Tiger) PowerPC (not just a design spike):
 
 - Native AppKit editor with line numbers, visible-range syntax highlighting,
   current-line highlight, tab-aware line wrapping with hanging indents,
@@ -40,29 +41,30 @@ AquaTeX is now a working Puma application (not just a design spike):
 - Async preview: XDV parsing/rasterization runs on a worker thread; viewport
   updates do not block typing. Preview supports zoom, fit, panning, and
   multi-page navigation.
-- Safe shutdown kills the persistent engine and active compile children.
+- Native builds and deployment verified on Puma 10.1 (VM and G3 iMac) and
+  Tiger 10.4.11 (PowerBook G4); dirty-document close/quit prompts, engine
+  crash containment, and engine process-group shutdown are in place.
 
-Tiger build wiring and the online/reproducible TeX Live bootstrap script are
-still pending; current packaged builds use the staged Puma TeX subset.
+The online/reproducible TeX Live bootstrap script is still pending; current
+packaged builds use the staged TeX Live subset.  The TeX format cache is
+built on first launch rather than bundled.
 
 ## Current limitations / next work
 
 - Reproducible TeX Live bootstrap/import script (declarative package/font
-  profiles + probe `.fls` closure, staged outside git); a staged Puma TeX
-  tree is currently packaged into the app.
-- Tiger validation/build target.
-- Requested UI backlog: light/dark theme synchronization, preview
-  crop-to-content (`c` toggle), zoom shortcuts/slider, and further PowerBook
-  latency validation.
+  profiles + probe `.fls` closure, staged outside git); a staged TeX tree is
+  currently packaged into the app.
+- Editor/preview light/dark theme synchronization is not implemented yet.
+- The embedded Terminal tab is single-pane; AquaTerm split panes and a
+  terminal preferences UI are future work.
+- Further typing/latency validation on G3/PowerBook with very large documents.
 - Full TeX Live is not built on Puma; SageTeX is out of scope for live
   execution (pre-generated `.sout` files can be used).
 
-## Building on Puma
+## Building (Puma 10.1 and Tiger 10.4)
 
-The build runs on the Puma VM using its stock Objective-C/Cocoa compiler plus
-a GCC 3.3.6 toolchain, FreeType archive, and framework header tree.  The
-default locations used by the VM checkout (`~/Development/aqx/toolchain` and
-`/tmp/aqx-frameworks`) are auto-detected.
+Full step-by-step build, deploy and troubleshooting instructions are in
+[`docs/BUILD.md`](docs/BUILD.md).
 
 AquaTerm is kept as a separate repository and fetched at a pinned commit into
 the ignored `third_party/aquaterm/` directory (not vendored):
@@ -72,11 +74,23 @@ sh scripts/fetch-aquaterm.sh
 # optionally: AQX_AQUATERM_DIR=/path AQX_AQUATERM_REPO=/url sh scripts/fetch-aquaterm.sh
 ```
 
-Then build:
+On a Puma host, the build uses the stock Objective-C/Cocoa compiler plus the
+staged GCC 3.3.6/FreeType toolchain (`~/Development/aqx/toolchain`); on Tiger
+it uses system GCC 4.0.1 and the 10.4u SDK with FreeType from the staged
+prefix or `/usr/X11R6` (no MacPorts required):
 
 ```sh
-sh build.sh 10.1
-# -> build/AquaTeX.app
+sh build.sh 10.1   # Puma 10.1 -> build/AquaTeX.app
+sh build.sh 10.4   # Tiger 10.4 -> build/AquaTeX.app
+```
+
+From a modern Mac, `scripts/deploy-ppc.sh` uploads source/toolchain/engine/
+texmf to any Puma or Tiger PowerPC host, builds, packages, and installs
+`~/Applications/AquaTeX.app`:
+
+```sh
+AQX_SSH_PASS=abcde sh scripts/deploy-ppc.sh nicolas@192.168.1.62   # G3 Puma
+AQX_SSH_PASS=a     sh scripts/deploy-ppc.sh nicolas@192.168.1.32   # Tiger
 ```
 
 For a one-command build + install to `~/Development/aqx/AquaTeX.app` +
@@ -102,11 +116,11 @@ This produces `build/AquaTeX.app`. To embed the engine and staged TeX tree and
 create a clean archive without bundled cache or macOS metadata:
 
 ```sh
-sh scripts/package-puma-app.sh
+sh scripts/package-ppc-app.sh
 # -> build/AquaTeX.app.tar.gz
 ```
 
-`scripts/package-puma-app.sh` uses the newest engine build from the configured
+`scripts/package-ppc-app.sh` uses the newest engine build from the configured
 build directory and the configured staged `texmf` tree, and writes the archive
 under `build/`. It never bundles the format cache and rejects archives
 containing `__MACOSX`, `._*`, `PaxHeader`, `.DS_Store`, or
@@ -114,8 +128,8 @@ containing `__MACOSX`, `._*`, `PaxHeader`, `.DS_Store`, or
 
 ### Tests
 
-On the Puma VM, after setting the same toolchain variables as the build
-(`AQX_GNUPREFIX` etc.), run the regression tests:
+On a Puma or Tiger build host, after setting the same toolchain/FreeType
+variables as the build (`AQX_GNUPREFIX` etc.), run the regression tests:
 
 ```sh
 sh tests/run_tests.sh
@@ -125,12 +139,13 @@ This builds the current core sources, runs the SyncTeX unit test and the
 formatter/log-parser test, and runs the compile/SyncTeX integration test when
 an engine and TeX tree are available (`AQX_ENGINE` / `AQX_TEXMF`).
 
-### Puma GUI test helpers
+### GUI test helpers
 
-The synthetic input/capture helpers used for automated Puma GUI verification
-are in `tools/` (`puma-capture`, `puma-sendkeys`, `puma-mouse`, `puma-drag`,
-`puma-move`); build them on the VM with `sh scripts/build-puma-tools.sh`.
-See `tools/README.md` for usage and limitations.
+The synthetic input/capture helpers used for automated GUI verification on
+Puma 10.1 (and also usable on Tiger 10.4) are in `tools/` (`puma-capture`,
+`puma-sendkeys`, `puma-mouse`, `puma-drag`, `puma-move`); build them on a
+target host with `sh scripts/build-puma-tools.sh`.  See `tools/README.md` for
+usage and limitations.
 
 ### TeX subset helpers
 
@@ -152,17 +167,21 @@ See `tools/README.md` for usage and limitations.
   on branch `tiger`; provenance in `vendor/texpresso/UPSTREAM.md`).
 - `third_party/aquaterm/` — ignored local checkout of AquaTerm fetched by
   `scripts/fetch-aquaterm.sh` at the pinned commit (embedded terminal widget).
-- `scripts/` — build/packaging, TeX subset and Puma helper scripts, including
-  `deploy-puma.sh` to build/install on a 10.1 Puma host (VM, G3, PowerBook)
-  from a modern Mac; see `docs/BUILD.md`.
+- `scripts/` — build/packaging, TeX subset and Puma/Tiger helper scripts,
+  including `deploy-ppc.sh` to build/install on a 10.1 Puma or 10.4 Tiger
+  PowerPC host (VM, G3, PowerBook) from a modern Mac; see `docs/BUILD.md`.
 - `tools/` — small diagnostic/test programs used during porting.
 - `docs/PORTING-LOG.md` — chronological porting log: environment probes,
-  build experiments, latency measurements, fixes, and current Puma state.
+  build experiments, latency measurements, fixes, and current Puma/Tiger
+  state.
 
 ## Related documentation
 
-- **[DESIGN.md](DESIGN.md)** — feasibility analysis, architecture, protocol
-  usage, viewer plan, TeX distribution plan, risks and milestones.
+- **[docs/BUILD.md](docs/BUILD.md)** — step-by-step native build, Puma/Tiger
+  deployment, packaging, tests and troubleshooting.
+- **[DESIGN.md](DESIGN.md)** — original feasibility analysis, architecture,
+  protocol usage, viewer plan, TeX distribution plan, risks and milestones
+  (historical design; current status is in this README and the porting log).
 - **[docs/PORTING-LOG.md](docs/PORTING-LOG.md)** — running porting log from
   M0 through the current editor/preview work.
 - **[AGENTS.md](AGENTS.md)** — starting point for the next AI coding agent:

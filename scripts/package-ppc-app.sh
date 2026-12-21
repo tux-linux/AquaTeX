@@ -1,12 +1,13 @@
 #!/bin/sh
-# package-puma-app.sh -- embed engine and staged texmf into an already-built
-# AquaTeX.app, then create a clean tar.gz archive.
+# package-ppc-app.sh -- embed engine and staged texmf into an already-built
+# AquaTeX.app (Puma 10.1 or Tiger 10.4 PowerPC), then create a clean tar.gz
+# archive.
 #
 # The TeX format cache is deliberately NOT bundled: it is generated on first
 # launch by the engine, with status-bar progress, so the app never ships
 # machine-specific cache state.
 #
-# Run on the Puma build host after build.sh.  Paths can be overridden:
+# Run on the Puma/Tiger build host after build.sh.  Paths can be overridden:
 #   AQX_APP         built app bundle (default: build/AquaTeX.app)
 #   AQX_ENGINE      texpresso-xetex binary (default: newest build under
 #                   ~/Development/aqx/builds/texpresso-xetex-*)

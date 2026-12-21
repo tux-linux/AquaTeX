@@ -1,15 +1,17 @@
 #!/bin/sh
-# deploy-puma.sh -- push the current AquaTeX source tree plus toolchain,
-# engine and TeX data from a modern Mac to a Mac OS X 10.1 Puma host, build
-# there, package the app, and install it into ~/Applications/AquaTeX.app.
+# deploy-ppc.sh -- push the current AquaTeX source tree plus toolchain,
+# engine and TeX data from a modern Mac to a Mac OS X 10.1 Puma or 10.4 Tiger
+# PowerPC host, build there, package the app, and install it into
+# ~/Applications/AquaTeX.app.
 #
-# The target needs stock 10.1 developer tools (cc, headers/frameworks) and a
-# user account with write permission in $HOME and /tmp.  No git is needed on
-# the Puma host.
+# The target needs stock developer tools (Puma cc 2.95.2 or Tiger Xcode /
+# gcc 4.0.1 + 10.4u SDK) and a user account with write permission in $HOME and
+# /tmp.  No git is needed on the target.
 #
 # Usage:
-#   sh scripts/deploy-puma.sh [user@host]
-#   AQX_SSH_PASS=password sh scripts/deploy-puma.sh nicolas@192.168.1.62
+#   sh scripts/deploy-ppc.sh [user@host]
+#   AQX_SSH_PASS=password sh scripts/deploy-ppc.sh nicolas@192.168.1.62
+#   AQX_SSH_PASS=a sh scripts/deploy-ppc.sh nicolas@192.168.1.32   # Tiger
 #
 # Local asset overrides:
 #   AQX_TOOLCHAIN_TGZ  toolchain archive (default ~/Development/aqx/aqx-toolchain-darwin10.1-ppc.tgz)
@@ -177,23 +179,23 @@ if [ "\$OS_MAJOR" = "8" ]; then TARGET=10.4; fi
 echo "-- building AquaTeX (\$TARGET) --"
 env AQX_TOOLCHAIN="\$ASSET_DIR/toolchain" \
     AQX_GNUPREFIX="\$ASSET_DIR/toolchain" \
-    sh build.sh "\$TARGET" > /tmp/aquatex-build-g3.log 2>&1 || {
+    sh build.sh "\$TARGET" > /tmp/aquatex-build.log 2>&1 || {
         echo "build failed; last log lines:" >&2
-        tail -80 /tmp/aquatex-build-g3.log >&2
+        tail -80 /tmp/aquatex-build.log >&2
         exit 1
     }
-tail -3 /tmp/aquatex-build-g3.log
+tail -3 /tmp/aquatex-build.log
 
 echo "-- packaging app with engine + texmf --"
 env AQX_ENGINE="\$ASSET_DIR/builds/texpresso-xetex-2026-12-19" \
     AQX_TEXMF="\$ASSET_DIR/texmf" \
     AQX_ARCHIVE="\$SRC_DIR/build/AquaTeX.app.tar.gz" \
-    sh scripts/package-puma-app.sh > /tmp/aquatex-package-g3.log 2>&1 || {
+    sh scripts/package-ppc-app.sh > /tmp/aquatex-package.log 2>&1 || {
         echo "package failed; last log lines:" >&2
-        tail -80 /tmp/aquatex-package-g3.log >&2
+        tail -80 /tmp/aquatex-package.log >&2
         exit 1
     }
-tail -3 /tmp/aquatex-package-g3.log
+tail -3 /tmp/aquatex-package.log
 
 echo "-- installing to \$APP_DIR/AquaTeX.app --"
 mkdir -p "\$APP_DIR"
