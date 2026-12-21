@@ -3236,3 +3236,30 @@ a different incremental typesetter or unsound page-level reuse.
   `AQXIdleDebounceSeconds = 0` and `AQXTypingDebounceSeconds = 0`, a typed
   edit produced `Preview ready (0.14 s)` on the 1.5 GHz G4.  Tiger app rebuilt
   and installed to `~/Applications/AquaTeX.app` (preserving format cache).
+
+### Step 86 - AquaTeX icon, .tex document type and Puma PowerBook deployment
+
+- **Icon**: replaced the old iteration tree with the user-provided
+  `assets/icon/AquaTeX.svg` (kept byte-for-byte, including its metadata) and
+  generated `assets/icon/AquaTeX.icns` from transparent `sips` rasterizations
+  at 16/32/48/128 px via Puma `tiffutil` + `tiff2icns` (legacy
+  `is32/il32/ih32/it32` chunks plus 8-bit masks for Mac OS X 10.1/10.4).
+  `build.sh` copies the ICNS into `Contents/Resources/AquaTeX.icns` and
+  `Info.plist` sets `CFBundleIconFile = AquaTeX`.  Using `sips` (not
+  `qlmanage`, whose SVG thumbnail is opaque white) preserves the transparent
+  background and removes the white square/undersized look in the Dock.
+- **`.tex` document type**: `Info.plist` now declares `CFBundleDocumentTypes`
+  for `.tex` with role Editor, `CFBundleTypeName` "LaTeX document", and an
+  exported UTI `com.aquatex.tex-source` (`public.plain-text` / `public.text`,
+  extension `tex`) for Tiger/UTI-aware LaunchServices.  The existing
+  `application:openFile:` handler loads Finder/LaunchServices opens.  Verified
+  on the Puma VM that once LaunchServices' cache is refreshed, `open file.tex`
+  launches AquaTeX with the file loaded; Mac OS X 10.1 builds its
+  `~/Library/Preferences/LSApplications` cache at login/logout, so a newly
+  installed bundle needs a logout/login before Finder Open With reflects it.
+- **Deployment**: rebuilt and installed the Puma 10.1 app on the Titanium
+  PowerBook G4 550 MHz at `192.168.1.103` via `scripts/deploy-ppc.sh`
+  (`~/Applications/AquaTeX.app`).  First preview of a tiny document after a
+  fresh session takes about 10 s on the 550 MHz G4 (cold TeXpresso session +
+  format/font loading + aux-stabilizing pass); subsequent body edits reuse the
+  warm session and measured 0.24 s on the same machine.

@@ -84,6 +84,7 @@ rm -rf "$APP" "$OBJ"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
 
 cp Info.plist "$APP/Contents/Info.plist"
+cp -p assets/icon/AquaTeX.icns "$APP/Contents/Resources/AquaTeX.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 if [ "$TARGET" = "10.4" ]; then
