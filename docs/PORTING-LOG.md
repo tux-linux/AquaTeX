@@ -2785,3 +2785,17 @@ a different incremental typesetter or unsound page-level reuse.
   Errors, panel drag-resize, resize cursors on both splitters, right-edge
   marker gutter, disabled Prev Page dimming, completion settings layout,
   recent-files defaults, and all 31 regression checks.
+
+### Step 69 - Wrapped indentation cap, splitter minimums, Log toggle and panel padding
+
+- **Narrow-editor wrapping**: continuation `headIndent` for deeply indented
+  LaTeX lines is capped at 6 columns instead of following 24-34 column
+  source indentation, so wrapping does not collapse to one or two characters
+  per row in a narrow editor.  The central splitter now enforces a 210 px
+  minimum editor pane and 160 px minimum preview pane; dragging to the
+  minimum and expanding again rewraps cleanly.
+- **Log button toggle**: clicking Log closes the bottom panel immediately
+  whenever either the Errors or Build Log tab is open; it only opens the
+  Build Log tab when the panel is hidden.
+- **Panel top padding**: reduced by 3 px (8 px visual gap down to ~5 px)
+  while leaving the bottom padding/shadow clearance unchanged.

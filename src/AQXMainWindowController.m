@@ -499,6 +499,8 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)showBuildLog:(id)sender;
 - (void)toggleLivePreview:(id)sender;
 - (void)splitViewDidResizeSubviews:(NSNotification *)notification;
+- (float)splitView:(NSSplitView *)sender constrainMinCoordinate:(float)proposedMin ofSubviewAt:(int)offset;
+- (float)splitView:(NSSplitView *)sender constrainMaxCoordinate:(float)proposedMax ofSubviewAt:(int)offset;
 - (void)zoomMenuClicked:(id)sender;
 - (void)zoomMenuItemSelected:(id)sender;
 - (void)syncEditorToPage:(int)page;
@@ -1564,6 +1566,28 @@ static NSImage *aqx_page_arrow_image(BOOL left)
             [textView setFrameSize:frame.size];
         }
     }
+}
+
+- (float)splitView:(NSSplitView *)sender
+    constrainMinCoordinate:(float)proposedMin
+               ofSubviewAt:(int)offset
+{
+    float minEditor = 210.0f;
+    (void)sender;
+    if (offset == 0 && proposedMin < minEditor) return minEditor;
+    return proposedMin;
+}
+
+- (float)splitView:(NSSplitView *)sender
+    constrainMaxCoordinate:(float)proposedMax
+               ofSubviewAt:(int)offset
+{
+    float maxPos;
+    (void)offset;
+    maxPos = [sender bounds].size.width - [sender dividerThickness] - 160.0f;
+    if (maxPos < 210.0f) maxPos = 210.0f;
+    if (proposedMax > maxPos) return maxPos;
+    return proposedMax;
 }
 
 - (void)splitViewDidResizeSubviews:(NSNotification *)notification
@@ -2717,7 +2741,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     (void)sender;
     if (!errorPanel) return;
-    if (errorPanelVisible && [errorPanel mode] == 1) {
+    if (errorPanelVisible) {
         [self setErrorPanelVisible:NO];
         return;
     }

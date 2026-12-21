@@ -111,6 +111,10 @@
             p++;
         }
         head = (float)indentCols * cw;
+        /* Deeply indented LaTeX lines otherwise leave only a character or
+           two per wrapped row when the editor is narrowed.  Continuation
+           rows keep a modest indent instead of the full 24+ source columns. */
+        if (head > 6.0f * cw) head = 6.0f * cw;
         {
             NSParagraphStyle *cur = nil;
             if (lineStart < [ts length])

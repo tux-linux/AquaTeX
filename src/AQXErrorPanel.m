@@ -242,7 +242,7 @@
     if (tabView) {
         if (b.size.height >= 30.0f)
             [tabView setFrame:NSMakeRect(0.0f, -5.0f, b.size.width,
-                                         b.size.height - 3.0f)];
+                                         b.size.height)];
         else
             [tabView setFrame:NSMakeRect(0.0f, 0.0f, b.size.width,
                                          b.size.height)];
