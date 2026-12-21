@@ -56,6 +56,23 @@ int aqx_compile(const char *engine_path, const char *doc_path,
                 const unsigned char *override_data, size_t override_len,
                 const char *texmf_root, aqx_compile_result *result);
 
+/* Same as aqx_compile() but defers SyncTeX serialization, which is the
+   dominant post-pass cost on large documents.  Call
+   aqx_compile_fetch_synctex() between compiles to fetch it. */
+int aqx_compile_preview(const char *engine_path, const char *doc_path,
+                        const char *override_path,
+                        const unsigned char *override_data,
+                        size_t override_len,
+                        const char *texmf_root,
+                        aqx_compile_result *result);
+
+/* Fetch SyncTeX data for the most recent compile from the cached session.
+   Fills result->synctex and result->tex_scale. */
+int aqx_compile_fetch_synctex(const char *engine_path, const char *doc_path,
+                              const char *override_path,
+                              const char *texmf_root,
+                              aqx_compile_result *result);
+
 /* Kill any live TeXpresso engine processes without closing the cached
    session.  Used to abort an in-flight compile cleanly before joining the
    compile worker at shutdown. */

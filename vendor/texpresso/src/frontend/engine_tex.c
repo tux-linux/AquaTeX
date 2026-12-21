@@ -33,6 +33,7 @@
 #include <sys/socket.h>
 #include <sys/resource.h>
 #include <signal.h>
+#include <sys/time.h>
 #include "engine.h"
 #include "incdvi.h"
 #include "mydvi.h"
@@ -107,6 +108,7 @@ struct tex_engine
   bool last_converged;
   bool barrier_pending;
   int doc_size;
+  double last_snapshot_time;
 };
 
 // Backtrackable process state & VFS representation
@@ -533,6 +535,13 @@ static bool suppress_aux(struct tex_engine *self, fileentry_t *e)
   return is_root_aux_path(self, e->path) && !barrier_live(self);
 }
 
+static double aqx_wall_ms(void)
+{
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return (double)tv.tv_sec * 1000.0 + (double)tv.tv_usec / 1000.0;
+}
+
 static bool need_snapshot(fz_context *ctx, struct tex_engine *self, int time)
 {
   // Fences are pending: don't snapshot now
@@ -541,29 +550,28 @@ static bool need_snapshot(fz_context *ctx, struct tex_engine *self, int time)
 
   int process = self->process_count - 1;
 
-  int last_time;
-
   if (process > 0)
   {
     /* Small documents replay from the barrier checkpoint faster than the
        cost of keeping extra snapshot processes alive on Puma. */
     if (self->doc_size > 0 && self->doc_size <= 16384)
       return 0;
-    // There is already some snapshot, stop if no new event has been traced
+    /* The engine's query timestamps are not in milliseconds on every
+       build; throttle snapshot forks by wall time instead.  Forking a
+       snapshot process is expensive on Puma (hundreds of ms), so one per
+       second of execution is plenty to resume near an edit. */
+    if (!barrier_live(self))
+      return 0;
     if (self->processes[process].trace_len == self->processes[process-1].trace_len)
       return 0;
-
     {
-      int prev_trace = self->processes[process-1].trace_len;
-      last_time = prev_trace > 0 ? self->trace[prev_trace - 1].time : 0;
+      double now = aqx_wall_ms();
+      if (self->last_snapshot_time > 0.0 &&
+          now - self->last_snapshot_time < 1000.0)
+        return 0;
+      self->last_snapshot_time = now;
+      return 1;
     }
-
-    // TODO Alternative
-    // Checking that some new event happened avoid entering an infinite fork
-    // loop when last event is old, but nothing new is registered, therefore
-    // causing an infinite loop.
-    // A better solution might be to record a fork as an event.
-    // This could be done for instance in READ, when trying to fork again.
   }
   else
   {
@@ -575,8 +583,6 @@ static bool need_snapshot(fz_context *ctx, struct tex_engine *self, int time)
     // disables CoreText and uses FreeType/fontconfig instead.
     return 1;
   }
-
-  return time > 500 + last_time;
 }
 
 static void answer_query(fz_context *ctx, struct tex_engine *self, query_t *q)
@@ -1794,6 +1800,7 @@ txp_engine *txp_create_tex_engine(fz_context *ctx,
   self->last_converged = false;
   self->barrier_pending = false;
   self->doc_size = 0;
+  self->last_snapshot_time = 0.0;
 
   return (txp_engine*)self;
 }

@@ -27,6 +27,11 @@
 #define AQX_DEBOUNCE_SECONDS 0.05
 #define AQX_TYPING_DEBOUNCE_SECONDS 0.25
 #define AQX_TYPING_GAP_SECONDS 0.40
+/* Large documents pay several hundred ms per compile; wait for a typing
+   pause instead of rebuilding continuously under the keyboard. */
+#define AQX_BIG_DOC_BYTES 16384
+#define AQX_BIG_IDLE_DEBOUNCE_SECONDS 0.15
+#define AQX_BIG_TYPING_DEBOUNCE_SECONDS 0.40
 
 static BOOL aqx_format_cache_ready(void)
 {
@@ -55,6 +60,7 @@ static BOOL aqx_format_cache_ready(void)
     NSString *sourceText;
     NSString *engine;
     NSString *texmf;
+    unsigned long editSerial;
 }
 - (id)initWithPath:(NSString *)p sourceText:(NSString *)s
              engine:(NSString *)e texmf:(NSString *)t;
@@ -109,6 +115,20 @@ static BOOL aqx_format_cache_ready(void)
 }
 @end
 
+@interface AQXSyncOutcome : NSObject
+{
+@public
+    aqx_sync *sync;
+}
+@end
+@implementation AQXSyncOutcome
+- (void)dealloc
+{
+    if (sync) aqx_sync_free(sync);
+    [super dealloc];
+}
+@end
+
 /* Bottom status strip: a light gradient with a top separator, so the status
    text does not float on the window's pinstripes. */
 @interface AQXStatusBarView : NSView
@@ -142,8 +162,11 @@ static double aqx_now_seconds(void)
     return (double)tv.tv_sec + (double)tv.tv_usec / 1000000.0;
 }
 
-static double aqx_compile_debounce(BOOL typing)
+static double aqx_compile_debounce(BOOL typing, BOOL big)
 {
+    if (big)
+        return typing ? AQX_BIG_TYPING_DEBOUNCE_SECONDS :
+                        AQX_BIG_IDLE_DEBOUNCE_SECONDS;
     return typing ? AQX_TYPING_DEBOUNCE_SECONDS : AQX_DEBOUNCE_SECONDS;
 }
 
@@ -213,6 +236,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)compileWorkerMain:(id)unused;
 - (void)runCompileJob:(AQXCompileJob *)job;
 - (void)compileFinished:(AQXCompileOutcome *)outcome;
+- (void)synctexReady:(AQXSyncOutcome *)outcome;
 - (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error;
 - (void)debounceFired:(NSTimer *)timer;
 - (void)highlightTimerFired:(NSTimer *)timer;
@@ -781,9 +805,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
        Follow-up compiles after a busy compile also schedule only the rest of
        the idle delay instead of waiting a fresh full interval. */
     double elapsed, delay;
+    BOOL big = textView && [[textView string] length] > AQX_BIG_DOC_BYTES;
     if (debounceTimer) return;
     elapsed = aqx_now_seconds() - lastEditTime;
-    delay = aqx_compile_debounce(typingBurst) - elapsed;
+    delay = aqx_compile_debounce(typingBurst, big) - elapsed;
     if (delay < 0.01) delay = 0.01;
     debounceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
                                                     target:self
@@ -807,7 +832,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         return;
     }
     elapsed = aqx_now_seconds() - lastEditTime;
-    target = aqx_compile_debounce(typingBurst);
+    target = aqx_compile_debounce(typingBurst,
+               textView && [[textView string] length] > AQX_BIG_DOC_BYTES);
     if (elapsed < target - 0.005) {
         wait = target - elapsed;
         if (wait < 0.01) wait = 0.01;
@@ -862,6 +888,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 {
     AQXCompileJob *job;
     NSString *source;
+    if (syncTimer) {
+        [syncTimer invalidate];
+        syncTimer = nil;
+    }
     if (compiling) {
         needsRecompile = YES;
         return;
@@ -870,6 +900,7 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     source = [textView string];
     job = [[AQXCompileJob alloc] initWithPath:filePath sourceText:source
                                        engine:enginePath texmf:texmfRoot];
+    job->editSerial = editSerial;
     compiling = YES;
     needsRecompile = NO;
     awaitingPreviewStatus = NO;
@@ -928,9 +959,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     const char *cgPath = [job->path UTF8String];
     int rc;
 
+    BOOL compiledOk = NO;
     sourceData = [job->sourceText dataUsingEncoding:NSUTF8StringEncoding];
     if (!sourceData) sourceData = [NSData data];
-    rc = aqx_compile([job->engine UTF8String], cgPath, cgPath,
+    rc = aqx_compile_preview([job->engine UTF8String], cgPath, cgPath,
                          (const unsigned char *)[sourceData bytes],
                          (size_t)[sourceData length],
                          [job->texmf UTF8String], &r);
@@ -938,9 +970,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     out->texScale = r.tex_scale;
     if (rc == 0 && r.ok && r.xdv && r.xdv_len > 0) {
         out->ok = YES;
+        compiledOk = YES;
         out->xdv = [[NSData alloc] initWithBytes:r.xdv length:r.xdv_len];
-        if (r.synctex && r.synctex_len > 0)
-            out->sync = aqx_sync_new(r.synctex, r.synctex_len, r.tex_scale);
     } else {
         out->ok = NO;
         if (r.error) {
@@ -952,16 +983,36 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (r.log && r.log_len > 0) {
         out->log = [[NSString alloc] initWithUTF8String:r.log];
     }
-    /* Parse the transcript and SyncTeX here on the worker thread rather than
-       in compileFinished so the main thread only swaps in the result. */
+    /* Parse the transcript here on the worker thread rather than in
+       compileFinished so the main thread only swaps in the result. */
     out->errors = [aqx_errors_from_log(out->log,
                        out->ok ? nil : out->message) retain];
     aqx_compile_result_free(&r);
 
+    /* Post the preview result first; serialize SyncTeX afterwards only when
+       no newer edit arrived while compiling (otherwise the follow-up compile
+       owns the session and will fetch it when the user pauses). */
     [self performSelectorOnMainThread:@selector(compileFinished:)
                            withObject:out
                         waitUntilDone:NO];
     [out release];
+
+    if (compiledOk && editSerial == job->editSerial) {
+        aqx_compile_result sr;
+        memset(&sr, 0, sizeof(sr));
+        if (aqx_compile_fetch_synctex([job->engine UTF8String], cgPath, cgPath,
+                                      [job->texmf UTF8String], &sr) == 0 &&
+            sr.synctex && sr.synctex_len > 0) {
+            AQXSyncOutcome *so = [[AQXSyncOutcome alloc] init];
+            so->sync = aqx_sync_new(sr.synctex, sr.synctex_len, sr.tex_scale);
+            if (so->sync)
+                [self performSelectorOnMainThread:@selector(synctexReady:)
+                                       withObject:so
+                                    waitUntilDone:NO];
+            [so release];
+        }
+        aqx_compile_result_free(&sr);
+    }
 }
 
 - (void)stopFormatWaitTimer
@@ -997,11 +1048,12 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     if (secs < 0.0) secs = 0.0;
     if (count > 0 && texErrors && [texErrors count] > 0)
         [self setStatus:[NSString stringWithFormat:
-            @"Preview ready - page 1 of %d (%.2f s, %d TeX errors)",
-            count, secs, (int)[texErrors count]]];
+            @"Preview ready - page %d of %d (%.2f s, %d TeX errors)",
+            [previewView pageNumber], count, secs, (int)[texErrors count]]];
     else if (count > 0)
         [self setStatus:[NSString stringWithFormat:
-            @"Preview ready - page 1 of %d (%.2f s)", count, secs]];
+            @"Preview ready - page %d of %d (%.2f s)",
+            [previewView pageNumber], count, secs]];
     else
         [self setStatus:@"Compiled, but the document has no pages"];
 }
@@ -1016,25 +1068,27 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         aqx_sync_free((aqx_sync *)syncState);
         syncState = NULL;
     }
-    if (outcome->sync) {
-        syncState = outcome->sync;
-        outcome->sync = NULL;
-    }
+    syncStateStale = YES;
     if (outcome->ok) {
         NSArray *errs = outcome->errors ? outcome->errors :
                                             [NSArray array];
         BOOL queued;
+        int wantPage;
         if ([errs count] > 0)
             [self setErrors:errs];
         else
             [self clearErrors];
+        wantPage = [previewView pageNumber] - 1;
+        if (wantPage < 0) wantPage = 0;
         queued = [previewView loadXdv:
                     (const unsigned char *)[outcome->xdv bytes]
                                 length:(size_t)[outcome->xdv length]
-                             texmfRoot:[texmfRoot UTF8String]];
+                             texmfRoot:[texmfRoot UTF8String]
+                                  page:wantPage
+                             hasTarget:NO
+                                target:NSZeroPoint];
         if (queued) {
             awaitingPreviewStatus = YES;
-            [self syncPreviewToCaret];
             if (!needsRecompile) [self setStatus:@"Rendering preview..."];
         } else {
             awaitingPreviewStatus = NO;
@@ -1059,7 +1113,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
            starting the follow-up compile so a slow warm compile cannot
            trigger back-to-back rebuilds under the keyboard. */
         if (aqx_now_seconds() - lastEditTime <
-                aqx_compile_debounce(typingBurst) - 0.005)
+                aqx_compile_debounce(typingBurst,
+                    textView && [[textView string] length] > AQX_BIG_DOC_BYTES) - 0.005)
             [self scheduleCompile];
         else
             [self requestCompile];
@@ -1071,11 +1126,29 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     }
 }
 
+- (void)synctexReady:(AQXSyncOutcome *)so
+{
+    if (loading || compiling || needsRecompile || debounceTimer) return;
+    if (syncTimer) {
+        [syncTimer invalidate];
+        syncTimer = nil;
+    }
+    if (syncState) {
+        aqx_sync_free((aqx_sync *)syncState);
+        syncState = NULL;
+    }
+    syncState = so->sync;
+    so->sync = NULL;
+    syncStateStale = NO;
+    if (previewView && syncState) [self syncPreviewToCaret];
+}
+
 - (void)textDidChange:(NSNotification *)notification
 {
     BOOL wasDirty;
     (void)notification;
     if (loading) return;
+    editSerial++;
     wasDirty = dirty;
     dirty = YES;
     {
@@ -1093,7 +1166,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     pendingCaretScroll = YES;
     [self scheduleHighlight];
     if (completion) [completion textViewDidChange];
-    if (!typingBurst && !compiling) {
+    if (!typingBurst && !compiling &&
+        (!textView || [[textView string] length] <= AQX_BIG_DOC_BYTES)) {
         if (debounceTimer) {
             [debounceTimer invalidate];
             debounceTimer = nil;
@@ -1145,7 +1219,10 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
 
 - (void)scheduleSyncPreview
 {
-    if (!syncState || !previewView) return;
+    if (!syncState || syncStateStale || !previewView) return;
+    /* While a compile (or the pending edit debounce) is under way the
+       compile result will position the preview; do not render stale XDV. */
+    if (compiling || needsRecompile || debounceTimer) return;
     if (syncTimer) [syncTimer invalidate];
     syncTimer = [NSTimer scheduledTimerWithTimeInterval:0.25
                                                 target:self
@@ -1167,7 +1244,8 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     int line, page;
     float x = 0.0f, y = 0.0f;
     NSString *name;
-    if (!syncState || !previewView || !textView || !filePath) return;
+    if (!syncState || syncStateStale || !previewView || !textView ||
+        !filePath) return;
     if (loading) return;
     sel = [textView selectedRange];
     line = [textView lineNumberForLocation:sel.location];
@@ -1188,12 +1266,14 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
         aqx_sync_free((aqx_sync *)syncState);
         syncState = NULL;
     }
+    syncStateStale = YES;
     contents = aqx_read_text_file(path);
     if (!contents) {
         loading = NO;
         NSRunAlertPanel(@"AquaTeX", @"Could not read %@", @"OK", nil, nil, path);
         return;
     }
+    [previewView resetViewState];
     [textView setString:contents];
     [textView setSelectedRange:NSMakeRange(0, 0)];
     [textView scrollRangeToVisible:NSMakeRange(0, 0)];
@@ -1229,6 +1309,12 @@ static NSArray *aqx_errors_from_log(NSString *log, NSString *fallback)
     NSString *tmp;
     (void)sender;
     loading = YES;
+    [previewView resetViewState];
+    if (syncState) {
+        aqx_sync_free((aqx_sync *)syncState);
+        syncState = NULL;
+    }
+    syncStateStale = YES;
     [textView setString:@""];
     loading = NO;
     /* The warm engine opens the root file on disk before the protocol read,

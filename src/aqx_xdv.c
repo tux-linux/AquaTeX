@@ -270,7 +270,7 @@ int aqx_xdv_render_page_region(aqx_xdv *doc, int page, float zoom,
   cs = CGColorSpaceCreateDeviceRGB();
   if (!cs) { free(data); return 0; }
   cg = CGBitmapContextCreate(data, (size_t)nw, (size_t)nh, 8,
-                             (size_t)nw * 4, cs, kCGImageAlphaNoneSkipLast);
+                             (size_t)nw * 4, cs, kCGImageAlphaPremultipliedFirst);
   if (!cg)
   {
     CGColorSpaceRelease(cs);

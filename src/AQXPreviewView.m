@@ -28,6 +28,8 @@
     NSRect pageRect;
     NSRect imageRect;
     aqx_page_bitmap bitmap;
+    BOOL hasTarget;
+    NSPoint target;
 }
 @end
 
@@ -47,6 +49,46 @@
 - (void)stopWorkerLocked;
 - (void)applyResult:(AQXPreviewResult *)res;
 - (void)releaseImage;
+@end
+
+/* Small transparent overlay that draws the forward-search marker.  Keeping
+   it in its own view lets the marker move without repainting the page image. */
+@interface AQXMarkerOverlay : NSView
+{
+    BOOL visible;
+}
+- (void)setMarkerVisible:(BOOL)flag;
+@end
+@implementation AQXMarkerOverlay
+- (void)setMarkerVisible:(BOOL)flag
+{
+    if (visible == flag) return;
+    visible = flag;
+    [self setNeedsDisplay:YES];
+}
+- (BOOL)isOpaque
+{
+    return NO;
+}
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect b = [self bounds];
+    CGContextRef cg;
+    float mid;
+    (void)dirty;
+    if (!visible) return;
+    cg = (CGContextRef)[[NSGraphicsContext currentContext] graphicsPort];
+    if (!cg) return;
+    mid = b.size.height * 0.5f;
+    CGContextSaveGState(cg);
+    CGContextSetRGBFillColor(cg, 0.85f, 0.10f, 0.10f, 0.85f);
+    CGContextMoveToPoint(cg, 2.0f, mid - 4.0f);
+    CGContextAddLineToPoint(cg, 2.0f, mid + 4.0f);
+    CGContextAddLineToPoint(cg, 9.0f, mid);
+    CGContextClosePath(cg);
+    CGContextFillPath(cg);
+    CGContextRestoreGState(cg);
+}
 @end
 
 @implementation AQXPreviewView
@@ -71,9 +113,6 @@
         hasDocument = NO;
         stopping = NO;
         delegate = nil;
-        hasPendingTarget = NO;
-        pendingPage = -1;
-        pendingTarget = NSZeroPoint;
         markerPage = -1;
         markerPoint = NSZeroPoint;
         markerVisible = NO;
@@ -89,10 +128,16 @@
         sharedDocGeneration = 0;
         pendingNotifyGeneration = 0;
         sharedPageIndex = 0;
+        sharedHasTarget = NO;
+        sharedTarget = NSZeroPoint;
         sharedZoom = 1.0f;
         sharedFit = YES;
         sharedPanX = sharedPanY = 0.0f;
         sharedBoundsW = sharedBoundsH = 0.0f;
+
+        markerOverlay = [[AQXMarkerOverlay alloc] initWithFrame:NSZeroRect];
+        [markerOverlay setMarkerVisible:NO];
+        [self addSubview:markerOverlay];
 
         workerStarted = YES;
         [NSThread detachNewThreadSelector:@selector(workerMain:)
@@ -109,6 +154,8 @@
     [sharedTexmfRoot release];
     [workerLock release];
     [workerDoneLock release];
+    [markerOverlay removeFromSuperview];
+    [markerOverlay release];
     [self releaseImage];
     [super dealloc];
 }
@@ -155,7 +202,7 @@
     [self stopWorker];
 }
 
-- (void)scheduleRender
+- (void)scheduleRenderTarget:(BOOL)hasTarget target:(NSPoint)pt
 {
     NSSize b;
     if (!hasDocument || stopping) return;
@@ -164,6 +211,8 @@
     sharedSerial++;
     latestSerial = sharedSerial;
     sharedPageIndex = pageIndex;
+    sharedHasTarget = hasTarget;
+    sharedTarget = pt;
     sharedZoom = zoom;
     sharedFit = fitToWindow;
     sharedPanX = panX;
@@ -171,6 +220,11 @@
     sharedBoundsW = (float)b.width;
     sharedBoundsH = (float)b.height;
     [workerLock unlockWithCondition:1];
+}
+
+- (void)scheduleRender
+{
+    [self scheduleRenderTarget:NO target:NSZeroPoint];
 }
 
 - (void)invalidateRender
@@ -210,6 +264,9 @@
 
 - (BOOL)loadXdv:(const unsigned char *)bytes length:(size_t)len
         texmfRoot:(const char *)root
+             page:(int)page
+        hasTarget:(BOOL)hasTarget
+           target:(NSPoint)pt
 {
     NSData *data;
     NSString *rootStr;
@@ -223,6 +280,18 @@
         rootStr = [[NSString alloc] init];
     if (!rootStr) rootStr = [[NSString alloc] init];
 
+    if (!hasDocument) {
+        pageIndex = 0;
+        pageCount = 0;
+        zoom = 1.0f;
+        fitToWindow = YES;
+        panX = panY = 0.0f;
+        markerVisible = NO;
+    }
+    if (page >= 0) {
+        if (page != pageIndex) panX = panY = 0.0f;
+        pageIndex = page;
+    }
     [workerLock lock];
     [sharedXdv release];
     sharedXdv = data; /* retains the alloc'd object */
@@ -230,23 +299,68 @@
     sharedTexmfRoot = rootStr;
     sharedDocGeneration++;
     pendingNotifyGeneration = sharedDocGeneration;
-    sharedPageIndex = 0;
-    sharedZoom = 1.0f;
-    sharedFit = YES;
-    sharedPanX = 0.0f;
-    sharedPanY = 0.0f;
+    sharedPageIndex = pageIndex;
+    sharedHasTarget = hasTarget;
+    sharedTarget = pt;
+    sharedZoom = zoom;
+    sharedFit = fitToWindow;
+    sharedPanX = panX;
+    sharedPanY = panY;
     sharedBoundsW = (float)[self bounds].size.width;
     sharedBoundsH = (float)[self bounds].size.height;
     sharedSerial++;
     latestSerial = sharedSerial;
     [workerLock unlockWithCondition:1];
 
+    hasDocument = YES;
+    [self updateMarkerOverlay];
+    return YES;
+}
+
+- (void)resetViewState
+{
+    [workerLock lock];
+    sharedSerial++;
+    latestSerial = sharedSerial;
+    pendingNotifyGeneration = 0;
+    sharedHasTarget = NO;
+    [workerLock unlock];
+
+    hasDocument = NO;
     pageIndex = 0;
+    pageCount = 0;
+    pageWidth = 0.0f;
+    pageHeight = 0.0f;
     zoom = 1.0f;
     fitToWindow = YES;
     panX = panY = 0.0f;
-    hasDocument = YES;
-    return YES;
+    markerVisible = NO;
+    markerPage = -1;
+    pageRect = NSZeroRect;
+    imageRect = NSZeroRect;
+    [self releaseImage];
+    [self updateMarkerOverlay];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)updateMarkerOverlay
+{
+    float my;
+    NSRect frame;
+    if (!markerOverlay) return;
+    if (markerVisible && markerPage == pageIndex &&
+        pageWidth > 0.0f && pageHeight > 0.0f &&
+        pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
+        my = pageRect.origin.y + pageRect.size.height -
+             (markerPoint.y / pageHeight) * pageRect.size.height;
+        frame = NSMakeRect(pageRect.origin.x - 12.0f, my - 8.0f, 12.0f, 16.0f);
+        if (!NSEqualRects([markerOverlay frame], frame))
+            [markerOverlay setFrame:frame];
+        [markerOverlay setMarkerVisible:YES];
+        [markerOverlay setNeedsDisplay:YES];
+    } else {
+        [markerOverlay setMarkerVisible:NO];
+    }
 }
 
 - (int)pageCount
@@ -284,21 +398,57 @@
 /* Point is in page points with a top-left origin (SyncTeX convention). */
 - (void)showPage:(int)page atPagePoint:(NSPoint)pt
 {
+    NSRect b = [self bounds];
+    BOOL needRender = NO;
+
     if (page < 0) page = 0;
-    pendingPage = page;
-    pendingTarget = pt;
-    hasPendingTarget = YES;
+    if (pageCount > 0 && page >= pageCount) page = pageCount - 1;
     markerPage = page;
     markerPoint = pt;
     markerVisible = YES;
-    if (pageCount > 0) {
-        int p = page < pageCount ? page : pageCount - 1;
-        if (p != pageIndex) {
-            pageIndex = p;
-            panX = panY = 0.0f;
+    if (pageCount <= 0 || pageWidth <= 0.0f || pageHeight <= 0.0f ||
+        pageRect.size.width <= 0.0f || pageRect.size.height <= 0.0f) {
+        [self updateMarkerOverlay];
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    if (page != pageIndex) {
+        pageIndex = page;
+        panX = 0.0f;
+        panY = 0.0f;
+        [markerOverlay setMarkerVisible:NO];
+        [self scheduleRenderTarget:YES target:pt];
+        return;
+    }
+    {
+        float vx = pageRect.origin.x + (pt.x / pageWidth) * pageRect.size.width;
+        float vy = pageRect.origin.y + pageRect.size.height -
+                   (pt.y / pageHeight) * pageRect.size.height;
+        float margin = 16.0f;
+        if (vx < margin || vx > b.size.width - margin ||
+            vy < margin || vy > b.size.height - margin) {
+            float nx = panX + (b.size.width * 0.5f - vx);
+            float ny = panY + (b.size.height * 0.5f - vy);
+            float limx = (pageRect.size.width - b.size.width) * 0.5f;
+            float limy = (pageRect.size.height - b.size.height) * 0.5f;
+            if (limx < 0.0f) limx = 0.0f;
+            if (limy < 0.0f) limy = 0.0f;
+            if (nx < -limx) nx = -limx;
+            if (nx > limx) nx = limx;
+            if (ny < -limy) ny = -limy;
+            if (ny > limy) ny = limy;
+            if (nx != panX || ny != panY) {
+                panX = nx;
+                panY = ny;
+                needRender = YES;
+            }
         }
     }
-    [self invalidateRender];
+    [self updateMarkerOverlay];
+    if (needRender) {
+        [self setNeedsDisplay:YES];
+        [self scheduleRender];
+    }
 }
 
 - (void)zoomIn
@@ -363,7 +513,7 @@
                                               (size_t)bitmap.height,
                                               8, 32,
                                               (size_t)bitmap.width * 4, cs,
-                                              kCGImageAlphaNoneSkipLast,
+                                              kCGImageAlphaPremultipliedFirst,
                                               provider, NULL,
                                               0, kCGRenderingIntentDefault);
             }
@@ -371,46 +521,15 @@
             if (cs) CGColorSpaceRelease(cs);
             imageRect = res->imageRect;
         }
-    }
-    if (hasPendingTarget && res->ok) {
-        int want = pendingPage;
-        if (want >= res->pageCount) want = res->pageCount - 1;
-        if (want < 0) want = 0;
-        if (want != res->pageIndex) {
-            /* Stale page count when the target was requested: retry. */
-            pageIndex = want;
-            panX = panY = 0.0f;
-            [self invalidateRender];
-        } else if (pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
-            NSRect b = [self bounds];
-            float vx, vy, ux, uy, nx, ny, limx, limy;
-            vx = pageRect.origin.x +
-                 (pageWidth > 0.0f ? pendingTarget.x / pageWidth : 0.0f) *
-                     pageRect.size.width;
-            vy = pageRect.origin.y + pageRect.size.height -
-                 (pageHeight > 0.0f ? pendingTarget.y / pageHeight : 0.0f) *
-                     pageRect.size.height;
-            /* pageRect already includes the current pan: undo, then recenter. */
-            ux = vx - panX;
-            uy = vy - panY;
-            nx = b.size.width * 0.5f - ux;
-            ny = b.size.height * 0.5f - uy;
-            limx = (pageRect.size.width - b.size.width) * 0.5f;
-            limy = (pageRect.size.height - b.size.height) * 0.5f;
-            if (limx < 0.0f) limx = 0.0f;
-            if (limy < 0.0f) limy = 0.0f;
-            if (nx < -limx) nx = -limx;
-            if (nx > limx) nx = limx;
-            if (ny < -limy) ny = -limy;
-            if (ny > limy) ny = limy;
-            hasPendingTarget = NO;
-            if (nx != panX || ny != panY) {
-                panX = nx;
-                panY = ny;
-                [self scheduleRender];
-            }
+        if (res->hasTarget) {
+            markerPage = res->pageIndex;
+            markerPoint = res->target;
+            markerVisible = YES;
         }
+    } else {
+        markerVisible = NO;
     }
+    [self updateMarkerOverlay];
     [self setNeedsDisplay:YES];
 }
 
@@ -459,7 +578,8 @@
         NSString *root;
         int reqPage;
         float reqZoom, reqPanX, reqPanY, bw, bh;
-        BOOL reqFit, stop, skip;
+        BOOL reqFit, reqHasTarget, stop, skip;
+        NSPoint reqTarget;
         AQXPreviewResult *res;
 
         [workerLock lockWhenCondition:1];
@@ -474,6 +594,8 @@
         data = [sharedXdv retain];
         root = [sharedTexmfRoot retain];
         reqPage = sharedPageIndex;
+        reqHasTarget = sharedHasTarget;
+        reqTarget = sharedTarget;
         reqZoom = sharedZoom;
         reqFit = sharedFit;
         reqPanX = sharedPanX;
@@ -580,10 +702,36 @@
                     if (pan_y < -lim) pan_y = -lim;
                     if (pan_y > lim) pan_y = lim;
                 }
-                res->panX = pan_x;
-                res->panY = pan_y;
                 cx = (bW - pw) * 0.5f;
                 cy = (bH - ph) * 0.5f;
+                if (reqHasTarget) {
+                    float tx, ty, margin = 16.0f;
+                    float fx = pwpt > 0.0f ? reqTarget.x / pwpt : 0.0f;
+                    float fy = phpt > 0.0f ? reqTarget.y / phpt : 0.0f;
+                    tx = cx + pan_x + fx * pw;
+                    ty = cy + pan_y + (1.0f - fy) * ph;
+                    if (tx < margin || tx > bW - margin ||
+                        ty < margin || ty > bH - margin) {
+                        pan_x = bW * 0.5f - (cx + fx * pw);
+                        pan_y = bH * 0.5f - (cy + (1.0f - fy) * ph);
+                        if (pw <= bW) pan_x = 0.0f;
+                        else {
+                            float lim = (pw - bW) * 0.5f;
+                            if (pan_x < -lim) pan_x = -lim;
+                            if (pan_x > lim) pan_x = lim;
+                        }
+                        if (ph <= bH) pan_y = 0.0f;
+                        else {
+                            float lim = (ph - bH) * 0.5f;
+                            if (pan_y < -lim) pan_y = -lim;
+                            if (pan_y > lim) pan_y = lim;
+                        }
+                    }
+                    res->hasTarget = YES;
+                    res->target = reqTarget;
+                }
+                res->panX = pan_x;
+                res->panY = pan_y;
                 x = cx + pan_x;
                 y = cy + pan_y;
                 x = (float)(int)(x >= 0.0f ? x + 0.5f : x - 0.5f);
@@ -647,49 +795,49 @@
 - (void)drawRect:(NSRect)dirty
 {
     CGContextRef cg;
-    NSRect b = [self bounds];
-    (void)dirty;
 
     cg = (CGContextRef)[[NSGraphicsContext currentContext] graphicsPort];
     if (!cg) return;
 
     CGContextSaveGState(cg);
     CGContextSetRGBFillColor(cg, 0.76f, 0.78f, 0.80f, 1.0f);
-    CGContextFillRect(cg, CGRectMake(0, 0, b.size.width, b.size.height));
+    CGContextFillRect(cg, CGRectMake(dirty.origin.x, dirty.origin.y,
+                                     dirty.size.width, dirty.size.height));
 
     if (pageWidth > 0.0f && pageHeight > 0.0f &&
-        pageRect.size.width > 0.0f && pageRect.size.height > 0.0f) {
-        /* subtle page border/shadow, then white paper and the cropped image */
-        CGContextSetRGBFillColor(cg, 0.25f, 0.25f, 0.27f, 0.45f);
-        CGContextFillRect(cg, CGRectMake(pageRect.origin.x + 3.0f,
-                                         pageRect.origin.y - 3.0f,
-                                         pageRect.size.width,
-                                         pageRect.size.height));
-        CGContextSetRGBFillColor(cg, 1.0f, 1.0f, 1.0f, 1.0f);
-        CGContextFillRect(cg, CGRectMake(pageRect.origin.x, pageRect.origin.y,
-                                         pageRect.size.width,
-                                         pageRect.size.height));
+        pageRect.size.width > 0.0f && pageRect.size.height > 0.0f &&
+        NSIntersectsRect(dirty, pageRect)) {
         if (image) {
+            /* The bitmap already carries the white paper; paint only the
+               thin shadow strips instead of filling the page twice. */
+            CGContextSetRGBFillColor(cg, 0.25f, 0.25f, 0.27f, 0.45f);
+            CGContextFillRect(cg, CGRectMake(
+                pageRect.origin.x + pageRect.size.width,
+                pageRect.origin.y - 3.0f, 3.0f, pageRect.size.height));
+            CGContextFillRect(cg, CGRectMake(
+                pageRect.origin.x + 3.0f, pageRect.origin.y - 3.0f,
+                pageRect.size.width, 3.0f));
+        } else {
+            CGContextSetRGBFillColor(cg, 0.25f, 0.25f, 0.27f, 0.45f);
+            CGContextFillRect(cg, CGRectMake(pageRect.origin.x + 3.0f,
+                                             pageRect.origin.y - 3.0f,
+                                             pageRect.size.width,
+                                             pageRect.size.height));
+            CGContextSetRGBFillColor(cg, 1.0f, 1.0f, 1.0f, 1.0f);
+            CGContextFillRect(cg, CGRectMake(pageRect.origin.x,
+                                             pageRect.origin.y,
+                                             pageRect.size.width,
+                                             pageRect.size.height));
+        }
+        /* Only touch the page bitmap when the dirty rect actually overlaps
+           it; marker-only repaints stay cheap. */
+        if (image && NSIntersectsRect(dirty, imageRect)) {
             CGContextSetInterpolationQuality(cg, kCGInterpolationNone);
             CGContextDrawImage(cg, CGRectMake(imageRect.origin.x,
                                               imageRect.origin.y,
                                               imageRect.size.width,
                                               imageRect.size.height),
                                (CGImageRef)image);
-        }
-        if (markerVisible && markerPage == pageIndex &&
-            pageWidth > 0.0f && pageHeight > 0.0f) {
-            float my;
-            my = pageRect.origin.y + pageRect.size.height -
-                 (markerPoint.y / pageHeight) * pageRect.size.height;
-            /* Small triangle in the left margin, pointing at the target
-               line, so it never covers the typeset text. */
-            CGContextSetRGBFillColor(cg, 0.85f, 0.10f, 0.10f, 0.85f);
-            CGContextMoveToPoint(cg, pageRect.origin.x - 10.0f, my - 4.0f);
-            CGContextAddLineToPoint(cg, pageRect.origin.x - 10.0f, my + 4.0f);
-            CGContextAddLineToPoint(cg, pageRect.origin.x - 3.0f, my);
-            CGContextClosePath(cg);
-            CGContextFillPath(cg);
         }
     }
     CGContextRestoreGState(cg);

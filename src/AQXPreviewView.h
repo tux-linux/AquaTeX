@@ -23,6 +23,7 @@
     /* Display state, owned by the main thread. */
     aqx_page_bitmap bitmap;
     void *image;
+    id markerOverlay;
     int pageIndex;
     int pageCount;
     float pageWidth;
@@ -39,10 +40,7 @@
     BOOL stopping;
     id delegate;
 
-    /* Forward-search target (page points, top-left origin). */
-    BOOL hasPendingTarget;
-    int pendingPage;
-    NSPoint pendingTarget;
+    /* Forward-search marker (page points, top-left origin). */
     int markerPage;
     NSPoint markerPoint;
     BOOL markerVisible;
@@ -59,6 +57,8 @@
     unsigned long long sharedDocGeneration;
     unsigned long long pendingNotifyGeneration; /* main thread only */
     int sharedPageIndex;
+    BOOL sharedHasTarget;
+    NSPoint sharedTarget;
     float sharedZoom;
     BOOL sharedFit;
     float sharedPanX;
@@ -67,8 +67,16 @@
     float sharedBoundsH;
 }
 
+/* Load a freshly compiled XDV.  When hasTarget is YES the view keeps its
+   page/zoom/pan if the target is already visible and otherwise pans it into
+   view before rendering, so one request produces one page bitmap.  page < 0
+   keeps the current page. */
 - (BOOL)loadXdv:(const unsigned char *)bytes length:(size_t)len
-        texmfRoot:(const char *)root;
+        texmfRoot:(const char *)root
+             page:(int)page
+        hasTarget:(BOOL)hasTarget
+           target:(NSPoint)pt;
+- (void)resetViewState;
 - (void)setDelegate:(id)newDelegate;
 - (id)delegate;
 - (void)shutdown;

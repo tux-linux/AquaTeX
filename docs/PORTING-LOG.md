@@ -2398,3 +2398,72 @@ this document are ~0.6 s in both GUI and headless; 0.1-0.2 s for a 25-page
 document would need a different snapshot model (fewer, cheaper checkpoints),
 not a GUI fix.  A follow-up could decimate the chain more aggressively after
 convergence, before the first edit arrives.
+
+### Step 60 - GUI edit path review: one render per compile, deferred SyncTeX,
+### snapshot throttling
+
+Reviewed the whole warm-edit path (editor keystroke, compile worker, preview
+worker, paint) on the maximized Puma window (`multi.tex`) and the 25-page
+`exercices.tex` benchmark.  Findings and fixes:
+
+- **Preview was reset and redrawn several times per compile.**  `loadXdv`
+  reset page/zoom/pan to page 1 on every result, then `syncPreviewToCaret`
+  called `showPage:` which invalidated the render again (extra XDV parse and
+  page raster), and the old pending-target retry in `applyResult:` could
+  schedule a third render.  `loadXdv` now keeps page, zoom and pan,
+  `compileFinished` passes the page directly, and the worker computes target
+  pan and renders once.  A preview load now does exactly one parse
+  (`parse-start` -> `render` -> `apply` -> `draw`).
+- **Sync preview re-rendered stale XDV during compiles.**  Caret-sync timers
+  fired 0.25 s after typing even while a compile was running, re-rasterizing
+  the old page and stealing CPU from the engine.  `scheduleSyncPreview` is
+  gated on `compiling`/`needsRecompile`/`debounceTimer`; `showPage:` only
+  re-renders when the page changes or the target is outside the visible
+  viewport, and marker moves use a tiny overlay.
+- **Marker overlay on 10.1.**  OS X 10.1 `NSView` has no `-setHidden:` (it
+  threw during window setup); the overlay uses its own visibility flag.  The
+  preview's `drawRect:` now paints only the dirty rect's background, skips
+  the image when the dirty rect does not intersect `imageRect`, and paints
+  two thin shadow strips instead of two full-page fills when a bitmap is
+  present.  The worker's marker subview also no longer forces a full page
+  repaint.
+- **Premultiplied-first pixel format.**  The page bitmap context and
+  `CGImage` now use `kCGImageAlphaPremultipliedFirst` instead of
+  `kCGImageAlphaNoneSkipLast`.  On a maximized window, a full-page draw went
+  from ~129 ms of `CGContextDrawImage` decode + ~43 ms fills to ~57 ms
+  decode + ~30 ms total fills.
+- **Lazy SyncTeX.**  `aqx_compile_preview()` skips the SyncTeX fetch; the
+  compile worker posts the preview result first and then requests
+  `aqx_compile_fetch_synctex()` only when no newer edit arrived during the
+  compile.  The fetched stream is passed through the barrier filename
+  rewrite (otherwise forward search looks for `aqx-snapshot-barrier.tex` and
+  misses), then `synctexReady:` installs it and moves the preview marker.
+  Removes 85-150 ms from the 25-page warm compile critical path.
+- **Pause-only preview for large documents.**  Documents over 16 KiB use a
+  0.15 s idle debounce and 0.40 s typing-burst debounce (instead of 0.05 s /
+  0.25 s), so typing bursts do not queue a 0.6-9 s compile per keystroke.
+- **Snapshot forks throttled by wall clock.**  The engine's query timestamps
+  are not in ms; the old `time > 500 + last_time` condition created a
+  snapshot on almost every file read during a long compile (75 forks in the
+  first 30 s).  Each fork of a snapshot process costs a few hundred ms on
+  Puma.  `need_snapshot` now grants periodic snapshots only after the
+  barrier is live and at most once per second of wall time (small documents
+  <=16 KiB still skip periodic snapshots entirely).
+
+Measured on the VM:
+
+| Case | Before | After |
+|---|---|---|
+| Cold 25-page compile, headless | 95 s | 64.6 s (11 snapshots) |
+| Warm top/middle edits, 25 pages, headless | 82 s in GUI, 38-181 s headless | 12-13 s stable |
+| Maximized `multi.tex` single-char edit to status | 0.74 s reported / 0.43-0.50 s visual | 0.32 s status, ~0.42 s visual incl. paint |
+| Maximized warm compile phase | 330-440 ms | 186-210 ms clean (up to ~390 ms under VM load) |
+| Preview page paint (maximized) | ~174 ms | ~87-102 ms |
+
+Remaining bottleneck for the 25-page heavy-math document is that any edit
+that changes the root `.aux` makes the barrier body differ near its inlined
+aux block, so rollback goes all the way to the barrier and replays the full
+body (~9.5 s without snapshot overhead on this VM).  Next candidate: keep
+aux refresh out of the barrier body or otherwise avoid re-invalidating the
+whole body for aux-only changes, and revisit whether per-page checkpoints
+are worth their fork cost.  All 25 regression checks pass (`run_tests.sh`).

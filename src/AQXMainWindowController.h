@@ -53,6 +53,8 @@
     BOOL typingBurst;
     NSString *pendingIndexPath;
     void *syncState; /* aqx_sync *, rebuilt after each successful compile */
+    BOOL syncStateStale;
+    unsigned long editSerial;
     NSTimer *syncTimer;
     id compileLock;
     id compileDoneLock;

@@ -656,10 +656,11 @@ aqx_compiler *aqx_compiler_open(const char *engine_path, const char *doc_path,
   return c;
 }
 
-int aqx_compiler_compile(aqx_compiler *c,
-                         const unsigned char *override_data,
-                         size_t override_len,
-                         aqx_compile_result *result)
+static int compiler_compile_impl(aqx_compiler *c,
+                                 const unsigned char *override_data,
+                                 size_t override_len,
+                                 int want_synctex,
+                                 aqx_compile_result *result)
 {
   const unsigned char *root;
   size_t root_len;
@@ -857,6 +858,7 @@ int aqx_compiler_compile(aqx_compiler *c,
   outbuf = txp_engine_stdout_data(c->engine);
   copy_buffer_out(docbuf, &result->xdv, &result->xdv_len, 0);
   copy_buffer_out(outbuf, (unsigned char **)&result->log, &result->log_len, 1);
+  if (want_synctex)
   {
     fz_buffer *synbuf = NULL;
     send(synctex, c->engine, &synbuf);
@@ -874,6 +876,14 @@ int aqx_compiler_compile(aqx_compiler *c,
   result->exit_code = (result->xdv && result->xdv_len > 0) ? 0 : 1;
   result->ok = (result->xdv && result->xdv_len > 0) ? 1 : 0;
   return 0;
+}
+
+int aqx_compiler_compile(aqx_compiler *c,
+                         const unsigned char *override_data,
+                         size_t override_len,
+                         aqx_compile_result *result)
+{
+  return compiler_compile_impl(c, override_data, override_len, 1, result);
 }
 
 void aqx_compiler_close(aqx_compiler *c)
@@ -947,16 +957,19 @@ static void cache_store(aqx_compiler *c, const char *engine, const char *doc,
   cached_texmf = texmf ? xstrdup(texmf) : NULL;
 }
 
-int aqx_compile(const char *engine_path, const char *doc_path,
-                const char *override_path,
-                const unsigned char *override_data, size_t override_len,
-                const char *texmf_root, aqx_compile_result *result)
+static int aqx_compile_common(const char *engine_path, const char *doc_path,
+                              const char *override_path,
+                              const unsigned char *override_data,
+                              size_t override_len,
+                              const char *texmf_root, int want_synctex,
+                              aqx_compile_result *result)
 {
   int attempt;
   int rc;
 
   if (!result) return -1;
   result_clear(result);
+  if (!want_synctex) result->tex_scale = 0.0f;
 
   for (attempt = 0; attempt < 2; attempt++)
   {
@@ -973,8 +986,8 @@ int aqx_compile(const char *engine_path, const char *doc_path,
       cache_store(c, engine_path, doc_path, override_path, texmf_root);
     }
 
-    rc = aqx_compiler_compile(cached_compiler, override_data, override_len,
-                              result);
+    rc = compiler_compile_impl(cached_compiler, override_data, override_len,
+                               want_synctex, result);
     if (rc >= 0) return rc;
 
     cache_close();
@@ -983,6 +996,54 @@ int aqx_compile(const char *engine_path, const char *doc_path,
   }
   set_error(result, "compile session failed");
   return -1;
+}
+
+int aqx_compile(const char *engine_path, const char *doc_path,
+                const char *override_path,
+                const unsigned char *override_data, size_t override_len,
+                const char *texmf_root, aqx_compile_result *result)
+{
+  return aqx_compile_common(engine_path, doc_path, override_path,
+                            override_data, override_len, texmf_root, 1,
+                            result);
+}
+
+int aqx_compile_preview(const char *engine_path, const char *doc_path,
+                        const char *override_path,
+                        const unsigned char *override_data,
+                        size_t override_len,
+                        const char *texmf_root,
+                        aqx_compile_result *result)
+{
+  return aqx_compile_common(engine_path, doc_path, override_path,
+                            override_data, override_len, texmf_root, 0,
+                            result);
+}
+
+int aqx_compile_fetch_synctex(const char *engine_path, const char *doc_path,
+                              const char *override_path,
+                              const char *texmf_root,
+                              aqx_compile_result *result)
+{
+  fz_buffer *synbuf = NULL;
+  if (!result) return -1;
+  result_clear(result);
+  if (!cached_compiler ||
+      !cache_matches(engine_path, doc_path, override_path, texmf_root) ||
+      !cached_compiler->engine)
+  {
+    set_error(result, "no compiled session for synctex");
+    return -1;
+  }
+  send(synctex, cached_compiler->engine, &synbuf);
+  copy_buffer_out(synbuf, &result->synctex, &result->synctex_len, 0);
+  result->tex_scale = send(scale_factor, cached_compiler->engine);
+  /* Forward search matches source filenames, so apply the same barrier
+     input-name rewrite that a compile-time SyncTeX fetch performs. */
+  if (result->synctex && cached_compiler->doc_name)
+    rewrite_barrier_refs(result, cached_compiler->doc_name);
+  result->ok = result->synctex ? 1 : 0;
+  return 0;
 }
 
 void aqx_compile_abort_engines(void)
