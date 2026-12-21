@@ -3198,3 +3198,18 @@ a different incremental typesetter or unsound page-level reuse.
 - Verification: 63 core tests and Puma 10.1 build pass; Tiger 10.4 build
   succeeds (58,932 KiB app) and the changes were installed to
   `~/Applications/AquaTeX.app`.
+
+### Step 84 - Skip auto-pairing for LaTeX delimiter commands
+
+- `(` / `[` / `{` auto-pairing now checks the preceding command context
+  (`isCommandDelimiterContextAtLocation:`) and skips auto-insertion for
+  TeX's delimiter-sizing/escaped delimiters: `\left(`, `\right)`, `\middle`,
+  `\big*`/`\Big*`/`\bigg*`/`\Bigg*` variants, and direct escapes `\(`, `\[`,
+  `\{`.  Closing delimiters in that context also no longer consume an
+  adjacent `)`/`]`/`}` as an auto-paired close.
+- Ordinary command arguments such as `\frac{` still pair braces automatically;
+  only sizing/escaped delimiter commands are excluded.
+- Verified on Tiger with the test build: typing `\left(` then `x` then
+  `\right)` produces exactly `\left(x\right)` with no stray auto-inserted
+  parenthesis.  Puma 10.1 build + 63 tests pass; Tiger app rebuilt and
+  installed to `~/Applications/AquaTeX.app`.

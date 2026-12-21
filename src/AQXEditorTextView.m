@@ -20,6 +20,7 @@
                selection:(NSValue *)selectionValue;
 - (void)adjustStopsForRange:(NSRange)range delta:(int)delta;
 - (BOOL)tryCloseEnvironmentWithBrace;
+- (BOOL)isCommandDelimiterContextAtLocation:(unsigned int)loc;
 - (BOOL)lineIsOnlyEnvironmentStart:(NSString *)line
                               upto:(unsigned int)caretOffset
                         envLength:(unsigned int *)envLen;
@@ -735,6 +736,55 @@
     return YES;
 }
 
+/* Return YES for delimiter left-parens/brackets that are part of a TeX
+   command rather than plain paired text, e.g. \left(, \right), \big[,
+   or the inline/display math escapes \( and \[.  Those must not get an
+   automatic closing delimiter. */
+- (BOOL)isCommandDelimiterContextAtLocation:(unsigned int)loc
+{
+    NSString *str = [self string];
+    unsigned int len = [str length], i, end;
+    NSString *cmd;
+    if (loc == 0 || loc > len) return NO;
+    i = loc;
+    while (i > 0) {
+        unichar c = [str characterAtIndex:i - 1];
+        if (c == ' ' || c == '\t') i--;
+        else break;
+    }
+    end = i;
+    while (i > 0) {
+        unichar c = [str characterAtIndex:i - 1];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            c == '@')
+            i--;
+        else break;
+    }
+    if (i == 0 || [str characterAtIndex:i - 1] != '\\')
+        return NO;
+    if (i == end) return YES; /* \( or \[ */
+    cmd = [str substringWithRange:NSMakeRange(i, end - i)];
+    return [cmd isEqualToString:@"left"] ||
+           [cmd isEqualToString:@"right"] ||
+           [cmd isEqualToString:@"middle"] ||
+           [cmd isEqualToString:@"big"] ||
+           [cmd isEqualToString:@"Big"] ||
+           [cmd isEqualToString:@"bigg"] ||
+           [cmd isEqualToString:@"Bigg"] ||
+           [cmd isEqualToString:@"bigl"] ||
+           [cmd isEqualToString:@"bigr"] ||
+           [cmd isEqualToString:@"Bigl"] ||
+           [cmd isEqualToString:@"Bigr"] ||
+           [cmd isEqualToString:@"biggl"] ||
+           [cmd isEqualToString:@"biggr"] ||
+           [cmd isEqualToString:@"Biggl"] ||
+           [cmd isEqualToString:@"Biggr"] ||
+           [cmd isEqualToString:@"bigm"] ||
+           [cmd isEqualToString:@"Bigm"] ||
+           [cmd isEqualToString:@"biggm"] ||
+           [cmd isEqualToString:@"Biggm"];
+}
+
 - (void)insertText:(id)insertString
 {
     NSString *str;
@@ -751,7 +801,8 @@
         sel = [self selectedRange];
         oldLen = [[self string] length];
 
-        if (c == '{') {
+        if (c == '{' &&
+            ![self isCommandDelimiterContextAtLocation:sel.location]) {
             if (sel.length > 0) {
                 NSString *selected = [[self string] substringWithRange:sel];
                 NSString *wrapped = [NSString stringWithFormat:@"{%@}", selected];
@@ -765,7 +816,8 @@
             }
             return;
         }
-        if (c == '(' || c == '[') {
+        if ((c == '(' || c == '[') &&
+            ![self isCommandDelimiterContextAtLocation:sel.location]) {
             unichar close = (c == '(') ? ')' : ']';
             if (sel.length > 0) {
                 NSString *selected = [[self string] substringWithRange:sel];
@@ -792,7 +844,8 @@
         if (c == ')' || c == ']') {
             NSString *whole = [self string];
             if (sel.length == 0 && sel.location < oldLen &&
-                [whole characterAtIndex:sel.location] == c)
+                [whole characterAtIndex:sel.location] == c &&
+                ![self isCommandDelimiterContextAtLocation:sel.location])
             {
                 [self clearSnippetStops];
                 [self setSelectedRange:NSMakeRange(sel.location + 1, 0)];
@@ -808,7 +861,8 @@
             if (sel.length == 0 && [self tryCloseEnvironmentWithBrace])
                 return;
             if (sel.length == 0 && sel.location < oldLen &&
-                [whole characterAtIndex:sel.location] == '}')
+                [whole characterAtIndex:sel.location] == '}' &&
+                ![self isCommandDelimiterContextAtLocation:sel.location])
             {
                 [self clearSnippetStops];
                 [self setSelectedRange:NSMakeRange(sel.location + 1, 0)];
