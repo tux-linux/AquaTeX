@@ -61,7 +61,8 @@ APP_NAME=$(basename "$APP")
 rm -f "$ARCHIVE" "$ARCHIVE.tmp"
 (
     cd "$(dirname "$APP")"
-    COPYFILE_DISABLE=1 tar czf "$ARCHIVE.tmp" "$APP_NAME"
+    COPYFILE_DISABLE=1 COPY_EXTENDED_ATTRIBUTES_DISABLE=1 \
+        tar czf "$ARCHIVE.tmp" "$APP_NAME"
 )
 if tar tzf "$ARCHIVE.tmp" | \
    grep -E '(^|/)(__MACOSX|\._|PaxHeader|\.DS_Store)|cache/texpresso/format' >/dev/null; then

@@ -171,10 +171,13 @@ tar xzf /tmp/aquatex-deploy-src.tgz -C "\$SRC_DIR"
 rm -f /tmp/aquatex-deploy-src.tgz
 
 cd "\$SRC_DIR"
-echo "-- building AquaTeX (10.1) --"
+OS_MAJOR=\`uname -r | cut -d. -f1\`
+TARGET=10.1
+if [ "\$OS_MAJOR" = "8" ]; then TARGET=10.4; fi
+echo "-- building AquaTeX (\$TARGET) --"
 env AQX_TOOLCHAIN="\$ASSET_DIR/toolchain" \
     AQX_GNUPREFIX="\$ASSET_DIR/toolchain" \
-    sh build.sh 10.1 > /tmp/aquatex-build-g3.log 2>&1 || {
+    sh build.sh "\$TARGET" > /tmp/aquatex-build-g3.log 2>&1 || {
         echo "build failed; last log lines:" >&2
         tail -80 /tmp/aquatex-build-g3.log >&2
         exit 1

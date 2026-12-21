@@ -121,4 +121,9 @@ static void aqx_enqueue_main(id target, SEL selector, id argument)
 }
 @end
 
+#else /* !AQX_PUMA (Tiger) */
+void AQXLowerCurrentThreadPriority(void)
+{
+    /* Native threads are fine on Tiger; keep the hook for shared callers. */
+}
 #endif /* AQX_PUMA */

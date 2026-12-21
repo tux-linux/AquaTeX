@@ -67,15 +67,19 @@
 }
 @end
 
+#ifdef AQX_PUMA
 @interface NSTabView (AQXPumaTabs)
 - (void)_layoutTabs;
 @end
+#endif
 
 /* Puma's native NSTabView centres its tab row unless the tab rects are
-   nudged after the private layout pass (same trick as AquaTerm). */
+   nudged after the private layout pass (same trick as AquaTerm).  Tiger
+   lays tabs out normally. */
 @interface AQXTabView : NSTabView
 @end
 @implementation AQXTabView
+#ifdef AQX_PUMA
 - (void)_layoutTabs
 {
     NSArray *items;
@@ -95,6 +99,7 @@
         r->origin.x += delta;
     }
 }
+#endif
 @end
 
 @interface AQXErrorPanel (Private)

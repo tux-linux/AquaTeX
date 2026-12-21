@@ -1817,9 +1817,51 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     aqx_compile_shutdown();
 }
 
+- (BOOL)windowShouldClose:(NSWindow *)sender
+{
+    (void)sender;
+    if (!dirty) return YES;
+    if (closeSheetActive) return NO;
+    closeSheetActive = YES;
+    NSBeginAlertSheet(@"Save changes before closing?",
+                      @"Save", @"Cancel", @"Don't Save",
+                      window, self,
+                      @selector(closeSheetDidEnd:returnCode:contextInfo:),
+                      NULL, NULL,
+                      @"The document has unsaved changes. Do you want to save them before closing?");
+    return NO;
+}
+
+- (void)closeSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode
+             contextInfo:(void *)contextInfo
+{
+    (void)sheet;
+    (void)contextInfo;
+    if (!closeSheetActive) return;
+    closeSheetActive = NO;
+    if (returnCode == NSAlertDefaultReturn) {
+        [self saveDocument:nil];
+        if (!dirty)
+            [self performSelector:@selector(closeWindowAfterSheet)
+                       withObject:nil afterDelay:0.0];
+    } else if (returnCode == NSAlertOtherReturn) {
+        /* Don't Save: close without prompting again. */
+        dirty = NO;
+        [self updateTitle];
+        [self performSelector:@selector(closeWindowAfterSheet)
+                   withObject:nil afterDelay:0.0];
+    }
+}
+
+- (void)closeWindowAfterSheet
+{
+    if (window) [window performClose:nil];
+}
+
 - (void)windowWillClose:(NSNotification *)notification
 {
     (void)notification;
+    closeSheetActive = NO;
     [self shutdown];
 }
 

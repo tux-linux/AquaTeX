@@ -3097,3 +3097,38 @@ a different incremental typesetter or unsound page-level reuse.
   G3 integration-test leftover (`test_compile_synctex`/`texpresso-xetex`) that
   was consuming CPU; first launch on the G3 spends a few minutes building the
   format cache as expected.
+
+### Step 80 - Tiger 10.4 native build, deploy-script test, and close/quit save prompt
+
+- **Tiger target in `build.sh`**: accepts `10.4`/`10.4u`/`tiger`.  On Tiger it
+  compiles all C/ObjC/AquaTerm sources with system GCC 4.0.1 and
+  `-isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4`;
+  omits the Puma libc compat object; uses FreeType from the staged
+  prefix or `/usr/X11R6` fallback (no MacPorts dependency); keeps
+  `-DAQX_PUMA` only for the core C sources' engine trap/select path while
+  compiling Objective-C and AquaTerm without Puma-only UI paths.
+  - Tiger source compatibility: `AQXLowerCurrentThreadPriority` fallback,
+    Puma dispatcher call guarded, AquaTerm embedded category already guarded,
+    `NSMainMenu`/`NSAppleMenu` private names on Tiger, and `_layoutTabs`
+    override kept Puma-only.
+  - `scripts/package-puma-app.sh` sets both `COPYFILE_DISABLE=1` and
+    `COPY_EXTENDED_ATTRIBUTES_DISABLE=1`; Tiger tar otherwise emits
+    `._AquaTeX.app` AppleDouble entries.  `scripts/deploy-puma.sh` detects
+    remote OS via `uname -r` (1.x -> 10.1, 8.x -> 10.4) and picks the target
+    automatically.
+- **Close/quit prompt crash fix**:
+  - Added `windowShouldClose:` in `AQXMainWindowController`: dirty docs show
+    the native Save / Cancel / Don't Save sheet (Cancel stays, Save writes and
+    closes if no longer dirty, Don't Save clears dirty and closes).
+  - Fixed `NSBeginAlertSheet` argument order in `AQXAppDelegate` (the
+    callback selector belongs in the `didEndSelector` slot); on Tiger the old
+    ordering crashed in `_NXDoLocalRunAlertSheet` when Cmd+Q/close reached
+    `applicationShouldTerminate:`.
+- **Verified on Tiger** (`nicolas@192.168.1.32`, 10.4.11, system GCC 4.0.1):
+  `AQX_SSH_PASS=a AQX_REMOTE_SRC=~/Development/AquaTeX-tiger-deploy
+  sh scripts/deploy-puma.sh nicolas@192.168.1.32` built, packaged (58,924 KiB)
+  and installed `~/Applications/AquaTeX.app`.  Preview/edit works; clicking
+  the red close button on a modified document now shows the sheet, Cancel
+  keeps it open, Don't Save closes/quit without a new crash log; Cmd+Q dirty
+  sheet also works; first-run format cache rebuild completed (~1m35s) and
+  subsequent preview was 0.10 s.  Puma VM rebuild + 63 tests still pass.

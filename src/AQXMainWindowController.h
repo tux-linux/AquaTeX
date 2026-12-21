@@ -41,6 +41,7 @@
     NSString *statusText;
     BOOL untitled;
     BOOL dirty;
+    BOOL closeSheetActive;
     BOOL wrapLines;
     BOOL editorScrollerShown;
     int indentWidth;

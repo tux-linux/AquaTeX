@@ -1,9 +1,11 @@
 #!/bin/sh
-# build.sh -- build AquaTeX for Mac OS X 10.1 Puma.
+# build.sh -- build AquaTeX for Mac OS X 10.1 Puma or 10.4 Tiger (PowerPC).
 #
-# Run on the Puma VM.  The overlay/core C sources use GCC 3.3.6 (because the
-# TeXpresso DVI interpreter needs C99), while the Cocoa/Objective-C shell and
-# final link use Puma's stock Apple compiler and frameworks.
+# On Puma the core C sources use GCC 3.3.6 (because the TeXpresso DVI
+# interpreter needs C99), while the Cocoa/Objective-C shell and final link
+# use Puma's stock Apple compiler and frameworks.  On Tiger the same target
+# uses Tiger's system GCC 4.0.1 and the 10.4u SDK; FreeType can come from the
+# staged toolchain or /usr/X11R6.
 set -e
 
 cd "$(dirname "$0")"
@@ -11,12 +13,9 @@ ROOT=$(pwd)
 TARGET=${1:-10.1}
 case "$TARGET" in
     10.1|10.1.5|puma) TARGET=10.1 ;;
-    10.4|10.4u|tiger)
-        echo "Tiger build is not wired yet; build/validate on Puma 10.1 first." >&2
-        exit 2
-        ;;
+    10.4|10.4u|tiger) TARGET=10.4 ;;
     *)
-        echo "usage: $0 [10.1]" >&2
+        echo "usage: $0 [10.1|10.4]" >&2
         exit 2
         ;;
 esac
@@ -25,11 +24,14 @@ APP=build/AquaTeX.app
 OBJ=build/obj
 TC=${AQX_TOOLCHAIN:-$HOME/Development/aqx/toolchain}
 GCC=${AQX_GCC:-$TC/bin/gcc}
+CC=${CC:-cc}
 if [ -z "$AQX_GNUPREFIX" ]; then
     if [ -f /tmp/aqx-prefix/lib/libfreetype.a ]; then
         AQX_GNUPREFIX=/tmp/aqx-prefix
     elif [ -f "$HOME/Development/aqx/toolchain/lib/libfreetype.a" ]; then
         AQX_GNUPREFIX="$HOME/Development/aqx/toolchain"
+    elif [ "$TARGET" = "10.4" ] && [ -f /usr/X11R6/lib/libfreetype.a ]; then
+        AQX_GNUPREFIX=/usr/X11R6
     else
         AQX_GNUPREFIX=/tmp/aqx-prefix
     fi
@@ -38,11 +40,23 @@ FT=$AQX_GNUPREFIX
 FTINC=$FT/include/freetype2
 FTLIB=$FT/lib/libfreetype.a
 FW=${AQX_FRAMEWORKS_DIR:-/tmp/aqx-frameworks}
-CC=${CC:-cc}
 
-if [ ! -x "$GCC" ]; then
-    echo "error: GCC 3.3.6 not found at $GCC (set AQX_GCC)" >&2
-    exit 1
+SDK=""
+SDK_FLAGS=""
+CORE_CC=$GCC
+if [ "$TARGET" = "10.4" ]; then
+    SDK=${AQX_SDK:-/Developer/SDKs/MacOSX10.4u.sdk}
+    if [ ! -d "$SDK" ]; then
+        echo "error: Mac OS X 10.4u SDK not found at $SDK (set AQX_SDK)" >&2
+        exit 1
+    fi
+    SDK_FLAGS="-isysroot $SDK -mmacosx-version-min=10.4"
+    CORE_CC=${AQX_CORE_CC:-$CC}
+else
+    if [ ! -x "$GCC" ]; then
+        echo "error: GCC 3.3.6 not found at $GCC (set AQX_GCC)" >&2
+        exit 1
+    fi
 fi
 if [ ! -f "$FTLIB" ]; then
     echo "error: FreeType archive not found at $FTLIB" >&2
@@ -72,12 +86,21 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
 cp Info.plist "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-CORE_CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -DAQX_PUMA=1 -DAQX_HEADLESS=1 -O2 -g -I$FW \
-    -I$ROOT/compat/mupdf-shim/include \
-    -I$ROOT/vendor/texpresso/src/include \
-    -I$ROOT/vendor/texpresso/src/dvi \
-    -I$ROOT/vendor/texpresso/src/frontend \
-    -I$ROOT/src -I$FTINC -D_DARWIN_C_SOURCE"
+if [ "$TARGET" = "10.4" ]; then
+    CORE_CFLAGS="-w -std=gnu99 -DAQX_PUMA=1 -DAQX_HEADLESS=1 -O2 -g $SDK_FLAGS -I$FW \
+        -I$ROOT/compat/mupdf-shim/include \
+        -I$ROOT/vendor/texpresso/src/include \
+        -I$ROOT/vendor/texpresso/src/dvi \
+        -I$ROOT/vendor/texpresso/src/frontend \
+        -I$ROOT/src -I$FTINC -D_DARWIN_C_SOURCE"
+else
+    CORE_CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -DAQX_PUMA=1 -DAQX_HEADLESS=1 -O2 -g -I$FW \
+        -I$ROOT/compat/mupdf-shim/include \
+        -I$ROOT/vendor/texpresso/src/include \
+        -I$ROOT/vendor/texpresso/src/dvi \
+        -I$ROOT/vendor/texpresso/src/frontend \
+        -I$ROOT/src -I$FTINC -D_DARWIN_C_SOURCE"
+fi
 
 CORE_SRCS="
     vendor/texpresso/src/dvi/dvi_context.c
@@ -101,7 +124,6 @@ CORE_SRCS="
     vendor/texpresso/src/frontend/synctex.c
     vendor/texpresso/src/frontend/engine_tex.c
     compat/mupdf-shim/src/shim.c
-    compat/puma-libc/compat.c
     src/aqx_xdv.c
     src/aqx_sync.c
     src/aqx_compile.c
@@ -109,9 +131,18 @@ CORE_SRCS="
     src/aqx_log.c
     src/aqx_policy.c
 "
+if [ "$TARGET" = "10.1" ]; then
+    CORE_SRCS="$CORE_SRCS
+    compat/puma-libc/compat.c"
+fi
 
-OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
-AQT_CFLAGS="-O2 -g -Wall -DAQT_PUMA=1 -DAQT_EMBEDDED=1 -I$AQT_DIR/src -Isrc -I$FW -Icompat/mupdf-shim/include"
+if [ "$TARGET" = "10.4" ]; then
+    OBJ_CFLAGS="-O2 -g -Wall $SDK_FLAGS -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
+    AQT_CFLAGS="-O2 -g -Wall -DAQT_EMBEDDED=1 $SDK_FLAGS -I$AQT_DIR/src -Isrc -I$FW -Icompat/mupdf-shim/include"
+else
+    OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
+    AQT_CFLAGS="-O2 -g -Wall -DAQT_PUMA=1 -DAQT_EMBEDDED=1 -I$AQT_DIR/src -Isrc -I$FW -Icompat/mupdf-shim/include"
+fi
 AQT_SRCS="
     AQTConfig.m
     AQTCompat.m
@@ -139,7 +170,7 @@ CORE_OBJS=""
 for f in $CORE_SRCS; do
     o="$OBJ/core_$(basename "$f" .c).o"
     echo "CC(core) $f"
-    "$GCC" $CORE_CFLAGS -c "$ROOT/$f" -o "$o"
+    "$CORE_CC" $CORE_CFLAGS -c "$ROOT/$f" -o "$o"
     CORE_OBJS="$CORE_OBJS $o"
 done
 
@@ -165,7 +196,7 @@ for f in $AQT_SRCS; do
 done
 
 echo "LD $APP/Contents/MacOS/AquaTeX"
-"$CC" -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS $AQT_OBJS "$FTLIB" \
+"$CC" $SDK_FLAGS -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS $AQT_OBJS "$FTLIB" \
     -framework Cocoa -framework Carbon -framework ApplicationServices -framework CoreFoundation -lm
 # Mark the bundle as an app package for Classic/Puma Finder.
 if [ -x /Developer/Tools/SetFile ]; then

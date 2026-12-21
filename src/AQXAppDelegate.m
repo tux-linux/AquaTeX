@@ -136,14 +136,21 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
 {
     NSMenu *mainMenu = [[NSMenu alloc] initWithTitle:@"AquaTeX"];
     NSMenu *appMenu;
+#ifndef AQX_PUMA
+    [mainMenu setValue:@"NSMainMenu" forKey:@"name"];
+#endif
     NSMenuItem *appItem, *fileItem, *editItem, *viewItem, *buildItem;
     NSMenu *fileMenu, *editMenu, *viewMenu, *buildMenu;
     unsigned int cmd = NSCommandKeyMask;
     unsigned int cmdShift = NSCommandKeyMask | NSShiftKeyMask;
 
     /* On 10.1 the main menu title and an empty first submenu/item are how
-       AquaTerm/Aqua apps get the native compact bold app-menu title. */
+       AquaTerm/Aqua apps get the native compact bold app-menu title; Tiger
+       uses its private NSMainMenu/NSAppleMenu names. */
     appMenu = [[NSMenu alloc] initWithTitle:@""];
+#ifndef AQX_PUMA
+    [appMenu setValue:@"NSAppleMenu" forKey:@"name"];
+#endif
     addItem(appMenu, @"About AquaTeX",
             @selector(orderFrontStandardAboutPanel:), @"", nil, 0);
     [appMenu addItem:[NSMenuItem separatorItem]];
@@ -155,7 +162,9 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
                                  keyEquivalent:@""];
     [mainMenu addItem:appItem];
     [appItem setSubmenu:appMenu];
+#ifdef AQX_PUMA
     [NSApp setAppleMenu:appMenu];
+#endif
     [appItem release];
     [appMenu release];
 
@@ -296,7 +305,9 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     NSString *engine, *texmf;
     (void)notification;
     [self configureEmbeddedTerminal];
+#ifdef AQX_PUMA
     AQXPrepareMainThreadDispatcher();
+#endif
     engine = [self findEnginePath];
     texmf = [self findTexmfRoot];
     controller = [[AQXMainWindowController alloc] initWithEnginePath:engine
@@ -335,9 +346,8 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     NSBeginAlertSheet(@"Save changes before quitting?",
                       @"Save", @"Cancel", @"Don't Save",
                       w, self,
-                      NULL,
                       @selector(quitSheetDidDismiss:returnCode:contextInfo:),
-                      NULL,
+                      NULL, NULL,
                       @"The document has unsaved changes. Do you want to save them before quitting?");
     return NSTerminateLater;
 }

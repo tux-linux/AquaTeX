@@ -1,12 +1,12 @@
 # Building AquaTeX
 
-AquaTeX builds natively on Mac OS X 10.1 (Puma) PowerPC hosts (VM, G3 iMac,
-PowerBook) and can also be cross-deployed from a modern Mac over SSH.  The
-build is self-contained: it needs no Git on the 10.1 host.
+AquaTeX builds natively on Mac OS X 10.1 (Puma) and 10.4 (Tiger) PowerPC
+hosts (VM, G3 iMac, PowerBook) and can also be cross-deployed from a modern
+Mac over SSH.  The build is self-contained: it needs no Git on the target.
 
 ## Requirements
 
-On the 10.1 build/run host:
+On a 10.1 Puma build/run host:
 
 - Mac OS X 10.1 with the stock developer tools (`cc` 2.95.2, headers,
   frameworks).  AquaTeX uses stock `cc` for Objective-C and final linking.
@@ -14,6 +14,16 @@ On the 10.1 build/run host:
   (`aqx-toolchain-darwin10.1-ppc.tgz`).  Only `build.sh` and native tests need
   it; the installed app does not.
 - About 200 MB of free disk space while building/packaging.
+
+On a 10.4 Tiger build/run host:
+
+- Mac OS X 10.4 with Xcode / system GCC 4.0.1 and the 10.4u SDK
+  (`/Developer/SDKs/MacOSX10.4u.sdk`, override with `AQX_SDK`).
+- FreeType 2.6.5 headers/static lib: either the staged toolchain prefix or
+  the system `/usr/X11R6` X11 FreeType (`build.sh` checks both).  Do not rely
+  on MacPorts.
+- `sh build.sh 10.4` selects Tiger mode automatically from the architecture;
+  the same engine binary and `texmf` tree work on Tiger.
 
 For a complete running app, also stage:
 
@@ -52,29 +62,35 @@ scp puma:~/Development/aqx/builds/texpresso-xetex-2026-12-19 \
     ~/Development/aqx/texpresso-xetex-2026-12-19
 ```
 
-## Option 1: deploy from a modern Mac to any Puma host (recommended)
+## Option 1: deploy from a modern Mac to a Puma or Tiger PPC host (recommended)
 
 ```sh
 AQX_SSH_PASS=password \
 sh scripts/deploy-puma.sh user@host
 ```
 
-For example, on the G3 iMac at `192.168.1.62`:
+Examples (tested):
 
 ```sh
+# G3 iMac, Mac OS X 10.1
 AQX_SSH_PASS=abcde sh scripts/deploy-puma.sh nicolas@192.168.1.62
+
+# PowerBook G4, Mac OS X 10.4.11 (password "a")
+AQX_SSH_PASS=a sh scripts/deploy-puma.sh nicolas@192.168.1.32
 ```
 
 The script:
 
 1. packs the current source tree including `third_party/aquaterm/`;
-2. opens one legacy SSH connection (10.1 needs old Kex/cipher options) and
-   uploads the source, toolchain, engine and texmf when missing;
+2. opens one legacy SSH connection (old 10.1/10.4 sshd needs legacy
+   Kex/cipher options) and uploads the source, toolchain, engine and texmf
+   when missing;
 3. extracts the toolchain to `~/Development/aqx/toolchain` and sets
    `/tmp/aqx-prefix` to point at it;
 4. extracts the engine to `~/Development/aqx/builds/`, texmf to
    `~/Development/aqx/texmf/`, and source to `~/Development/AquaTeX/`;
-5. runs `build.sh 10.1` with `AQX_TOOLCHAIN`/`AQX_GNUPREFIX` set;
+5. detects the remote OS from `uname -r` and runs `build.sh 10.1` on Puma or
+   `build.sh 10.4` on Tiger with `AQX_TOOLCHAIN`/`AQX_GNUPREFIX` set;
 6. runs `scripts/package-puma-app.sh` to embed the engine and texmf;
 7. installs the app to `~/Applications/AquaTeX.app`.
 
@@ -93,7 +109,7 @@ AQX_REMOTE_APP_DIR=/path  # remote app dir (default ~/Applications)
 Toolchain/engine/texmf are uploaded only if missing remotely; later
 source-only deploys are small.
 
-## Option 2: build directly on a Puma host
+## Option 2: build directly on a Puma/Tiger host
 
 On the 10.1 host (VM, PowerBook, or G3 iMac):
 
@@ -134,6 +150,19 @@ env AQX_TOOLCHAIN=$HOME/Development/aqx/toolchain \
 FreeType via `/tmp/aqx-prefix` or the toolchain path.  It compiles the C core
 with GCC 3.3.6 and the Objective-C shell/AquaTerm sources with stock `cc`.
 
+On Tiger, use the 10.4 target instead:
+
+```sh
+env AQX_GNUPREFIX=$HOME/Development/aqx/toolchain \
+    sh build.sh 10.4
+```
+
+On Tiger `build.sh` compiles everything with system GCC 4.0.1 and
+`-isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4`; it
+omits the Puma-only libc compat object and uses native Tiger dispatcher/AppKit
+paths for the ObjC and AquaTerm sources.  The staged FreeType prefix works, and
+if no staged prefix is present it falls back to `/usr/X11R6` FreeType.
+
 Package the engine and texmf into the app and install it:
 
 ```sh
@@ -145,6 +174,26 @@ mkdir -p ~/Applications
 rm -rf ~/Applications/AquaTeX.app
 cp -R build/AquaTeX.app ~/Applications/AquaTeX.app
 ```
+
+### Tiger PowerBook notes
+
+Tested on a PowerBook G4 running 10.4.11 (`nicolas@192.168.1.32`):
+
+- `AQX_SSH_PASS=a sh scripts/deploy-puma.sh nicolas@192.168.1.32` uploaded the
+  Puma toolchain/engine/texmf, built with target `10.4`, packaged and
+  installed `~/Applications/AquaTeX.app` (~59 MB).
+- The app previews and edits normally.  On a new engine/cache layout, the
+  first launch may rebuild the TeX format cache (about 1-2 minutes on the
+  1.25 GHz G4; status shows `Compiling...` while the engine builds
+  `~/.cache/texpresso/format`).  Subsequent launches use the 3403-byte `.deps`
+  cache and compile in ~0.1 s.
+- Closing window (`windowShouldClose:`) and quitting (`applicationShouldTerminate:`)
+  with an edited document show the native Save / Cancel / Don't Save sheet.
+  Choosing Don't Save exits and shuts down the terminal/engine child processes;
+  Cancel keeps the window open.
+- On Tiger, GNU tar otherwise creates a `._AquaTeX.app` AppleDouble entry for
+  the app bundle; `package-puma-app.sh` now sets both `COPYFILE_DISABLE=1` and
+  `COPY_EXTENDED_ATTRIBUTES_DISABLE=1` when archiving.
 
 ### G3 iMac notes
 
