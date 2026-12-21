@@ -196,6 +196,10 @@ echo "-- installing to \$APP_DIR/AquaTeX.app --"
 mkdir -p "\$APP_DIR"
 rm -rf "\$APP_DIR/AquaTeX.app"
 cp -R "\$SRC_DIR/build/AquaTeX.app" "\$APP_DIR/AquaTeX.app"
+if [ -x /Developer/Tools/SetFile ]; then
+    /Developer/Tools/SetFile -a B -t APPL -c '????' "\$APP_DIR/AquaTeX.app"
+    /Developer/Tools/SetFile -a B -t APPL -c '????' "\$SRC_DIR/build/AquaTeX.app"
+fi
 echo "Installed: \$APP_DIR/AquaTeX.app"
 du -sk "\$APP_DIR/AquaTeX.app"
 REMOTE

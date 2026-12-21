@@ -53,6 +53,9 @@ chmod 755 "$RES/texpresso-xetex"
 # Do not ship Finder metadata, AppleDouble files, or tar AppleDouble headers.
 find "$APP" \( -name '.DS_Store' -o -name '._*' -o -name 'PaxHeader' \) \
     -exec rm -rf {} \; 2>/dev/null || true
+if [ -x /Developer/Tools/SetFile ]; then
+    /Developer/Tools/SetFile -a B -t APPL -c '????' "$APP"
+fi
 
 APP_NAME=$(basename "$APP")
 rm -f "$ARCHIVE" "$ARCHIVE.tmp"

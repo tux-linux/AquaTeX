@@ -201,3 +201,9 @@ editor-core and compile/SyncTeX integration checks.
   `deploy-puma.sh` already uses these.
 - **No `/tmp/aqx-prefix` writable** — on a fresh host create it as your user:
   `ln -s ~/Development/aqx/toolchain /tmp/aqx-prefix`.
+- **Finder shows `AquaTeX.app` as a folder instead of an application** — on
+  10.1 the bundle needs the HFS bundle bit/type as well as `Info.plist` and
+  `PkgInfo`.  The build/package/deploy scripts now run
+  `/Developer/Tools/SetFile -a B -t APPL -c '????' <app>`; if you copied the
+  app manually, run that command on `~/Applications/AquaTeX.app` and reopen
+  the folder in Finder.

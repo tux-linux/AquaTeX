@@ -3091,3 +3091,9 @@ a different incremental typesetter or unsound page-level reuse.
 - Added general build/deploy documentation in `docs/BUILD.md` covering modern
   Mac deployment, direct Puma-host builds, G3 notes, packaging, tests and
   FreeType/toolchain troubleshooting.
+- Set the Finder app package metadata (`SetFile -a B -t APPL -c '????'`) in
+  `build.sh`, `package-puma-app.sh` and `deploy-puma.sh`; on 10.1 a copied app
+  bundle otherwise appears as a folder in Finder.  Also killed the interrupted
+  G3 integration-test leftover (`test_compile_synctex`/`texpresso-xetex`) that
+  was consuming CPU; first launch on the G3 spends a few minutes building the
+  format cache as expected.

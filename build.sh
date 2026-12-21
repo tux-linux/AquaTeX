@@ -167,4 +167,10 @@ done
 echo "LD $APP/Contents/MacOS/AquaTeX"
 "$CC" -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS $AQT_OBJS "$FTLIB" \
     -framework Cocoa -framework Carbon -framework ApplicationServices -framework CoreFoundation -lm
+# Mark the bundle as an app package for Classic/Puma Finder.
+if [ -x /Developer/Tools/SetFile ]; then
+    /Developer/Tools/SetFile -a B -t APPL -c '????' "$APP"
+elif command -v SetFile >/dev/null 2>&1; then
+    SetFile -a B -t APPL -c '????' "$APP"
+fi
 echo "Built $APP"
