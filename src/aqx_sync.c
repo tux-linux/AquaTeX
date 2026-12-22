@@ -123,6 +123,78 @@ static int aqx_line_number_at(const char *src, size_t offset)
   return line;
 }
 
+/* Locate a \[ ... \] display-math block containing target_line (including
+   its opening and closing lines).  XeTeX/LaTeX often attributes the display
+   equation to the closing \] line, so mapping the whole block to that line's
+   position keeps forward search on the equation instead of the paragraph
+   baseline above it.  Comments and \\[..] line-break options are ignored. */
+static int aqx_source_bracket_math_end(const char *src, size_t len,
+                                       int target_line, int *out_end_line)
+{
+  size_t i = 0;
+  while (i < len)
+  {
+    unsigned char c = (unsigned char)src[i];
+    if (c == '%')
+    {
+      while (i < len && src[i] != '\n') i++;
+      continue;
+    }
+    if (c == '\\')
+    {
+      if (i + 1 < len && src[i + 1] == '\\')
+      {
+        i += 2;
+        continue;
+      }
+      if (i + 1 < len && src[i + 1] == '[')
+      {
+        int begin_line = aqx_line_number_at(src, i);
+        int end_line = -1;
+        size_t k = i + 2;
+        while (k < len)
+        {
+          unsigned char e = (unsigned char)src[k];
+          if (e == '%')
+          {
+            while (k < len && src[k] != '\n') k++;
+            continue;
+          }
+          if (e == '\\' && k + 1 < len && src[k + 1] == ']')
+          {
+            end_line = aqx_line_number_at(src, k);
+            k += 2;
+            break;
+          }
+          if (e == '\\' && k + 1 < len && src[k + 1] == '\\')
+          {
+            k += 2;
+            continue;
+          }
+          k++;
+        }
+        if (end_line >= begin_line && target_line >= begin_line &&
+            target_line <= end_line)
+        {
+          *out_end_line = end_line;
+          return 1;
+        }
+        if (end_line >= 0)
+        {
+          i = k;
+          continue;
+        }
+        i += 2;
+        continue;
+      }
+      i += (i + 1 < len) ? 2 : 1;
+      continue;
+    }
+    i++;
+  }
+  return 0;
+}
+
 /* Locate the display math environment containing target_line, if any, and
    compute its 0-based row index from top-level `\\` row separators. */
 static int aqx_source_env_row(const char *src, size_t len, int target_line,
@@ -255,6 +327,33 @@ int aqx_sync_forward_source(aqx_sync *s, const char *path,
   if (source && source_len > 0 && current_page >= 0)
   {
     int env_end_line = 0, row = 0;
+    int bracket_end_line = 0;
+    if (aqx_source_bracket_math_end(source, source_len, line,
+                                    &bracket_end_line))
+    {
+      if (synctex_page_line_position(s->ctx, s->stx, s->buf,
+                                     (unsigned)current_page, path,
+                                     bracket_end_line, &px, &py, &col))
+      {
+        if (page) *page = current_page;
+        if (x) *x = (float)px * s->tex_scale;
+        if (y) *y = (float)py * s->tex_scale;
+        return 1;
+      }
+      {
+        int matched = 0;
+        if (synctex_page_line_next(s->ctx, s->stx, s->buf,
+                                   (unsigned)current_page, path,
+                                   bracket_end_line, &matched, &px, &py,
+                                   &col))
+        {
+          if (page) *page = current_page;
+          if (x) *x = (float)px * s->tex_scale;
+          if (y) *y = (float)py * s->tex_scale;
+          return 1;
+        }
+      }
+    }
     if (aqx_source_env_row(source, source_len, line,
                            &env_end_line, &row))
     {

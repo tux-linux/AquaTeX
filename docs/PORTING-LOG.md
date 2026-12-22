@@ -3271,3 +3271,23 @@ a different incremental typesetter or unsound page-level reuse.
   fresh session takes about 10 s on the 550 MHz G4 (cold TeXpresso session +
   format/font loading + aux-stabilizing pass); subsequent body edits reuse the
   warm session and measured 0.24 s on the same machine.
+
+### Step 87 - SyncTeX fixes for lists and \[ ... \] display math
+
+- **List items (`enumerate`/`itemize`/`description`)**: XeTeX attributes each
+  item's trailing kern/glue at the *previous* row's right margin to the next
+  `\item` source line, while the item's own text is on the next visual row.
+  Exact-line selection in `synctex_page_line_position()` and
+  `synctex_page_line_next()` previously picked the topmost record, so forward
+  search from the 2nd/3rd item jumped back up to the previous row.  Both now
+  anchor on the leftmost record for the line (ties broken by topmost), which
+  keeps list items, itemize, description and ordinary lines on their actual
+  rows.
+- **`\[ ... \]` display equations**: `aqx_source_bracket_math_end()` detects
+  bracket-delimited display math blocks (ignoring comments and `\\[..]`
+  line-break options) and maps the opening `\[`, body lines and closing `\]`
+  to the closing line's SyncTeX equation row instead of the paragraph baseline
+  above the equation; this also fixes the second display block after a list.
+- **Tests**: added `tests/test_sync_lists_math.c` covering enumerate, itemize,
+  description and two `\[ ... \]` blocks after text and lists.  Full Puma suite
+  now **75** checks, all passing.

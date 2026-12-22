@@ -109,6 +109,12 @@ echo "CC(test) tests/test_sync_align.c"
     $CORE_OBJS "$FTLIB" \
     -framework ApplicationServices -framework CoreFoundation -lm
 
+echo "CC(test) tests/test_sync_lists_math.c"
+"$GCC" $CFLAGS -c "$ROOT/tests/test_sync_lists_math.c" -o "$OUT/test_sync_lists_math.o"
+"$CC" -o "$OUT/test_sync_lists_math" "$OUT/test_sync_lists_math.o" \
+    $CORE_OBJS "$FTLIB" \
+    -framework ApplicationServices -framework CoreFoundation -lm
+
 echo "CC(test) tests/test_policy.c"
 "$GCC" $CFLAGS -c "$ROOT/tests/test_policy.c" -o "$OUT/test_policy.o"
 "$CC" -o "$OUT/test_policy" "$OUT/test_policy.o" "$OUT/core_aqx_policy.o" -lm
@@ -168,6 +174,38 @@ trailing text
 TEX
     echo "== align SyncTeX source mapping test =="
     "$OUT/test_sync_align" "$ENGINE" "$TMP/align.tex" "$TEXMF"
+    cat > "$TMP/lists_math.tex" <<'TEX'
+\documentclass{article}
+\usepackage{amsmath}
+\begin{document}
+Before list.
+\begin{enumerate}
+  \item First item text
+  \item Second item text
+  \item Third item text
+\end{enumerate}
+After list.
+\[
+  a^2 + b^2 = c^2
+\]
+After display.
+\begin{itemize}
+  \item Alpha item
+  \item Beta item
+\end{itemize}
+\[
+  E = mc^2
+\]
+End text.
+\begin{description}
+  \item[Term one] First description
+  \item[Term two] Second description
+\end{description}
+Final text.
+\end{document}
+TEX
+    echo "== list/math SyncTeX source mapping test =="
+    "$OUT/test_sync_lists_math" "$ENGINE" "$TMP/lists_math.tex" "$TEXMF"
     rm -rf "$TMP"
 else
     echo "SKIP compile/synctex integration test: engine/texmf not found"

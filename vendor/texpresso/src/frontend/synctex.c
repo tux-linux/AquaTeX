@@ -827,7 +827,8 @@ int synctex_page_line_position(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
           (flen == (int)base_len ||
            fname[flen - (int)base_len - 1] == '/' ||
            fname[flen - (int)base_len - 1] == '\\')) {
-        if (!found || r.point.y < best_y) {
+        if (!found || r.point.x < best_x ||
+            (r.point.x == best_x && r.point.y < best_y)) {
           found = 1;
           best_y = r.point.y;
           best_x = r.point.x;
@@ -897,7 +898,8 @@ int synctex_page_line_next(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
         continue;
       if (r.link.line == line)
       {
-        if (!found_exact || r.point.y < exact_y)
+        if (!found_exact || r.point.x < exact_x ||
+            (r.point.x == exact_x && r.point.y < exact_y))
         {
           found_exact = 1;
           exact_x = r.point.x;
