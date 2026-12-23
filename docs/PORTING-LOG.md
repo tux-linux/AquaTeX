@@ -3301,3 +3301,21 @@ a different incremental typesetter or unsound page-level reuse.
   archives via `gh release create v1.0` (release title `AquaTeX`).
 - Captured a Puma VM demo GIF (`docs/screenshots/aquatex-demo.gif`) showing
   live typing, build log, embedded terminal and SyncTeX page navigation.
+
+### Step 89 - Preview scrollbars and zoom menu click behavior
+
+- **Preview scrollbars**: `AQXPreviewView` now manages native `NSScroller`
+  subviews for the preview viewport.  They appear only outside crop-to-content
+  mode when the rendered page is larger than the visible viewport, with proper
+  blue Aqua knobs (horizontally when zoomed wider than the pane, vertically
+  when taller).  In crop mode and when fit/unzoomed they are removed from the
+  view hierarchy completely rather than left as blank scroller slots.  The
+  worker render viewport accounts for visible scroller width/height, and
+  dragging/clicking scrollers updates `panX`/`panY` and re-renders.
+- **Zoom toolbar menu**: `AQXToolbarButton` now opens popup menus on mouse-up
+  so a normal click-and-release keeps the Zoom preset menu open; choosing
+  200% shows both horizontal and vertical scrollbars on the Puma VM, while
+  Fit/Crop shows none.
+- **Puma verification**: rebuilt and deployed to the Puma VM; verified Fit
+  page (no bars), 200% zoom (blue horizontal + vertical bars, pannable page),
+  and Crop to content (no bars).

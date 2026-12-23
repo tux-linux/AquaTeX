@@ -42,6 +42,10 @@
     float panYLimit; /* scroll limit of the applied result */
     NSRect imageRect;
     NSRect pageRect;
+    NSScroller *hScroller;
+    NSScroller *vScroller;
+    BOOL showHScroller;
+    BOOL showVScroller;
     NSPoint dragPoint;
     BOOL dragging;
     BOOL hasDocument;

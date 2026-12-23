@@ -1118,14 +1118,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     pressed = YES;
     [self setNeedsDisplay:YES];
     [self display];
-    if (menuOnDown) {
-        if (target && action && [target respondsToSelector:action])
-            [target performSelector:action withObject:self];
-        pressed = NO;
-        [self setNeedsDisplay:YES];
-        [self display];
-        return;
-    }
+    /* Popup menus also open on mouse-up so a normal click-and-release
+       leaves the menu visible instead of dismissing it immediately. */
     while (1) {
         NSEvent *ev = [[self window]
             nextEventMatchingMask:(NSLeftMouseUpMask | NSLeftMouseDraggedMask)
@@ -1152,6 +1146,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         [self display];
     }
     (void)event;
+    (void)menuOnDown;
 }
 @end
 

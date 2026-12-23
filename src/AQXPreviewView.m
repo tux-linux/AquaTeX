@@ -53,6 +53,10 @@
 - (void)updateMarkerOverlay;
 - (void)notifyPageChanged;
 - (void)releaseImage;
+- (NSSize)contentSize;
+- (void)layoutScrollers;
+- (void)updateScrollers;
+- (void)scrollerChanged:(id)sender;
 @end
 
 @implementation AQXPreviewView
@@ -84,6 +88,16 @@
         markerPage = -1;
         markerPoint = NSZeroPoint;
         markerVisible = NO;
+        showHScroller = NO;
+        showVScroller = NO;
+        hScroller = [[NSScroller alloc] initWithFrame:NSMakeRect(0, 0, 100, 15)];
+        vScroller = [[NSScroller alloc] initWithFrame:NSMakeRect(0, 0, 15, 100)];
+        [hScroller setTarget:self];
+        [hScroller setAction:@selector(scrollerChanged:)];
+        [hScroller setEnabled:YES];
+        [vScroller setTarget:self];
+        [vScroller setAction:@selector(scrollerChanged:)];
+        [vScroller setEnabled:YES];
 
         workerLock = [[NSConditionLock alloc] initWithCondition:0];
         workerDoneLock = [[NSConditionLock alloc] initWithCondition:0];
@@ -121,6 +135,8 @@
     [sharedTexmfRoot release];
     [workerLock release];
     [workerDoneLock release];
+    [hScroller release];
+    [vScroller release];
     [self releaseImage];
     [super dealloc];
 }
@@ -171,7 +187,7 @@
 {
     NSSize b;
     if (!hasDocument || stopping) return;
-    b = [self bounds].size;
+    b = [self contentSize];
     [workerLock lock];
     sharedSerial++;
     latestSerial = sharedSerial;
@@ -201,6 +217,111 @@
     [self setNeedsDisplay:YES];
 }
 
+- (NSSize)contentSize
+{
+    NSSize b = [self bounds].size;
+    if (showVScroller && b.width > 15.0f) b.width -= 15.0f;
+    if (showHScroller && b.height > 15.0f) b.height -= 15.0f;
+    if (b.width < 1.0f) b.width = 1.0f;
+    if (b.height < 1.0f) b.height = 1.0f;
+    return b;
+}
+
+- (void)layoutScrollers
+{
+    NSRect b = [self bounds];
+    float sw = 15.0f;
+    NSRect hf, vf;
+    if (showHScroller) {
+        hf = NSMakeRect(0.0f, 0.0f,
+                        b.size.width - (showVScroller ? sw : 0.0f), sw);
+        [hScroller setFrame:hf];
+        if (![hScroller superview]) [self addSubview:hScroller];
+    } else if ([hScroller superview]) {
+        [hScroller removeFromSuperview];
+    }
+    if (showVScroller) {
+        vf = NSMakeRect(b.size.width - sw,
+                        showHScroller ? sw : 0.0f,
+                        sw,
+                        b.size.height - (showHScroller ? sw : 0.0f));
+        [vScroller setFrame:vf];
+        if (![vScroller superview]) [self addSubview:vScroller];
+    } else if ([vScroller superview]) {
+        [vScroller removeFromSuperview];
+    }
+    [self setNeedsDisplay:YES];
+}
+
+- (void)updateScrollers
+{
+    NSSize b = [self bounds].size;
+    NSSize cs;
+    BOOL wantH = NO, wantV = NO;
+    float pw = pageRect.size.width, ph = pageRect.size.height;
+    float hval = 0.0f, vval = 0.0f;
+    float hprop = 1.0f, vprop = 1.0f;
+    if (!hasDocument || !image || pw <= 0.0f || ph <= 0.0f) {
+        if (showHScroller || showVScroller) {
+            showHScroller = NO;
+            showVScroller = NO;
+            [self layoutScrollers];
+        }
+        return;
+    }
+    if (!cropToContent) {
+        float sw = 15.0f;
+        if (ph > b.height + 0.5f) wantV = YES;
+        if (pw > b.width - (wantV ? sw : 0.0f) + 0.5f) wantH = YES;
+        if (wantH && ph > b.height - sw + 0.5f) wantV = YES;
+    }
+    (void)cs;
+    if (wantH != showHScroller || wantV != showVScroller) {
+        showHScroller = wantH;
+        showVScroller = wantV;
+        [self layoutScrollers];
+        if (hasDocument) {
+            [self scheduleRender];
+            return;
+        }
+    }
+    cs = [self contentSize];
+    if (pw > cs.width + 0.5f) {
+        float lim = (pw - cs.width) * 0.5f;
+        hprop = cs.width / pw;
+        hval = 1.0f - (panX + lim) / (2.0f * lim);
+        if (hval < 0.0f) hval = 0.0f;
+        if (hval > 1.0f) hval = 1.0f;
+    }
+    if (ph > cs.height + 0.5f) {
+        float lim = (ph - cs.height) * 0.5f;
+        vprop = cs.height / ph;
+        vval = (panY + lim) / (2.0f * lim);
+        if (vval < 0.0f) vval = 0.0f;
+        if (vval > 1.0f) vval = 1.0f;
+    }
+    [hScroller setFloatValue:hval knobProportion:hprop];
+    [vScroller setFloatValue:vval knobProportion:vprop];
+    [hScroller setNeedsDisplay:YES];
+    [vScroller setNeedsDisplay:YES];
+}
+
+- (void)scrollerChanged:(id)sender
+{
+    NSSize cs = [self contentSize];
+    float val = [sender floatValue];
+    if (sender == hScroller) {
+        float lim = (pageRect.size.width - cs.width) * 0.5f;
+        if (lim < 0.0f) lim = 0.0f;
+        panX = lim - val * 2.0f * lim;
+    } else if (sender == vScroller) {
+        float lim = (pageRect.size.height - cs.height) * 0.5f;
+        if (lim < 0.0f) lim = 0.0f;
+        panY = val * 2.0f * lim - lim;
+    }
+    [self invalidateRender];
+}
+
 - (void)setFrameSize:(NSSize)newSize
 {
     NSSize oldSize = [self frame].size;
@@ -208,6 +329,7 @@
     if (oldSize.width != newSize.width || oldSize.height != newSize.height) {
         panX = panY = 0.0f;
         panYLimit = 0.0f;
+        [self layoutScrollers];
         [self invalidateRender];
     }
 }
@@ -220,17 +342,18 @@
         oldFrame.size.height != frame.size.height) {
         panX = panY = 0.0f;
         panYLimit = 0.0f;
+        [self layoutScrollers];
         [self invalidateRender];
     }
 }
 
 - (float)fitZoom
 {
-    NSRect b = [self bounds];
+    NSSize b = [self contentSize];
     float fw, fh;
     if (pageWidth <= 0.0f || pageHeight <= 0.0f) return 1.0f;
-    fw = (b.size.width - 24.0f) / pageWidth;
-    fh = (b.size.height - 24.0f) / pageHeight;
+    fw = (b.width - 24.0f) / pageWidth;
+    fh = (b.height - 24.0f) / pageHeight;
     if (fw > fh) fw = fh;
     if (fw < 0.1f) fw = 0.1f;
     return fw;
@@ -287,8 +410,8 @@
     sharedPanX = panX;
     sharedPanY = panY;
     sharedPanYLimit = panYLimit;
-    sharedBoundsW = (float)[self bounds].size.width;
-    sharedBoundsH = (float)[self bounds].size.height;
+    sharedBoundsW = (float)[self contentSize].width;
+    sharedBoundsH = (float)[self contentSize].height;
     sharedSerial++;
     latestSerial = sharedSerial;
     [workerLock unlockWithCondition:1];
@@ -322,6 +445,9 @@
     pageRect = NSZeroRect;
     imageRect = NSZeroRect;
     [self releaseImage];
+    showHScroller = NO;
+    showVScroller = NO;
+    [self layoutScrollers];
     [self updateMarkerOverlay];
     [self notifyPageChanged];
     [self setNeedsDisplay:YES];
@@ -337,7 +463,7 @@
     if (frac < 0.0f) frac = 0.0f;
     if (frac > 1.0f) frac = 1.0f;
     my = pageRect.origin.y + pageRect.size.height * (1.0f - frac);
-    bh = [self bounds].size.height;
+    bh = [self contentSize].height;
     if (my < 0.0f) my = 0.0f;
     if (my > bh) my = bh;
     if (outY) *outY = my;
@@ -449,7 +575,7 @@
 /* Point is in page points with a top-left origin (SyncTeX convention). */
 - (void)showPage:(int)page atPagePoint:(NSPoint)pt
 {
-    NSRect b = [self bounds];
+    NSSize b = [self contentSize];
     BOOL needRender = NO;
 
     if (page < 0) page = 0;
@@ -483,12 +609,12 @@
         float vy = pageRect.origin.y + pageRect.size.height -
                    ((pt.y - viewBoxY0) / fby) * pageRect.size.height;
         float margin = 16.0f;
-        if (vx < margin || vx > b.size.width - margin ||
-            vy < margin || vy > b.size.height - margin) {
-            float nx = panX + (b.size.width * 0.5f - vx);
-            float ny = panY + (b.size.height * 0.5f - vy);
-            float limx = (pageRect.size.width - b.size.width) * 0.5f;
-            float limy = (pageRect.size.height - b.size.height) * 0.5f;
+        if (vx < margin || vx > b.width - margin ||
+            vy < margin || vy > b.height - margin) {
+            float nx = panX + (b.width * 0.5f - vx);
+            float ny = panY + (b.height * 0.5f - vy);
+            float limx = (pageRect.size.width - b.width) * 0.5f;
+            float limy = (pageRect.size.height - b.height) * 0.5f;
             if (limx < 0.0f) limx = 0.0f;
             if (limy < 0.0f) limy = 0.0f;
             if (nx < -limx) nx = -limx;
@@ -570,7 +696,7 @@
     panX = res->panX;
     panY = res->panY;
     {
-        float bh = [self bounds].size.height;
+        float bh = [self contentSize].height;
         float h = (res->ok && res->pageCount > 0) ? res->pageRect.size.height
                                                  : 0.0f;
         panYLimit = (h > bh) ? (h - bh) * 0.5f : 0.0f;
@@ -607,6 +733,7 @@
     } else {
         markerVisible = NO;
     }
+    [self updateScrollers];
     [self updateMarkerOverlay];
     [self notifyPageChanged];
     [self setNeedsDisplay:YES];
