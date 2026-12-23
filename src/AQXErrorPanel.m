@@ -63,7 +63,14 @@
 - (void)showTigerBorder
 {
 #ifndef AQX_PUMA
-    if (tigerBorder) return;
+    if (tigerBorder) {
+        /* Keep the 1px page border above late-added content views such as
+           the Packages panel. */
+        [tigerBorder removeFromSuperview];
+        [tigerBorder setFrame:[self bounds]];
+        [self addSubview:tigerBorder];
+        return;
+    }
     tigerBorder = [[AQXPageBorderView alloc] initWithFrame:[self bounds]];
     [tigerBorder setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
     [self addSubview:tigerBorder];
@@ -428,6 +435,8 @@
         [packagesView setFrame:[packagesPage bounds]];
         [packagesView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
         [packagesPage addSubview:packagesView];
+        if ([packagesPage isKindOfClass:[AQXTabPageView class]])
+            [(AQXTabPageView *)packagesPage showTigerBorder];
         [self layoutPackages];
     }
 }

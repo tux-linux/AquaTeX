@@ -25,6 +25,7 @@
     NSString *formatStatePath;
 
     NSTextField *searchField;
+    NSTextField *searchHint;
     NSButton *installButton;
     NSButton *removeButton;
     NSButton *orphanButton;

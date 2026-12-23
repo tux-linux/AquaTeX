@@ -1538,6 +1538,15 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [pagePrevButton setFrame:NSMakeRect(prevX, 0.0f, btnW, statusH)];
     [statusField setFrame:NSMakeRect(28.0f, 3.0f,
                                      prevX - 36.0f, statusH - 6.0f)];
+    /* Tiger does not reliably repaint the exposed strip when page controls
+       change frames from the empty pre-preview layout to the final one;
+       invalidate the whole bar and each control so no stale field/button
+       pixels remain behind the arrows. */
+    [statusBar setNeedsDisplay:YES];
+    [pagePrevButton setNeedsDisplay:YES];
+    [pageNextButton setNeedsDisplay:YES];
+    [pageField setNeedsDisplay:YES];
+    [pageTotalLabel setNeedsDisplay:YES];
 }
 
 - (void)panelDividerDragDelta:(float)dy
@@ -2267,14 +2276,16 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         [pageTotalLabel setStringValue:[NSString stringWithFormat:@"of %d",
                                                                    count]];
         [pageField setEnabled:YES];
-        [pagePrevButton setEnabled:(n > 1)];
-        [pageNextButton setEnabled:(n < count)];
+        /* Keep both pager buttons enabled so Tiger does not render the
+           disabled image-only buttons as invisible; setPageIndex clamps. */
+        [pagePrevButton setEnabled:YES];
+        [pageNextButton setEnabled:YES];
     } else {
         [pageField setStringValue:@""];
         [pageTotalLabel setStringValue:@""];
         [pageField setEnabled:NO];
-        [pagePrevButton setEnabled:NO];
-        [pageNextButton setEnabled:NO];
+        [pagePrevButton setEnabled:YES];
+        [pageNextButton setEnabled:YES];
     }
     [self layoutStatusBarItems];
     [self updateToolbarState];

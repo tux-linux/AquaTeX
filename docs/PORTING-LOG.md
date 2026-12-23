@@ -3424,3 +3424,60 @@ a different incremental typesetter or unsound page-level reuse.
   linking, and `build-pkg-deps.sh` runs it after fresh builds and artifact
   restores; warnings in `AQXPackagePanel`/`AQXProgressSheet` were cleaned up
   (`rootIndex`, unused callback, guarded `setUsesVectorMovement:`).
+
+- **Packages/Toolbox UI polish (Puma + Tiger)**:
+  - The Packages table now sizes its document view to
+    `max(viewportHeight, rowCount * rowHeight + 1)` and calls
+    `reflectScrolledClipView:` after layout/load/search, so the native
+    vertical scroller has a proportional small knob and scrolls all rows
+    (previously the table was forced to viewport height and the knob filled
+    the track).
+  - Toolbox action buttons (`Install`, `Remove`, `Remove Orphans`, `Refresh`)
+    use native small rounded bezels with 11 pt titles in a 20 px frame,
+    sharing the vertical centre of the 22 px search/checkbox row; labels are
+    centred and no longer clipped or overflowing vertically on Tiger.
+  - Package search uses `NSSearchField` on Tiger (native capsule, magnifier,
+    clear button and placeholder) and a framed native `NSTextField` (rounded
+    bezel style, click-through placeholder hint) on Puma.  Puma 10.1's
+    `NSView` has no `setHidden:`; the hint is toggled with
+    `removeFromSuperview`/`addSubview` instead.  The panel reads the field
+    editor text through `currentEditor` and uses a retained debounce timer
+    (delegate callback) so live filtering works on both hosts.
+  - Tiger's `Docs/source` checkbox title is nudged 1 px down via a
+    Tiger-only `AQXSwitchCell` subclass (with the correct `NSRect`
+    `drawTitle:withFrame:inView:` return type) so the label is optically
+    centred with the checkbox.  The checkbox controls whether package
+    installs also fetch/extract the optional `doc/` and `source/` archives;
+    it is off by default for smaller/faster installs, and the confirmation
+    sheet shows the size impact and skips/does not skip accordingly.
+  - Tiger page-turn buttons no longer leave stale pre-layout pixels: after
+    laying out the status bar, the whole bar and pager controls are marked
+    dirty.  Both arrow buttons stay enabled (Tiger draws disabled image-only
+    buttons invisibly); page changes still clamp in `setPageIndex:`.
+  - The Tiger Packages tab now gets the same 1 px page border as the other
+    tabs by re-showing `AQXPageBorderView` above the late-added package view;
+    its click-through `hitTest:nil` preserves table/button interaction.
+- **Sheet UX polish**:
+  - Confirmation message text is attributed with bold lead-in labels
+    (`Package:`, `Packages to install:`, `Download size:`, `Warning:`,
+    `Missing file:`); the dependency line was renamed from "Dependencies to
+    install" to "Packages to install".
+  - Sheet buttons use a -2 px frame gap so the visible rounded bevels have
+    the same ~10 px spacing as Save / Don't Save in `NSAlertPanel`.
+  - Sheets are released and rebuilt on each open.  On Puma, closing a sheet
+    during its slide-up animation left the last animation frame of its
+    buttons painted over the main window; `close` now repaints the host
+    window immediately and again after 0.45 s.  Verified cancel -> reopen
+    on Puma leaves no ghost/overlay.
+- **Verification/tests**: `tests/test_pkg_core.c` expanded to 45 checks,
+  adding no-match/empty/case-insensitive search behavior, `docsize`/
+  `srccontainersize` parsing for the docs/source option, and explicit checks
+  that default extraction skips `doc/`/`source/`/`tlpkg/` while the
+  docs/source path extracts doc and source.  Puma full suite passes (75
+  existing + 45 package-core = 120 checks); host package-core passes 45.
+  Puma and Tiger apps rebuilt/deployed and visually verified (search
+  filtering, scrollbar knob, compact buttons, native search field, centered
+  checkbox label, fixed pager arrows, formatted confirmation sheet, cancel
+  cleanup).  The G3 host at 192.168.1.62 was unreachable (ping/SSH timeout)
+  during this final pass, so the same tree remains pending deploy/retest
+  there.

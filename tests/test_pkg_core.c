@@ -139,6 +139,7 @@ static const char *sample_tlpdb =
     "category Package\n"
     "revision 30\n"
     "doccontainersize 5\n"
+    "srccontainersize 7\n"
     "docfiles size=1\n"
     " RELOC/doc/latex/gamma/gamma.pdf\n"
     "runfiles size=0\n";
@@ -172,12 +173,26 @@ int main(void)
     check(n >= 1 && aqx_tlpdb_get(db, out[0]) &&
           strcmp(aqx_tlpdb_get(db, out[0])->name, "beta") == 0,
           "search by runfile name");
+    n = aqx_tlpdb_search(db, "BETA.STY", 0, out, 16);
+    check(n >= 1 && aqx_tlpdb_get(db, out[0]) &&
+          strcmp(aqx_tlpdb_get(db, out[0])->name, "beta") == 0,
+          "search by runfile name is case-insensitive");
     n = aqx_tlpdb_search(db, "Alpha package", 0, out, 16);
     check(n == 1 && strcmp(aqx_tlpdb_get(db, out[0])->name, "alpha") == 0,
           "search by description");
     n = aqx_tlpdb_search(db, "alpha", 0, out, 16);
     check(n >= 1 && strcmp(aqx_tlpdb_get(db, out[0])->name, "alpha") == 0,
           "exact/name search ranks alpha first");
+    n = aqx_tlpdb_search(db, "no-such-package-xyz", 0, out, 16);
+    check(n == 0, "search with no matches returns empty list");
+    n = aqx_tlpdb_search(db, "", 0, out, 16);
+    check(n == 3, "empty search lists all public packages");
+    {
+        int gi = aqx_tlpdb_find(db, "gamma");
+        const aqx_pkg_entry *ge = aqx_tlpdb_get(db, gi);
+        check(ge && ge->docsize == 5 && ge->srcsize == 7,
+              "docsize/srcsize parsed for docs/source option");
+    }
     check(aqx_tlpdb_find_file(db, "alpha.sty") == 0, "find file owner");
     check(aqx_tlpdb_find_file(db, "missing.sty") < 0, "missing file owner");
     n = aqx_tlpdb_each_file(db, 0, (int (*)(const char *, void *))0, NULL);
@@ -219,6 +234,12 @@ int main(void)
         check(access("/tmp", F_OK) == 0, "sanity");
         snprintf(p, sizeof(p), "%s/tree1/tex/latex/alpha/alpha.sty", tmp);
         check(access(p, F_OK) == 0, "extracted file exists");
+        snprintf(p, sizeof(p), "%s/tree1/doc/latex/alpha/alpha.pdf", tmp);
+        check(access(p, F_OK) != 0, "docs skipped by default");
+        snprintf(p, sizeof(p), "%s/tree1/source/latex/alpha/alpha.dtx", tmp);
+        check(access(p, F_OK) != 0, "sources skipped by default");
+        snprintf(p, sizeof(p), "%s/tree1/tlpkg", tmp);
+        check(access(p, F_OK) != 0, "tlpkg skipped by default");
         aqx_extract_result_free(&r);
         if (e2) free(e2);
     }
@@ -234,6 +255,8 @@ int main(void)
         check(r.count == 3, "doc+source extracted, tlpkg skipped");
         snprintf(p, sizeof(p), "%s/tree2/doc/latex/alpha/alpha.pdf", tmp);
         check(access(p, F_OK) == 0, "doc file extracted");
+        snprintf(p, sizeof(p), "%s/tree2/source/latex/alpha/alpha.dtx", tmp);
+        check(access(p, F_OK) == 0, "source file extracted");
         snprintf(p, sizeof(p), "%s/tree2/tlpkg", tmp);
         check(access(p, F_OK) != 0, "tlpkg skipped");
         aqx_extract_result_free(&r);

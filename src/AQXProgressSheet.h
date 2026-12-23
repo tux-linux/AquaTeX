@@ -19,6 +19,7 @@
 @interface AQXProgressSheet : NSObject
 {
     NSWindow *sheet;
+    NSWindow *hostWindow; /* not retained; redrawn after sheet dismisses */
     NSView *bg;
     NSTextField *titleLabel;
     NSTextField *messageField;

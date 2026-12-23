@@ -45,6 +45,7 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
     self = [super init];
     if (self) {
         delegate = nil;
+        hostWindow = nil;
         showing = NO;
         progressMode = NO;
         baseHeight = 0.0f;
@@ -56,7 +57,6 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
 - (void)dealloc
 {
     [self close];
-    [sheet release];
     [super dealloc];
 }
 
@@ -152,12 +152,50 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
     [cancelButton release];
 }
 
+/* Bold the lead-in labels ("Package:", "Packages to install:",
+   "Download size:", "Warning:", ...) while leaving the values in the
+   regular body font. */
+- (NSAttributedString *)formattedMessageForText:(NSString *)message
+{
+    NSString *text = message ? message : @"";
+    NSFont *regular = [NSFont systemFontOfSize:11.0f];
+    NSFont *bold = [NSFont boldSystemFontOfSize:11.0f];
+    NSColor *ink = [NSColor controlTextColor];
+    NSDictionary *attrs = [NSDictionary dictionaryWithObjectsAndKeys:
+        regular, NSFontAttributeName, ink, NSForegroundColorAttributeName, nil];
+    NSMutableAttributedString *attr = [[[NSMutableAttributedString alloc]
+        initWithString:text attributes:attrs] autorelease];
+    NSArray *labels = [NSArray arrayWithObjects:
+        @"Package:", @"Packages to install:", @"Dependencies to install:",
+        @"Download size:", @"Warning:", @"Missing file:", nil];
+    unsigned int pos = 0, len = [text length];
+    while (pos < len) {
+        unsigned int end = pos;
+        NSString *line;
+        NSEnumerator *e;
+        NSString *label;
+        while (end < len && [text characterAtIndex:end] != '\n') end++;
+        line = [text substringWithRange:NSMakeRange(pos, end - pos)];
+        e = [labels objectEnumerator];
+        while ((label = [e nextObject])) {
+            if ([line hasPrefix:label]) {
+                [attr addAttribute:NSFontAttributeName value:bold
+                             range:NSMakeRange(pos, [label length])];
+                break;
+            }
+        }
+        pos = end + 1;
+    }
+    return attr;
+}
+
 - (float)messageHeightForWidth:(float)w text:(NSString *)message
 {
     NSSize sz;
     float mh;
     if (!messageField) return 16.0f;
-    [messageField setStringValue:message ? message : @""];
+    [messageField setAttributedStringValue:
+        [self formattedMessageForText:message]];
     sz = [[messageField cell] cellSizeForBounds:NSMakeRect(0, 0, w, 10000.0f)];
     mh = sz.height + 2.0f;
     if (mh < 16.0f) mh = 16.0f;
@@ -167,7 +205,10 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
 - (void)layoutForHeight:(float)h
 {
     float btnY = 14.0f;
-    float btnW = 86.0f, btnH = 24.0f, gap = 10.0f;
+    /* Native rounded button bevels inset ~6px inside their frames; a -2px
+       frame gap yields the ~10px visible gap used between Save and Don't
+       Save in NSAlertPanel. */
+    float btnW = 86.0f, btnH = 24.0f, gap = -2.0f;
     float right = AQX_PS_WIDTH - 18.0f;
     float msgW = AQX_PS_WIDTH - 36.0f;
     float msgBottom;
@@ -195,6 +236,8 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
     NSRect oldFrame;
     float h;
     if (!window) return;
+    if (showing) [self close];
+    hostWindow = window;
     if (!sheet) [self buildSheet];
     if (!sheet) return;
     progressMode = NO;
@@ -306,17 +349,37 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
 
 - (void)close
 {
-    if (!sheet || !showing) return;
+    if (!sheet) {
+        showing = NO;
+        progressMode = NO;
+        return;
+    }
     aqx_psdbg("progress close before endSheet");
-    [NSApp endSheet:sheet];
+    if (showing) [NSApp endSheet:sheet];
     [sheet orderOut:nil];
+    [sheet release];
+    sheet = nil;
+    bg = nil;
+    titleLabel = nil;
+    messageField = nil;
+    detailLabel = nil;
+    bar = nil;
+    okButton = nil;
+    cancelButton = nil;
     showing = NO;
     progressMode = NO;
-    [detailLabel removeFromSuperview];
-    [bar removeFromSuperview];
-    [okButton setEnabled:YES];
-    [cancelButton setEnabled:YES];
-    if (bar) [bar setDoubleValue:0.0];
+    /* Puma's WindowServer leaves the last animation frame of the dismissed
+       sheet (often just its buttons) painted over the main window's toolbar
+       when the sheet is closed during its slide-up.  Repaint the host window
+       now and once more after the animation finishes. */
+    if (hostWindow) {
+        NSWindow *w = hostWindow;
+        hostWindow = nil;
+        [w setViewsNeedDisplay:YES];
+        [w display];
+        [w flushWindow];
+        [w performSelector:@selector(display) withObject:nil afterDelay:0.45];
+    }
     aqx_psdbg("progress close done");
 }
 

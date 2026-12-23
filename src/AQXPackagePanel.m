@@ -335,6 +335,8 @@ static NSString *aqx_pkg_size_string(long bytes)
 - (void)reloadTable;
 - (void)updateButtons;
 - (void)updateStatus;
+- (NSString *)searchText;
+- (void)setSearchHintVisible:(BOOL)visible;
 - (void)searchTextDidChange:(NSNotification *)note;
 - (void)applySearchFilter:(NSTimer *)timer;
 - (NSArray *)planForRootIndex:(int)rootIdx;
@@ -369,6 +371,34 @@ static NSString *aqx_pkg_size_string(long bytes)
 - (void)clearSheetState;
 - (void)progressSheetDidConfirm:(AQXProgressSheet *)sheet;
 - (void)progressSheetDidCancel:(AQXProgressSheet *)sheet;
+@end
+
+#ifndef AQX_PUMA
+/* Tiger's switch cell places the title about 1 px above the checkbox
+   centre when the control is 11 pt in a 22 px frame; nudge the title down
+   so the label sits optically centred with the box. */
+@interface AQXSwitchCell : NSButtonCell
+@end
+@implementation AQXSwitchCell
+- (NSRect)drawTitle:(NSAttributedString *)title
+          withFrame:(NSRect)frame
+             inView:(NSView *)controlView
+{
+    frame.origin.y += 1.0f;
+    return [super drawTitle:title withFrame:frame inView:controlView];
+}
+@end
+#endif
+
+/* Click-through placeholder label drawn inside the Puma search field. */
+@interface AQXSearchHintView : NSTextField
+@end
+@implementation AQXSearchHintView
+- (NSView *)hitTest:(NSPoint)p
+{
+    (void)p;
+    return nil;
+}
 @end
 
 @implementation AQXPackagePanel
@@ -415,7 +445,11 @@ static NSString *aqx_pkg_size_string(long bytes)
 
 - (void)dealloc
 {
-    if (searchTimer) [searchTimer invalidate];
+    if (searchTimer) {
+        [searchTimer invalidate];
+        [searchTimer release];
+        searchTimer = nil;
+    }
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (catalog) aqx_tlpdb_free((aqx_tlpdb *)catalog);
     if (bundledSet) aqx_pathset_free((aqx_pathset *)bundledSet);
@@ -440,6 +474,7 @@ static NSString *aqx_pkg_size_string(long bytes)
     [inventoryPath release];
     [formatStatePath release];
     [searchField release];
+    [searchHint release];
     [installButton release];
     [removeButton release];
     [orphanButton release];
@@ -464,27 +499,61 @@ static NSString *aqx_pkg_size_string(long bytes)
     NSTextFieldCell *cell;
     NSTableHeaderCell *hcell;
 
-    searchField = [[NSTextField alloc] initWithFrame:NSMakeRect(8, 0, 240, 22)];
-    [searchField setEditable:YES];
-    [searchField setSelectable:YES];
-    [searchField setBezeled:YES];
-    [searchField setBordered:YES];
-    [searchField setDrawsBackground:YES];
-    [searchField setBackgroundColor:[NSColor whiteColor]];
-    [searchField setFont:[NSFont systemFontOfSize:11.0f]];
-    [searchField setStringValue:@""];
     {
-        NSString *s = @"Search packages, files, descriptions";
+        NSString *hint = @"Search packages, files, descriptions";
+        Class searchCls = NSClassFromString(@"NSSearchField");
+        if (searchCls)
+            searchField = [[searchCls alloc] initWithFrame:NSMakeRect(8, 0, 240, 22)];
+        else
+            searchField = [[NSTextField alloc] initWithFrame:NSMakeRect(8, 0, 240, 22)];
+        [searchField setEditable:YES];
+        [searchField setSelectable:YES];
+        if (searchCls) {
+            /* Tiger's native search field supplies its own capsule bezel,
+               placeholder and clear button. */
+            if ([[searchField cell] respondsToSelector:
+                    @selector(setPlaceholderString:)])
+                [(id)[searchField cell] setPlaceholderString:hint];
+        } else {
+            /* Puma has no NSSearchField or placeholder cell API.  A rounded
+               native text field plus a click-through hint gives the same
+               framed textbox look without the old black border. */
+            [searchField setBezeled:YES];
+            [searchField setBordered:YES];
+            [searchField setDrawsBackground:YES];
+            [searchField setBackgroundColor:[NSColor whiteColor]];
+            if ([searchField respondsToSelector:@selector(setBezelStyle:)])
+                [(id)searchField setBezelStyle:1];
+            [searchField setFont:[NSFont systemFontOfSize:12.0f]];
+            searchHint = [[AQXSearchHintView alloc]
+                initWithFrame:NSMakeRect(7, 3, 220, 16)];
+            [searchHint setEditable:NO];
+            [searchHint setSelectable:NO];
+            [searchHint setBezeled:NO];
+            [searchHint setBordered:NO];
+            [searchHint setDrawsBackground:NO];
+            [searchHint setFont:[NSFont systemFontOfSize:11.0f]];
+            [searchHint setTextColor:[NSColor colorWithCalibratedWhite:0.48f
+                                                                alpha:1.0f]];
+            [searchHint setStringValue:hint];
+            [searchField addSubview:searchHint];
+        }
+        [searchField setStringValue:@""];
         if ([searchField respondsToSelector:@selector(setToolTip:)])
-            [searchField setToolTip:s];
+            [searchField setToolTip:hint];
+        [self addSubview:searchField];
     }
-    [self addSubview:searchField];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-        selector:@selector(searchTextDidChange:)
-        name:NSControlTextDidChangeNotification
-        object:searchField];
+    [searchField setDelegate:self];
 
     docsCheck = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 120, 22)];
+#ifndef AQX_PUMA
+    {
+        AQXSwitchCell *switchCell = [[AQXSwitchCell alloc]
+            initTextCell:@"Docs/source"];
+        [docsCheck setCell:switchCell];
+        [switchCell release];
+    }
+#endif
     [docsCheck setButtonType:NSSwitchButton];
     [docsCheck setTitle:@"Docs/source"];
     [docsCheck setFont:[NSFont systemFontOfSize:11.0f]];
@@ -493,38 +562,42 @@ static NSString *aqx_pkg_size_string(long bytes)
         [docsCheck setToolTip:@"Also download documentation and source archives (normally skipped)"];
     [self addSubview:docsCheck];
 
-    installButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 22)];
-    [installButton setBezelStyle:NSRegularSquareBezelStyle];
+    installButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 20)];
+    [installButton setBezelStyle:NSRoundedBezelStyle];
+    [[installButton cell] setControlSize:NSSmallControlSize];
+    [installButton setFont:[NSFont systemFontOfSize:11.0f]];
     [installButton setButtonType:NSMomentaryPushInButton];
     [installButton setTitle:@"Install"];
-    [installButton setFont:[NSFont systemFontOfSize:11.0f]];
     [installButton setTarget:self];
     [installButton setAction:@selector(installClicked:)];
     [self addSubview:installButton];
 
-    removeButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 22)];
-    [removeButton setBezelStyle:NSRegularSquareBezelStyle];
+    removeButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 20)];
+    [removeButton setBezelStyle:NSRoundedBezelStyle];
+    [[removeButton cell] setControlSize:NSSmallControlSize];
+    [removeButton setFont:[NSFont systemFontOfSize:11.0f]];
     [removeButton setButtonType:NSMomentaryPushInButton];
     [removeButton setTitle:@"Remove"];
-    [removeButton setFont:[NSFont systemFontOfSize:11.0f]];
     [removeButton setTarget:self];
     [removeButton setAction:@selector(removeClicked:)];
     [self addSubview:removeButton];
 
-    orphanButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 118, 22)];
-    [orphanButton setBezelStyle:NSRegularSquareBezelStyle];
+    orphanButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 118, 20)];
+    [orphanButton setBezelStyle:NSRoundedBezelStyle];
+    [[orphanButton cell] setControlSize:NSSmallControlSize];
+    [orphanButton setFont:[NSFont systemFontOfSize:11.0f]];
     [orphanButton setButtonType:NSMomentaryPushInButton];
     [orphanButton setTitle:@"Remove Orphans"];
-    [orphanButton setFont:[NSFont systemFontOfSize:11.0f]];
     [orphanButton setTarget:self];
     [orphanButton setAction:@selector(removeOrphansClicked:)];
     [self addSubview:orphanButton];
 
-    refreshButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 78, 22)];
-    [refreshButton setBezelStyle:NSRegularSquareBezelStyle];
+    refreshButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 78, 20)];
+    [refreshButton setBezelStyle:NSRoundedBezelStyle];
+    [[refreshButton cell] setControlSize:NSSmallControlSize];
+    [refreshButton setFont:[NSFont systemFontOfSize:11.0f]];
     [refreshButton setButtonType:NSMomentaryPushInButton];
     [refreshButton setTitle:@"Refresh"];
-    [refreshButton setFont:[NSFont systemFontOfSize:11.0f]];
     [refreshButton setTarget:self];
     [refreshButton setAction:@selector(refreshCatalogClicked:)];
     [self addSubview:refreshButton];
@@ -603,7 +676,7 @@ static NSString *aqx_pkg_size_string(long bytes)
     float w, h, topY, right;
     float installW = 80.0f, removeW = 80.0f, orphanW = 118.0f;
     float refreshW = 78.0f, docsW = 104.0f, gap = 6.0f;
-    float x;
+    float x, btnY, searchW;
     if (!searchField || inLayout) return;
     inLayout = YES;
     b = [self bounds];
@@ -611,39 +684,42 @@ static NSString *aqx_pkg_size_string(long bytes)
     h = b.size.height;
     if (w < 100.0f) w = 100.0f;
     if (h < 80.0f) h = 80.0f;
-    topY = h - 26.0f;
+    /* 20px small native buttons share the 28px row with 22px fields;
+       align all their vertical centres on h - 14. */
+    topY = h - 25.0f;
+    btnY = h - 24.0f;
     right = w - 8.0f;
     x = right - refreshW;
-    [refreshButton setFrame:NSMakeRect(x, topY, refreshW, 22.0f)];
+    [refreshButton setFrame:NSMakeRect(x, btnY, refreshW, 20.0f)];
     x -= gap + orphanW;
-    [orphanButton setFrame:NSMakeRect(x, topY, orphanW, 22.0f)];
+    [orphanButton setFrame:NSMakeRect(x, btnY, orphanW, 20.0f)];
     x -= gap + removeW;
-    [removeButton setFrame:NSMakeRect(x, topY, removeW, 22.0f)];
+    [removeButton setFrame:NSMakeRect(x, btnY, removeW, 20.0f)];
     x -= gap + installW;
-    [installButton setFrame:NSMakeRect(x, topY, installW, 22.0f)];
+    [installButton setFrame:NSMakeRect(x, btnY, installW, 20.0f)];
     x -= gap + docsW;
     [docsCheck setFrame:NSMakeRect(x, topY, docsW, 22.0f)];
-    {
-        float searchW = x - gap - 8.0f;
-        if (searchW < 100.0f) searchW = 100.0f;
-        /* Puma's text-field cell draws the 11pt glyphs high inside taller
-           Aqua bezels; a 16px field centered within the 22px button row
-           looks vertically centered. */
-        [searchField setFrame:NSMakeRect(8.0f, topY + 3.0f, searchW, 16.0f)];
-    }
+    searchW = x - gap - 8.0f;
+    if (searchW < 100.0f) searchW = 100.0f;
+    [searchField setFrame:NSMakeRect(8.0f, topY, searchW, 22.0f)];
+    if (searchHint)
+        [searchHint setFrame:NSMakeRect(7.0f, 3.0f, searchW - 14.0f, 16.0f)];
     [tableScroll setFrame:NSMakeRect(0.0f, 20.0f, w, h - 48.0f)];
     [statusField setFrame:NSMakeRect(8.0f, 2.0f, w - 16.0f, 16.0f)];
     {
         NSSize cs = [[tableScroll contentView] bounds].size;
         float tw = cs.width > 100.0f ? cs.width : 100.0f;
         float th = cs.height > 40.0f ? cs.height : 40.0f;
+        float contentH = (float)filteredCount * [table rowHeight] + 1.0f;
         float descW;
-        [table setFrame:NSMakeRect(0.0f, 0.0f, tw, th)];
+        if (contentH < th) contentH = th;
+        [table setFrame:NSMakeRect(0.0f, 0.0f, tw, contentH)];
         descW = tw - 140.0f - 88.0f - 4.0f;
         if (descW < 80.0f) descW = 80.0f;
         [[table tableColumnWithIdentifier:@"name"] setWidth:140.0f];
         [[table tableColumnWithIdentifier:@"status"] setWidth:88.0f];
         [[table tableColumnWithIdentifier:@"desc"] setWidth:descW];
+        [tableScroll reflectScrolledClipView:[tableScroll contentView]];
     }
     inLayout = NO;
 }
@@ -783,6 +859,35 @@ static NSString *aqx_pkg_size_string(long bytes)
 
 /* ----------------------------- table/search ---------------------------- */
 
+- (NSString *)searchText
+{
+    NSText *ed;
+    NSString *s;
+    if (!searchField) return @"";
+    ed = [searchField currentEditor];
+    if (ed) {
+        s = [ed string];
+        if (s) return s;
+    }
+    s = [searchField stringValue];
+    return s ? s : @"";
+}
+
+/* Puma 10.1's NSView has no setHidden:; toggle by removing/readding the
+   click-through hint subview (retained by the panel ivar). */
+- (void)setSearchHintVisible:(BOOL)visible
+{
+    if (!searchHint || !searchField) return;
+    if (visible) {
+        if ([searchHint superview] != searchField) {
+            [searchField addSubview:searchHint];
+            [searchHint setNeedsDisplay:YES];
+        }
+    } else if ([searchHint superview] == searchField) {
+        [searchHint removeFromSuperview];
+    }
+}
+
 - (void)rebuildFiltered
 {
     const aqx_tlpdb *db = (const aqx_tlpdb *)catalog;
@@ -799,7 +904,7 @@ static NSString *aqx_pkg_size_string(long bytes)
         filtered = nf;
         filteredCap = total;
     }
-    q = searchField ? [[searchField stringValue] UTF8String] : "";
+    q = [[self searchText] UTF8String];
     if (!q) q = "";
     n = aqx_tlpdb_search(db, q, 0, filtered, filteredCap);
     filteredCount = n;
@@ -808,6 +913,7 @@ static NSString *aqx_pkg_size_string(long bytes)
 - (void)reloadTable
 {
     [table reloadData];
+    [self layoutContents];
     [self updateButtons];
     [self updateStatus];
 }
@@ -815,18 +921,33 @@ static NSString *aqx_pkg_size_string(long bytes)
 - (void)searchTextDidChange:(NSNotification *)note
 {
     (void)note;
-    if (searchTimer) [searchTimer invalidate];
-    searchTimer = [NSTimer scheduledTimerWithTimeInterval:0.18
-                                                   target:self
-                                                 selector:@selector(applySearchFilter:)
-                                                 userInfo:nil
-                                                  repeats:NO];
+    if (searchHint)
+        [self setSearchHintVisible:([[self searchText] length] == 0)];
+    if (searchTimer) {
+        [searchTimer invalidate];
+        [searchTimer release];
+        searchTimer = nil;
+    }
+    searchTimer = [[NSTimer timerWithTimeInterval:0.18
+                                           target:self
+                                         selector:@selector(applySearchFilter:)
+                                         userInfo:nil
+                                          repeats:NO] retain];
+    [[NSRunLoop currentRunLoop] addTimer:searchTimer
+                                 forMode:NSDefaultRunLoopMode];
+}
+
+- (void)controlTextDidChange:(NSNotification *)note
+{
+    [self searchTextDidChange:note];
 }
 
 - (void)applySearchFilter:(NSTimer *)timer
 {
-    (void)timer;
-    searchTimer = nil;
+    if (searchTimer && timer == searchTimer) {
+        [searchTimer release];
+        searchTimer = nil;
+    }
     [self rebuildFiltered];
     [self reloadTable];
 }
@@ -834,8 +955,11 @@ static NSString *aqx_pkg_size_string(long bytes)
 - (void)searchChanged:(id)sender
 {
     (void)sender;
+    if (searchHint)
+        [self setSearchHintVisible:([[self searchText] length] == 0)];
     if (searchTimer) {
         [searchTimer invalidate];
+        [searchTimer release];
         searchTimer = nil;
     }
     [self rebuildFiltered];
@@ -1286,7 +1410,7 @@ static NSString *aqx_pkg_size_string(long bytes)
             warning = YES;
     }
     if ([depNames count] > 0) {
-        [msg appendString:@"Dependencies to install: "];
+        [msg appendString:@"Packages to install: "];
         for (i = 0; i < (int)[depNames count] && i < 10; i++) {
             if (i) [msg appendString:@", "];
             [msg appendString:[depNames objectAtIndex:i]];
@@ -1295,7 +1419,7 @@ static NSString *aqx_pkg_size_string(long bytes)
             [msg appendFormat:@", and %d more", (int)[depNames count] - 10];
         [msg appendString:@"\n"];
     } else {
-        [msg appendString:@"No additional dependencies need to be installed.\n"];
+        [msg appendString:@"No additional packages need to be installed.\n"];
     }
     [msg appendFormat:@"Download size: %@%@\n",
         aqx_pkg_size_string(totalSize),
