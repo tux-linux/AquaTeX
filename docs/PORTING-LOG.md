@@ -3291,3 +3291,11 @@ a different incremental typesetter or unsound page-level reuse.
 - **Tests**: added `tests/test_sync_lists_math.c` covering enumerate, itemize,
   description and two `\[ ... \]` blocks after text and lists.  Full Puma suite
   now **75** checks, all passing.
+
+
+### Step 88 - AquaTeX 1.0 release
+
+- Prepared the first public GitHub release: bumped `CFBundleVersion` and
+  `CFBundleShortVersionString` to `1.0`, updated README status wording, and
+  packaged installable Puma 10.1 and Tiger 10.4 PowerPC app bundles as zip
+  archives via `gh release create v1.0`.
