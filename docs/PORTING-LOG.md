@@ -3462,13 +3462,16 @@ a different incremental typesetter or unsound page-level reuse.
     (`Package:`, `Packages to install:`, `Download size:`, `Warning:`,
     `Missing file:`); the dependency line was renamed from "Dependencies to
     install" to "Packages to install".
-  - Sheet buttons use a -2 px frame gap so the visible rounded bevels have
-    the same ~10 px spacing as Save / Don't Save in `NSAlertPanel`.
-  - Sheets are released and rebuilt on each open.  On Puma, closing a sheet
+  - Sheet buttons use a 3 px frame gap; the rounded bevel insets leave the
+    same visible edge-to-edge spacing as Save / Don't Save in
+    `NSAlertPanel` (verified in native Puma/Tiger screenshots).
+  - Sheets are rebuilt on each open and the old sheet window is ordered out
+    then autoreleased after its button action unwinds (avoiding deallocation
+    while AppKit is still dispatching Cancel).  On Puma, closing a sheet
     during its slide-up animation left the last animation frame of its
-    buttons painted over the main window; `close` now repaints the host
-    window immediately and again after 0.45 s.  Verified cancel -> reopen
-    on Puma leaves no ghost/overlay.
+    buttons painted over the main window; `close` now marks the host window
+    dirty and repaints it after 0.05 s and 0.5 s.  Verified repeated
+    cancel/reopen cycles on Puma and Tiger leave no ghost/overlay.
 - **Verification/tests**: `tests/test_pkg_core.c` expanded to 45 checks,
   adding no-match/empty/case-insensitive search behavior, `docsize`/
   `srccontainersize` parsing for the docs/source option, and explicit checks
@@ -3478,6 +3481,8 @@ a different incremental typesetter or unsound page-level reuse.
   Puma and Tiger apps rebuilt/deployed and visually verified (search
   filtering, scrollbar knob, compact buttons, native search field, centered
   checkbox label, fixed pager arrows, formatted confirmation sheet, cancel
-  cleanup).  The G3 host at 192.168.1.62 was unreachable (ping/SSH timeout)
-  during this final pass, so the same tree remains pending deploy/retest
-  there.
+  cleanup).  The G3 host at 192.168.1.62 was brought back online; its root
+  disk had filled with old `/tmp/aqx-pkgdeps-build` and build artifacts
+  (removed 190+ MB safely), then the same tree built, packaged, installed
+  and launched there (62952 KB app) so the cancel/reopen overlay path is
+  deployed; live screen capture is unavailable over G3 SSH.

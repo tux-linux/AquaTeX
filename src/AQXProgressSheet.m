@@ -205,10 +205,10 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
 - (void)layoutForHeight:(float)h
 {
     float btnY = 14.0f;
-    /* Native rounded button bevels inset ~6px inside their frames; a -2px
-       frame gap yields the ~10px visible gap used between Save and Don't
-       Save in NSAlertPanel. */
-    float btnW = 86.0f, btnH = 24.0f, gap = -2.0f;
+    /* Native rounded button bevels inset ~4px inside their 86px frames; a
+       3px frame gap yields the same ~10px visible gap as Save / Don't Save
+       in NSAlertPanel. */
+    float btnW = 86.0f, btnH = 24.0f, gap = 3.0f;
     float right = AQX_PS_WIDTH - 18.0f;
     float msgW = AQX_PS_WIDTH - 36.0f;
     float msgBottom;
@@ -354,10 +354,15 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
         progressMode = NO;
         return;
     }
-    aqx_psdbg("progress close before endSheet");
-    if (showing) [NSApp endSheet:sheet];
-    [sheet orderOut:nil];
-    [sheet release];
+    {
+        NSWindow *oldSheet = sheet;
+        aqx_psdbg("progress close before endSheet");
+        if (showing) [NSApp endSheet:oldSheet];
+        [oldSheet orderOut:nil];
+        /* Do not deallocate the sheet while its own button action is still
+           unwinding on Puma; release after the current event returns. */
+        [oldSheet autorelease];
+    }
     sheet = nil;
     bg = nil;
     titleLabel = nil;
@@ -371,14 +376,13 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
     /* Puma's WindowServer leaves the last animation frame of the dismissed
        sheet (often just its buttons) painted over the main window's toolbar
        when the sheet is closed during its slide-up.  Repaint the host window
-       now and once more after the animation finishes. */
+       after the event unwinds and again once the animation has finished. */
     if (hostWindow) {
         NSWindow *w = hostWindow;
         hostWindow = nil;
         [w setViewsNeedDisplay:YES];
-        [w display];
-        [w flushWindow];
-        [w performSelector:@selector(display) withObject:nil afterDelay:0.45];
+        [w performSelector:@selector(display) withObject:nil afterDelay:0.05];
+        [w performSelector:@selector(display) withObject:nil afterDelay:0.5];
     }
     aqx_psdbg("progress close done");
 }
