@@ -8,14 +8,12 @@ work on Mac OS X 10.1 / PowerPC first. Tiger support is a compatibility target
 using the same source tree, in the same spirit as sibling project
 [AquaTerm](../AquaTerm).
 
-![AquaTeX main window](docs/screenshots/aquatex-main.png)
-
-![Live preview typing demo](docs/screenshots/aquatex-live-preview.gif)
+![AquaTeX live preview demo](docs/screenshots/aquatex-demo.gif)
 
 ## Status
 
-AquaTeX 1.0 is a working native application on Mac OS X 10.1 (Puma) and
-10.4 (Tiger) PowerPC (not just a design spike):
+AquaTeX is a working native application on Mac OS X 10.1 (Puma) and
+10.4 (Tiger) PowerPC (not just a design spike), powered by the TeXpresso backend:
 
 - Native AppKit editor with line numbers, visible-range syntax highlighting,
   current-line highlight, tab-aware line wrapping with hanging indents,

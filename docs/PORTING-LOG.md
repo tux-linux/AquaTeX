@@ -3293,12 +3293,11 @@ a different incremental typesetter or unsound page-level reuse.
   now **75** checks, all passing.
 
 
-### Step 88 - AquaTeX 1.0 release
+### Step 88 - Initial GitHub release
 
 - Prepared the first public GitHub release: bumped `CFBundleVersion` and
   `CFBundleShortVersionString` to `1.0`, updated README status wording, and
   packaged installable Puma 10.1 and Tiger 10.4 PowerPC app bundles as zip
-  archives via `gh release create v1.0`.
-- Captured Puma VM screenshots (`docs/screenshots/aquatex-main.png`,
-  `aquatex-desktop.png`) and a small seven-frame live-typing demo GIF
-  (`docs/screenshots/aquatex-live-preview.gif`) from the running app.
+  archives via `gh release create v1.0` (release title `AquaTeX`).
+- Captured a Puma VM demo GIF (`docs/screenshots/aquatex-demo.gif`) showing
+  live typing, build log, embedded terminal and SyncTeX page navigation.
