@@ -3299,3 +3299,6 @@ a different incremental typesetter or unsound page-level reuse.
   `CFBundleShortVersionString` to `1.0`, updated README status wording, and
   packaged installable Puma 10.1 and Tiger 10.4 PowerPC app bundles as zip
   archives via `gh release create v1.0`.
+- Captured Puma VM screenshots (`docs/screenshots/aquatex-main.png`,
+  `aquatex-desktop.png`) and a small seven-frame live-typing demo GIF
+  (`docs/screenshots/aquatex-live-preview.gif`) from the running app.
