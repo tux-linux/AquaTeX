@@ -3416,3 +3416,11 @@ a different incremental typesetter or unsound page-level reuse.
   seeded (~1.7 MB each); verified restore on Puma after moving remote
   `pkg-deps` aside.  `--force` bypasses remote/artifact caches and rebuilds
   from sources.
+- **G3 pre-1970 clock / static archive index**: the G3 iMac clock was set
+  to 1958, so `libz.a` built with zlib's install path ended up with a stale
+  symbol table (`ld: table of contents ... is out of date`, then `_compress2`
+  fell through to the system dylib and triggered an illegal-reference error).
+  `build.sh` now runs `/usr/bin/ranlib` on all four pkg-deps archives before
+  linking, and `build-pkg-deps.sh` runs it after fresh builds and artifact
+  restores; warnings in `AQXPackagePanel`/`AQXProgressSheet` were cleaned up
+  (`rootIndex`, unused callback, guarded `setUsesVectorMovement:`).

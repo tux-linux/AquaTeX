@@ -4,6 +4,12 @@
  */
 #import "AQXProgressSheet.h"
 
+/* Optional 10.1+ selector; declared locally because the Puma SDK header
+   does not mention it. */
+@interface NSObject (AQXProgressVectorMovement)
+- (void)setUsesVectorMovement:(BOOL)flag;
+@end
+
 #ifdef AQX_PKG_DEBUG
 static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a");if(f){fprintf(f,"%s\n",m);fclose(f);}}
 #else
@@ -122,7 +128,7 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
     [bar setDoubleValue:0.0];
     [bar setControlSize:NSRegularControlSize];
     if ([bar respondsToSelector:@selector(setUsesVectorMovement:)])
-        [bar setUsesVectorMovement:YES];
+        [(id)bar setUsesVectorMovement:YES];
     [bar retain];
 
     okButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 86, 24)];

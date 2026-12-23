@@ -224,14 +224,6 @@ static int collect_dep_cb(const char *dep, void *ud)
     return 0;
 }
 
-static int collect_file_cb(const char *path, void *ud)
-{
-    NSMutableArray *arr = (NSMutableArray *)ud;
-    NSString *s = aqx_nsstring(path);
-    if (s && [s length]) [arr addObject:s];
-    return 0;
-}
-
 typedef struct
 {
     const aqx_pathset *set;
@@ -1984,7 +1976,6 @@ static NSString *aqx_pkg_size_string(long bytes)
     NSArray *names = [sheetNames retain];
     NSString *explicitName = [sheetExplicitName retain];
     NSString *missing = [sheetMissingFile retain];
-    int rootIndex = sheetRootIndex;
     (void)sheet;
     (void)contextInfo;
     (void)action;

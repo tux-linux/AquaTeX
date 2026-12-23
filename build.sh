@@ -48,6 +48,13 @@ for lib in libssl.a libcrypto.a liblzma.a libz.a; do
         exit 1
     fi
 done
+# Archive symbol indexes copied across hosts with unusual/pre-1970 clocks
+# (e.g. the G3's 1958 clock) can look stale to 10.1's old ld; refresh them.
+RANLIB_BIN=/usr/bin/ranlib
+if [ ! -x "$RANLIB_BIN" ]; then RANLIB_BIN=ranlib; fi
+for lib in libssl.a libcrypto.a liblzma.a libz.a; do
+    "$RANLIB_BIN" "$PKG_PREFIX/lib/$lib" 2>/dev/null || true
+done
 PKG_INC="-I$PKG_PREFIX/include"
 PKG_LIBS="$PKG_PREFIX/lib/libssl.a $PKG_PREFIX/lib/libcrypto.a $PKG_PREFIX/lib/liblzma.a $PKG_PREFIX/lib/libz.a"
 

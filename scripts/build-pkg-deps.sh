@@ -166,7 +166,7 @@ if [ "$FORCE" != "1" ]; then
         if artifact_valid "$ARTIFACT"; then
             echo "== restoring cached pkg-deps from $ARTIFACT =="
             upload "$ARTIFACT" /tmp/aqx-pkg-deps-artifact.tgz
-            if ssh $SSH_OPTS "$HOST" "rm -rf \"\$HOME/Development/aqx/pkg-deps\" && mkdir -p \"\$HOME/Development/aqx\" && tar xzf /tmp/aqx-pkg-deps-artifact.tgz -C \"\$HOME/Development/aqx\"" >/dev/null 2>&1 && remote_has_deps; then
+            if ssh $SSH_OPTS "$HOST" "rm -rf \"\$HOME/Development/aqx/pkg-deps\" && mkdir -p \"\$HOME/Development/aqx\" && tar xzf /tmp/aqx-pkg-deps-artifact.tgz -C \"\$HOME/Development/aqx\" && /usr/bin/ranlib \"\$HOME/Development/aqx/pkg-deps/lib/libssl.a\" && /usr/bin/ranlib \"\$HOME/Development/aqx/pkg-deps/lib/libcrypto.a\" && /usr/bin/ranlib \"\$HOME/Development/aqx/pkg-deps/lib/libz.a\" && /usr/bin/ranlib \"\$HOME/Development/aqx/pkg-deps/lib/liblzma.a\"" >/dev/null 2>&1 && remote_has_deps; then
                 echo "restored pkg-deps from host artifact cache"
                 ssh $SSH_OPTS "$HOST" "rm -f /tmp/aqx-pkg-deps-artifact.tgz" >/dev/null 2>&1 || true
                 exit 0
@@ -313,6 +313,9 @@ done
 rm -rf "\$HOME/Development/aqx/pkg-deps"
 mkdir -p "\$HOME/Development/aqx/pkg-deps"
 cp -Rp deps/include deps/lib "\$HOME/Development/aqx/pkg-deps/"
+for lib in libssl.a libcrypto.a libz.a liblzma.a; do
+    /usr/bin/ranlib "\$HOME/Development/aqx/pkg-deps/lib/\$lib"
+done
 printf '%s\n' "$MARKER" > "\$HOME/Development/aqx/pkg-deps/.complete"
 echo PKG_DEPS_OK
 ls -l "\$HOME/Development/aqx/pkg-deps/lib/libssl.a" "\$HOME/Development/aqx/pkg-deps/lib/libcrypto.a" "\$HOME/Development/aqx/pkg-deps/lib/libz.a" "\$HOME/Development/aqx/pkg-deps/lib/liblzma.a"
