@@ -161,17 +161,32 @@ sh "\$WORK/compat/patch-libressl.sh" "\$PWD"
 sed -e 's/if (exec 3>&/if (: 3>\&/g' configure > configure.new
 mv configure.new configure
 chmod +x configure
+echo "   configuring LibreSSL..."
 CC="\$CC" AR="\$AR" RANLIB="\$RANLIB" CFLAGS="-O1 \$EXTRA_CFLAGS" \\
     ./configure --disable-dependency-tracking --prefix="\$WORK/deps" \\
     --disable-shared --disable-asm --disable-tests --disable-hardening \\
     > "\$WORK/libressl-configure.log" 2>&1 || {
         tail -120 "\$WORK/libressl-configure.log"; exit 1; }
+rm -f "\$WORK/libressl-make.log"
+echo "   compiling LibreSSL static crypto/ssl (typically 15-40 min on Puma/G3)..."
+( while sleep 20; do
+    steps=\`grep -c '^  CC ' "\$WORK/libressl-make.log" 2>/dev/null || true\`
+    [ -n "\$steps" ] || steps=0
+    echo "   ... LibreSSL still compiling (\$steps compiler/link steps completed)"
+  done ) &
+MON=\$!
 make -C include -j"\$JOBS" > "\$WORK/libressl-make.log" 2>&1 || {
+    kill \$MON 2>/dev/null || true
     tail -100 "\$WORK/libressl-make.log"; exit 1; }
 make -C crypto -j"\$JOBS" >> "\$WORK/libressl-make.log" 2>&1 || {
+    kill \$MON 2>/dev/null || true
     tail -100 "\$WORK/libressl-make.log"; exit 1; }
 make -C ssl -j"\$JOBS" >> "\$WORK/libressl-make.log" 2>&1 || {
+    kill \$MON 2>/dev/null || true
     tail -120 "\$WORK/libressl-make.log"; exit 1; }
+kill \$MON 2>/dev/null || true
+wait \$MON 2>/dev/null || true
+echo "   LibreSSL built; installing..."
 make -C include install > "\$WORK/libressl-install.log" 2>&1 || {
     tail -80 "\$WORK/libressl-install.log"; exit 1; }
 make -C crypto install >> "\$WORK/libressl-install.log" 2>&1 || {
@@ -201,8 +216,19 @@ sed -e 's/^  if test set = .*then$/  if false; then/' \\
     libtool > libtool.new
 mv libtool.new libtool
 chmod +x libtool
+echo "   compiling xz/liblzma..."
+rm -f "\$WORK/xz-make.log"
+( while sleep 20; do
+    steps=\`grep -c '^  CC ' "\$WORK/xz-make.log" 2>/dev/null || true\`
+    [ -n "\$steps" ] || steps=0
+    echo "   ... xz still compiling (\$steps compiler/link steps completed)"
+  done ) &
+MON=\$!
 make -C src/liblzma -j"\$JOBS" > "\$WORK/xz-make.log" 2>&1 || {
+    kill \$MON 2>/dev/null || true
     tail -120 "\$WORK/xz-make.log"; exit 1; }
+kill \$MON 2>/dev/null || true
+wait \$MON 2>/dev/null || true
 make -C src/liblzma install >> "\$WORK/xz-make.log" 2>&1 || {
     tail -80 "\$WORK/xz-make.log"; exit 1; }
 

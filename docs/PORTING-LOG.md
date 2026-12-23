@@ -3399,3 +3399,9 @@ a different incremental typesetter or unsound page-level reuse.
   install geometry/dependencies, remove, orphan removal, inline missing
   `booktabs.sty`/`microtype.sty` sheet workflow and automatic recompile.
   Tiger app rebuilt/deployed with the same tree; package-core test passed.
+- **Deploy build visibility**: `scripts/build-pkg-deps.sh` now prints 20-second
+  heartbeat lines while LibreSSL/xz compile (with completed compiler-step
+  counts and a note that static LibreSSL typically takes 15-40 minutes on
+  Puma/G3), so long G3/iMac builds no longer look hung; logs remain under
+  `/tmp/aqx-pkgdeps-build/*.log` on the target.  Applied atomically while a
+  G3 deploy was compiling, leaving its already-open script inode untouched.
