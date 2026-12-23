@@ -78,6 +78,10 @@ int aqx_compile_fetch_synctex(const char *engine_path, const char *doc_path,
    compile worker at shutdown. */
 void aqx_compile_abort_engines(void);
 
+/* Ask the compile worker to discard its cached warm engine session before
+   the next compile (so newly installed user-tree files/ls-R are picked up). */
+void aqx_compile_request_reload(void);
+
 /* Release the cached session used by aqx_compile(). */
 void aqx_compile_shutdown(void);
 

@@ -142,6 +142,7 @@
 - (void)layoutTable;
 - (void)layoutLog;
 - (void)layoutTerminal;
+- (void)layoutPackages;
 @end
 
 @implementation AQXErrorPanel
@@ -275,6 +276,18 @@
     [tabView addTabViewItem:item];
     [item release];
 
+    packagesPage = [[AQXTabPageView alloc] initWithFrame:NSMakeRect(0, 0, 580, 120)];
+    [packagesPage setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    if ([packagesPage isKindOfClass:[AQXTabPageView class]]) {
+        [(AQXTabPageView *)packagesPage setResizeTarget:self];
+        [(AQXTabPageView *)packagesPage showTigerBorder];
+    }
+    item = [[NSTabViewItem alloc] initWithIdentifier:@"packages"];
+    [item setLabel:@"Packages"];
+    [item setView:packagesPage];
+    [tabView addTabViewItem:item];
+    [item release];
+
     [tabView selectTabViewItemAtIndex:0];
     return self;
 }
@@ -291,6 +304,8 @@
     [logView release];
     [logScroll release];
     [tabView release];
+    [packagesView release];
+    [packagesPage release];
     [errors release];
     [logText release];
     [super dealloc];
@@ -317,6 +332,7 @@
     [self layoutTable];
     [self layoutLog];
     [self layoutTerminal];
+    [self layoutPackages];
 }
 
 - (void)layoutTable
@@ -396,6 +412,26 @@
     [terminal setFrame:[terminalPage bounds]];
 }
 
+- (void)layoutPackages
+{
+    if (!packagesView || !packagesPage) return;
+    [packagesView setFrame:[packagesPage bounds]];
+}
+
+- (void)setPackagesView:(NSView *)view
+{
+    if (packagesView == view) return;
+    [packagesView removeFromSuperview];
+    [packagesView release];
+    packagesView = [view retain];
+    if (packagesView && packagesPage) {
+        [packagesView setFrame:[packagesPage bounds]];
+        [packagesView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+        [packagesPage addSubview:packagesView];
+        [self layoutPackages];
+    }
+}
+
 - (void)setFrame:(NSRect)frameRect
 {
     [super setFrame:frameRect];
@@ -440,14 +476,14 @@
 
 - (void)setMode:(int)newMode
 {
-    if (newMode < 0 || newMode > 2) newMode = 0;
+    if (newMode < 0 || newMode > 3) newMode = 0;
     mode = newMode;
     if (mode == 2 && terminal) [terminal startIfNeeded];
     [tabView selectTabViewItemAtIndex:mode];
     [self layoutContents];
     if (mode == 2) {
         if (terminal) [terminal focus];
-    } else {
+    } else if (mode != 3) {
         if (target && [target respondsToSelector:
                 @selector(errorPanelDidSelectMode:)])
             [target performSelector:@selector(errorPanelDidSelectMode:)
@@ -473,12 +509,12 @@
     didSelectTabViewItem:(NSTabViewItem *)item
 {
     int idx = (int)[tv indexOfTabViewItem:item];
-    mode = (idx == 1) ? 1 : (idx == 2 ? 2 : 0);
+    mode = (idx == 1) ? 1 : (idx == 2 ? 2 : (idx == 3 ? 3 : 0));
     if (mode == 2 && terminal) [terminal startIfNeeded];
     [self layoutContents];
     if (mode == 2) {
         if (terminal) [terminal focus];
-    } else {
+    } else if (mode != 3) {
         if (target && [target respondsToSelector:
                 @selector(errorPanelDidSelectMode:)])
             [target performSelector:@selector(errorPanelDidSelectMode:)

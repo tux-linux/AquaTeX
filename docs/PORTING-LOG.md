@@ -3319,3 +3319,83 @@ a different incremental typesetter or unsound page-level reuse.
 - **Puma verification**: rebuilt and deployed to the Puma VM; verified Fit
   page (no bars), 200% zoom (blue horizontal + vertical bars, pannable page),
   and Crop to content (no bars).
+
+### Step 90 - Native TeX Live/CTAN package manager and Toolbox
+
+- **Static native dependencies**: added `scripts/build-pkg-deps.sh` (pinned
+  LibreSSL 4.4.1, zlib 1.3.1, xz/liblzma 5.6.4; cached tarballs under ignored
+  `build/pkg-deps-cache/`, built on the target Puma/Tiger host into
+  `~/Development/aqx/pkg-deps`).  Puma reuses the AquaTerm LibreSSL
+  compatibility patch (copied as source under `tools/pkg/puma/` with license
+  texts in `tools/pkg/licenses/`); the xz configure/libtool steps include the
+  Puma old-zsh `+=`/`&` workarounds and disable pthread probing.  Both Puma
+  and Tiger built all four static libraries; no binaries are committed.
+- **Native HTTP/HTTPS**: `src/aqx_http.c` implements a compact non-blocking
+  socket client with LibreSSL (hostname/SNI verification, bundled CA roots,
+  redirects, Content-Length and chunked decoding, progress callback and
+  plain-HTTP fallback).  Verified on Puma by fetching the real 2 MB
+  `texlive.tlpdb.xz` and 666 KB CTAN caption JSON over HTTPS.
+- **CA roots**: `assets/certs/cacert.pem` caches the Mozilla/curl bundle with
+  `assets/certs/cacert.stamp`; `scripts/update-cacerts.sh` refreshes monthly
+  (30-day default) or with `--force`, validates >=50 certificates and keeps
+  the cached file if offline.  `scripts/package-ppc-app.sh` embeds it as
+  `Contents/Resources/cacert.pem`; `scripts/deploy-ppc.sh` refreshes it on
+  every deployment before packing source.
+- **Catalog/index**: `src/aqx_tlpdb.c` parses the 17 MB tlpdb (8357 packages
+  at test time) into compact metadata plus zlib-compressed 64 KiB runfile
+  blocks (~2-3 MB RAM instead of ~12.6 MB uncompressed strings), merges
+  CTAN caption JSON for searchable descriptions, ranks exact/prefix name
+  matches first, and supports name/description/runfile search plus file
+  owner lookup.  Catalog cache lives under
+  `~/Library/Application Support/AquaTeX/cache/` and refreshes weekly.
+- **User tree/inventory**: `src/aqx_pkg.c` handles xz decompression, safe
+  tar.xz extraction (skips `tlpkg/`, doc/source unless requested), native
+  `ls-R` regeneration and file removal with empty-directory pruning.
+  `AQXPackagePanel` provides the native NSTabView **Packages** tab (search,
+  docs/source checkbox, Install, Remove, Remove Orphans, Refresh, table), a
+  plist inventory (`packages.plist`), dependency resolution (skipping
+  bundled/installed packages), script/binary warnings, and orphan removal.
+  Download/extract operations run on background threads; install/remove
+  status and success messages appear in both the panel and main status bar.
+- **Toolbox**: the toolbar Log button is now a **Toolbox** button with an
+  orange toolbox/hammer-style icon (centered in the circle, same background
+  color) and opens the Packages tab; Build Log remains available via its
+  tab and Cmd+L.
+- **Inline missing packages**: compile errors matching missing `.sty`/`.cls`
+  trigger a native descending confirmation sheet showing provider package,
+  dependencies, size and warnings; confirming grows the same sheet in place
+  (buttons disabled below, native `NSProgressIndicator` changed to 20 px with
+  vector movement enabled) and then recompiles automatically.  Sheet actions
+  use custom confirmation/progress UI rather than chained alert sheets;
+  `NSBeginAlertSheet` remains for simple info/error dialogs.
+- **Format cache**: `src/aqx_cache.c` fingerprints engine + bundled `ls-R`
+  stat + format-affecting package state, invalidates `.fmt`/`.deps` only on
+  mismatch, and commits after compile.  Package install compares extracted
+  runtime files against the format `.deps` basenames, so ordinary packages
+  (geometry, booktabs, microtype, ...) do not force multi-minute rebuilds;
+  format-affecting packages update `format-state` and trigger the existing
+  elapsed-time rebuild progress UI.  Missing/empty format-state files hash
+  identically to avoid spurious rebuilds on first inventory save.
+- **User-tree integration**: `scripts/puma-kpsewhich` now emits user and
+  bundled `ls-R` databases (user first); `aqx_compile.c` exports
+  `AQX_USER_TEXMF` and adds a reload flag to discard the warm engine session
+  after package changes; `aqx_xdv.c` searches the user tree before bundled
+  texmf for fonts/maps.
+- **Debugging**: optional `AQX_PKG_DEBUG=1` build flag (forwarded by
+  `scripts/deploy-ppc.sh`) enables guarded `/tmp/aqx-pkg-debug.log`
+  instrumentation; default builds compile it out.
+- **UX fixes**: preview scrollbars now native and completely hidden in crop
+  mode/fit (with blue knobs only when zoomed/overflowing); Zoom toolbar menu
+  opens on mouse-up; search field bezel height tuned so Puma's 11pt text is
+  vertically centered; custom sheet confirmation avoids clipped top content
+  by sizing `frameRectForContentRect:`; progress-sheet crash caused by
+  closing a sheet while its `setFrame:animate:YES` growth ran was fixed by
+  detaching background workers only after the sheet growth animation starts.
+- **Tests/verification**: added `tests/test_pkg_core.c` (37 checks: tlpdb
+  parse/search/captions, xz/tar extraction and doc/source filtering, ls-R,
+  pathset and format-cache fingerprints).  Puma full suite passes (75
+  existing + 37 package core checks = 112); Tiger package-core test passes
+  (37).  Puma app verified end-to-end: catalog fetch/refresh, search,
+  install geometry/dependencies, remove, orphan removal, inline missing
+  `booktabs.sty`/`microtype.sty` sheet workflow and automatic recompile.
+  Tiger app rebuilt/deployed with the same tree; package-core test passed.

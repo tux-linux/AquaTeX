@@ -45,11 +45,24 @@ case "$ARCHIVE" in
 esac
 
 RES=$APP/Contents/Resources
+if [ ! -f "$ROOT/assets/certs/cacert.pem" ]; then
+    echo "error: CA bundle missing; run: sh scripts/update-cacerts.sh --force" >&2
+    exit 1
+fi
+sh "$ROOT/scripts/update-cacerts.sh" --check >/dev/null 2>&1 || \
+    sh "$ROOT/scripts/update-cacerts.sh" || true
 rm -rf "$RES/texmf" "$RES/texpresso-xetex" "$RES/cache"
 
 cp -Rp "$TEXMF" "$RES/texmf"
 cp -p "$ENGINE" "$RES/texpresso-xetex"
 chmod 755 "$RES/texpresso-xetex"
+cp -p "$ROOT/assets/certs/cacert.pem" "$RES/cacert.pem"
+# Keep the runtime kpsewhich shim in sync with repo (user-tree support).
+if [ -f "$ROOT/scripts/puma-kpsewhich" ]; then
+    mkdir -p "$RES/texmf/bin"
+    cp -p "$ROOT/scripts/puma-kpsewhich" "$RES/texmf/bin/kpsewhich"
+    chmod 755 "$RES/texmf/bin/kpsewhich"
+fi
 
 # Do not ship Finder metadata, AppleDouble files, or tar AppleDouble headers.
 find "$APP" \( -name '.DS_Store' -o -name '._*' -o -name 'PaxHeader' \) \

@@ -40,6 +40,16 @@ FT=$AQX_GNUPREFIX
 FTINC=$FT/include/freetype2
 FTLIB=$FT/lib/libfreetype.a
 FW=${AQX_FRAMEWORKS_DIR:-/tmp/aqx-frameworks}
+PKG_PREFIX=${AQX_PKG_PREFIX:-$HOME/Development/aqx/pkg-deps}
+for lib in libssl.a libcrypto.a liblzma.a libz.a; do
+    if [ ! -f "$PKG_PREFIX/lib/$lib" ]; then
+        echo "error: native package dependency archive missing: $PKG_PREFIX/lib/$lib" >&2
+        echo "Run: sh scripts/build-pkg-deps.sh --target ... --host ..." >&2
+        exit 1
+    fi
+done
+PKG_INC="-I$PKG_PREFIX/include"
+PKG_LIBS="$PKG_PREFIX/lib/libssl.a $PKG_PREFIX/lib/libcrypto.a $PKG_PREFIX/lib/liblzma.a $PKG_PREFIX/lib/libz.a"
 
 SDK=""
 SDK_FLAGS=""
@@ -93,6 +103,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
 
 cp Info.plist "$APP/Contents/Info.plist"
 cp -p assets/icon/AquaTeX.icns "$APP/Contents/Resources/AquaTeX.icns"
+if [ -f assets/certs/cacert.pem ]; then
+    cp -p assets/certs/cacert.pem "$APP/Contents/Resources/cacert.pem"
+fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 if [ "$TARGET" = "10.4" ]; then
@@ -101,14 +114,14 @@ if [ "$TARGET" = "10.4" ]; then
         -I$ROOT/vendor/texpresso/src/include \
         -I$ROOT/vendor/texpresso/src/dvi \
         -I$ROOT/vendor/texpresso/src/frontend \
-        -I$ROOT/src -I$FTINC -D_DARWIN_C_SOURCE"
+        -I$ROOT/src -I$FTINC $PKG_INC -D_DARWIN_C_SOURCE"
 else
     CORE_CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -DAQX_PUMA=1 -DAQX_HEADLESS=1 -O2 -g -I$FW \
         -I$ROOT/compat/mupdf-shim/include \
         -I$ROOT/vendor/texpresso/src/include \
         -I$ROOT/vendor/texpresso/src/dvi \
         -I$ROOT/vendor/texpresso/src/frontend \
-        -I$ROOT/src -I$FTINC -D_DARWIN_C_SOURCE"
+        -I$ROOT/src -I$FTINC $PKG_INC -D_DARWIN_C_SOURCE"
 fi
 
 CORE_SRCS="
@@ -139,17 +152,23 @@ CORE_SRCS="
     src/aqx_format.c
     src/aqx_log.c
     src/aqx_policy.c
+    src/aqx_cache.c
+    src/aqx_tlpdb.c
+    src/aqx_pkg.c
+    src/aqx_http.c
 "
 if [ "$TARGET" = "10.1" ]; then
     CORE_SRCS="$CORE_SRCS
     compat/puma-libc/compat.c"
 fi
 
+DEBUG_FLAGS=""
+if [ "${AQX_PKG_DEBUG:-0}" = "1" ]; then DEBUG_FLAGS="-DAQX_PKG_DEBUG"; fi
 if [ "$TARGET" = "10.4" ]; then
-    OBJ_CFLAGS="-O2 -g -Wall $SDK_FLAGS -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
+    OBJ_CFLAGS="-O2 -g -Wall $DEBUG_FLAGS $SDK_FLAGS -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
     AQT_CFLAGS="-O2 -g -Wall -DAQT_EMBEDDED=1 $SDK_FLAGS -I$AQT_DIR/src -Isrc -I$FW -Icompat/mupdf-shim/include"
 else
-    OBJ_CFLAGS="-O2 -g -Wall -DAQX_PUMA=1 -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
+    OBJ_CFLAGS="-O2 -g -Wall $DEBUG_FLAGS -DAQX_PUMA=1 -Isrc -I$AQT_DIR/src -I$FW -Icompat/mupdf-shim/include"
     AQT_CFLAGS="-O2 -g -Wall -DAQT_PUMA=1 -DAQT_EMBEDDED=1 -I$AQT_DIR/src -Isrc -I$FW -Icompat/mupdf-shim/include"
 fi
 AQT_SRCS="
@@ -173,6 +192,8 @@ OBJC_SRCS="
     src/AQXLineNumberRuler.m
     src/AQXErrorPanel.m
     src/AQXPreferencesController.m
+    src/AQXPackagePanel.m
+    src/AQXProgressSheet.m
 "
 
 CORE_OBJS=""
@@ -205,8 +226,8 @@ for f in $AQT_SRCS; do
 done
 
 echo "LD $APP/Contents/MacOS/AquaTeX"
-"$CC" $SDK_FLAGS -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS $AQT_OBJS "$FTLIB" \
-    -framework Cocoa -framework Carbon -framework ApplicationServices -framework CoreFoundation -lm
+"$CC" $SDK_FLAGS -o "$APP/Contents/MacOS/AquaTeX" $OBJC_OBJS $CORE_OBJS $AQT_OBJS "$FTLIB" $PKG_LIBS \
+    -framework Cocoa -framework Carbon -framework ApplicationServices -framework CoreFoundation -lpthread -lm
 # Mark the bundle as an app package for Classic/Puma Finder.
 if [ -x /Developer/Tools/SetFile ]; then
     /Developer/Tools/SetFile -a B -t APPL -c '????' "$APP"

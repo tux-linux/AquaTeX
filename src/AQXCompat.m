@@ -6,6 +6,7 @@
  * CFRunLoop-backed queue used by AquaTerm on 10.1, adapted for AquaTeX.
  */
 #import "AQXCompat.h"
+#import <AppKit/NSApplication.h>
 
 #ifdef AQX_PUMA
 
@@ -94,6 +95,13 @@ void AQXPrepareMainThreadDispatcher(void)
     aqx_source = CFRunLoopSourceCreate(NULL, 0, &ctx);
     aqx_runloop = CFRunLoopGetCurrent();
     CFRunLoopAddSource(aqx_runloop, aqx_source, kCFRunLoopCommonModes);
+    /* AppKit modal sessions for sheets (and menu/event tracking) run in
+       their own run-loop modes on Puma; add the dispatcher source there too
+       so background jobs can complete while a sheet is attached. */
+    CFRunLoopAddSource(aqx_runloop, aqx_source,
+                       (CFStringRef)NSModalPanelRunLoopMode);
+    CFRunLoopAddSource(aqx_runloop, aqx_source,
+                       (CFStringRef)NSEventTrackingRunLoopMode);
 }
 
 static void aqx_enqueue_main(id target, SEL selector, id argument)

@@ -18,6 +18,8 @@
     NSTextView *logView;
     NSView *terminalPage;
     AQTEmbeddedTerminal *terminal;
+    NSView *packagesPage;
+    NSView *packagesView;
     NSArray *errors;
     NSString *logText;
     int mode; /* 0 = TeX errors, 1 = build log, 2 = terminal */
@@ -33,6 +35,7 @@
 - (void)setLog:(NSString *)newLog;
 - (void)setMode:(int)newMode;
 - (void)setTerminalWorkingDirectory:(NSString *)dir;
+- (void)setPackagesView:(NSView *)view;
 - (void)shutdownTerminal;
 - (int)mode;
 - (void)rowClicked:(id)sender;

@@ -41,6 +41,12 @@ For a complete running app, also stage:
 - the `texpresso-xetex` engine binary (PPC 10.1 build), and
 - the staged TeX Live subset (`texmf`).
 
+The package manager also needs static LibreSSL, zlib and xz/liblzma under
+`~/Development/aqx/pkg-deps` on each target.  `scripts/deploy-ppc.sh` builds
+them automatically via `scripts/build-pkg-deps.sh` when missing; it also
+refreshes the bundled CA roots (`assets/certs/cacert.pem`) with
+`scripts/update-cacerts.sh --force` before packing the source.
+
 On the modern Mac used to prepare/deploy:
 
 - Git to check out AquaTeX and fetch the pinned AquaTerm source.

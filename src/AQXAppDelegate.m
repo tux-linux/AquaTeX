@@ -245,6 +245,7 @@ static void addItem(NSMenu *menu, NSString *title, SEL action,
     addItem(buildMenu, @"Show Errors", @selector(showErrors:), @"e", c,
             (NSCommandKeyMask | NSShiftKeyMask));
     addItem(buildMenu, @"Show Build Log", @selector(showBuildLog:), @"l", c, cmd);
+    addItem(buildMenu, @"Show Packages", @selector(showPackages:), @"k", c, cmdShift);
     addItem(buildMenu, @"Next Error", @selector(nextError:), @".", c, cmd);
     addItem(buildMenu, @"Previous Error", @selector(previousError:), @",", c, cmd);
     buildItem = [[NSMenuItem alloc] initWithTitle:@"Build" action:NULL

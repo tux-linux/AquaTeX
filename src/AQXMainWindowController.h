@@ -10,6 +10,7 @@
 @class AQXCompletionController;
 @class AQXErrorPanel;
 @class AQXPreferencesController;
+@class AQXPackagePanel;
 
 @interface AQXMainWindowController : NSObject
 {
@@ -31,6 +32,7 @@
     AQXCompletionController *completion;
     AQXErrorPanel *errorPanel;
     AQXPreferencesController *prefsController;
+    AQXPackagePanel *packagePanel;
     NSArray *texErrors;
     NSString *texLog;
     int currentErrorIndex;
@@ -60,6 +62,7 @@
     NSTimer *highlightTimer;
     NSTimer *formatWaitTimer;
     double formatWaitStart;
+    NSString *formatWaitReason;
     double compileStartTime;
     double lastEditTime;
     double lastCompileDurationSeconds;
@@ -105,6 +108,7 @@
 - (void)setIndentWidth8:(id)sender;
 - (void)formatDocument:(id)sender;
 - (void)showPreferences:(id)sender;
+- (void)showPackages:(id)sender;
 - (void)applyPreferences;
 - (void)showErrors:(id)sender;
 - (void)showBuildLog:(id)sender;

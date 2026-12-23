@@ -20,6 +20,8 @@ FTINC=$FT/include/freetype2
 FTLIB=$FT/lib/libfreetype.a
 FW=${AQX_FRAMEWORKS_DIR:-/tmp/aqx-frameworks}
 CC=${CC:-cc}
+PKG_PREFIX=${AQX_PKG_PREFIX:-$HOME/Development/aqx/pkg-deps}
+PKG_LIBS="$PKG_PREFIX/lib/liblzma.a $PKG_PREFIX/lib/libz.a"
 
 if [ ! -x "$GCC" ]; then
     echo "missing GCC toolchain at $GCC (set AQX_TOOLCHAIN/AQX_GCC)" >&2
@@ -49,7 +51,7 @@ CFLAGS="-w -std=gnu99 -D__APPLE_CC__=1 -DAQX_PUMA=1 -DAQX_HEADLESS=1 -O2 -g -I$F
     -I$ROOT/vendor/texpresso/src/include \
     -I$ROOT/vendor/texpresso/src/dvi \
     -I$ROOT/vendor/texpresso/src/frontend \
-    -I$ROOT/src -I$FTINC -D_DARWIN_C_SOURCE"
+    -I$ROOT/src -I$FTINC -I$PKG_PREFIX/include -D_DARWIN_C_SOURCE"
 
 CORE_SRCS="
     vendor/texpresso/src/dvi/dvi_context.c
@@ -80,6 +82,9 @@ CORE_SRCS="
     src/aqx_format.c
     src/aqx_log.c
     src/aqx_policy.c
+    src/aqx_cache.c
+    src/aqx_tlpdb.c
+    src/aqx_pkg.c
 "
 
 CORE_OBJS=""
@@ -100,19 +105,19 @@ echo "CC(test) tests/test_synctex.c"
 echo "CC(test) tests/test_compile_synctex.c"
 "$GCC" $CFLAGS -c "$ROOT/tests/test_compile_synctex.c" -o "$OUT/test_compile_synctex.o"
 "$CC" -o "$OUT/test_compile_synctex" "$OUT/test_compile_synctex.o" \
-    $CORE_OBJS "$FTLIB" \
+    $CORE_OBJS "$FTLIB" $PKG_LIBS \
     -framework ApplicationServices -framework CoreFoundation -lm
 
 echo "CC(test) tests/test_sync_align.c"
 "$GCC" $CFLAGS -c "$ROOT/tests/test_sync_align.c" -o "$OUT/test_sync_align.o"
 "$CC" -o "$OUT/test_sync_align" "$OUT/test_sync_align.o" \
-    $CORE_OBJS "$FTLIB" \
+    $CORE_OBJS "$FTLIB" $PKG_LIBS \
     -framework ApplicationServices -framework CoreFoundation -lm
 
 echo "CC(test) tests/test_sync_lists_math.c"
 "$GCC" $CFLAGS -c "$ROOT/tests/test_sync_lists_math.c" -o "$OUT/test_sync_lists_math.o"
 "$CC" -o "$OUT/test_sync_lists_math" "$OUT/test_sync_lists_math.o" \
-    $CORE_OBJS "$FTLIB" \
+    $CORE_OBJS "$FTLIB" $PKG_LIBS \
     -framework ApplicationServices -framework CoreFoundation -lm
 
 echo "CC(test) tests/test_policy.c"
@@ -127,11 +132,20 @@ echo "CC(test) tools/editor-c-test.c"
 echo "CC(test) tests/test_engine_crash.c"
 "$GCC" $CFLAGS -c "$ROOT/tests/test_engine_crash.c" -o "$OUT/test_engine_crash.o"
 "$CC" -o "$OUT/test_engine_crash" "$OUT/test_engine_crash.o" \
-    $CORE_OBJS "$FTLIB" \
+    $CORE_OBJS "$FTLIB" $PKG_LIBS \
     -framework ApplicationServices -framework CoreFoundation -lm
+
+echo "CC(test) tests/test_pkg_core.c"
+"$GCC" $CFLAGS -c "$ROOT/tests/test_pkg_core.c" -o "$OUT/test_pkg_core.o"
+"$CC" -o "$OUT/test_pkg_core" "$OUT/test_pkg_core.o" \
+    "$OUT/core_aqx_tlpdb.o" "$OUT/core_aqx_pkg.o" "$OUT/core_aqx_cache.o" \
+    "$PKG_PREFIX/lib/liblzma.a" "$PKG_PREFIX/lib/libz.a" -lm
 
 echo "== policy unit test =="
 "$OUT/test_policy"
+
+echo "== package core test =="
+"$OUT/test_pkg_core"
 
 echo "== engine crash recovery test =="
 "$OUT/test_engine_crash"

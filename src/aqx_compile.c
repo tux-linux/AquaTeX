@@ -218,6 +218,16 @@ static char *absolute_path(const char *path)
 static void setup_child_env(const char *texmf_root)
 {
   setenv("AQX_ENG_FASTEXIT", "1", 1);
+  {
+    const char *home = getenv("HOME");
+    if (home && *home)
+    {
+      char usertex[XPATHBUF];
+      snprintf(usertex, sizeof(usertex),
+               "%s/Library/Application Support/AquaTeX/texmf", home);
+      setenv("AQX_USER_TEXMF", usertex, 1);
+    }
+  }
   if (texmf_root && *texmf_root)
   {
     char kpse[XPATHBUF];
@@ -1028,6 +1038,7 @@ void aqx_compiler_close(aqx_compiler *c)
 /* ------------------------------- cache ---------------------------------- */
 
 static aqx_compiler *cached_compiler;
+static volatile int reload_requested = 0;
 static char *cached_engine;
 static char *cached_doc;
 static char *cached_override;
@@ -1038,6 +1049,11 @@ static int same_string(const char *a, const char *b)
   if (!a && !b) return 1;
   if (!a || !b) return 0;
   return strcmp(a, b) == 0;
+}
+
+void aqx_compile_request_reload(void)
+{
+  reload_requested = 1;
 }
 
 static void cache_close(void)
@@ -1229,6 +1245,11 @@ int aqx_compile_preview(const char *engine_path, const char *doc_path,
                         const char *texmf_root,
                         aqx_compile_result *result)
 {
+  if (reload_requested)
+  {
+    reload_requested = 0;
+    cache_close();
+  }
   return aqx_compile_common(engine_path, doc_path, override_path,
                             override_data, override_len, texmf_root, 0,
                             result);
@@ -1255,6 +1276,11 @@ int aqx_compile_fetch_synctex(const char *engine_path, const char *doc_path,
 {
   int rc;
   if (!result) return -1;
+  if (reload_requested)
+  {
+    reload_requested = 0;
+    cache_close();
+  }
   result_clear(result);
   if (!cached_compiler ||
       !cache_matches(engine_path, doc_path, override_path, texmf_root) ||

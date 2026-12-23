@@ -13,6 +13,7 @@
 #import "AQXLineNumberRuler.h"
 #import "AQXErrorPanel.h"
 #import "AQXPreferencesController.h"
+#import "AQXPackagePanel.h"
 #import "AQXCompat.h"
 #include "aqx_compile.h"
 #include "aqx_sync.h"
@@ -20,6 +21,7 @@
 #include "aqx_format.h"
 #include "aqx_log.h"
 #include "aqx_policy.h"
+#include "aqx_cache.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -29,24 +31,50 @@
 #define AQX_TYPING_DEBOUNCE_SECONDS 0.35
 #define AQX_TYPING_GAP_SECONDS 0.40
 
-static BOOL aqx_format_cache_ready(void)
+static NSString *aqx_format_state_path(void)
 {
-    const char *xdg = getenv("XDG_CACHE_HOME");
-    const char *home = getenv("HOME");
-    NSString *base;
-    NSFileManager *fm = [NSFileManager defaultManager];
-    if (xdg && *xdg)
-        base = [[NSString stringWithUTF8String:xdg]
-                   stringByAppendingPathComponent:@"texpresso"];
-    else if (home && *home)
-        base = [[NSString stringWithUTF8String:home]
-                   stringByAppendingPathComponent:@".cache/texpresso"];
-    else
-        return NO;
-    return [fm fileExistsAtPath:
-        [base stringByAppendingPathComponent:@"format/texlive-xelatex.ini.fmt"]]
-        && [fm fileExistsAtPath:
-        [base stringByAppendingPathComponent:@"format/texlive-xelatex.ini.deps"]];
+    return [@"~/Library/Application Support/AquaTeX/format-state"
+                stringByExpandingTildeInPath];
+}
+
+/* Look for a missing .sty/.cls name in a TeX transcript. */
+static BOOL aqx_detect_missing_tex_file(const char *text, char *out, size_t outsz)
+{
+    static const char *const markers[] = {
+        "File `", "File '", "I can't find file `", "I can't find file '",
+        "LaTeX Error: File `", "LaTeX Error: File '", NULL
+    };
+    int m;
+    if (!text || !out || outsz < 8) return NO;
+    for (m = 0; markers[m]; m++) {
+        const char *p = text;
+        size_t mlen = strlen(markers[m]);
+        while ((p = strstr(p, markers[m])) != NULL) {
+            size_t n = 0;
+            const char *q = p + mlen;
+            while (q[n] && q[n] != '\'' && q[n] != '`' && q[n] != '\n' &&
+                   q[n] != '\r' && q[n] != ' ' && q[n] != ')' && n + 1 < outsz)
+            {
+                out[n] = q[n];
+                n++;
+            }
+            out[n] = 0;
+            {
+                size_t len = strlen(out);
+                if (len > 5 &&
+                    (strcmp(out + len - 4, ".sty") == 0 ||
+                     strcmp(out + len - 4, ".cls") == 0))
+                {
+                    /* Keep only the basename. */
+                    char *slash = strrchr(out, '/');
+                    if (slash && slash[1]) memmove(out, slash + 1, strlen(slash));
+                    return YES;
+                }
+            }
+            p += mlen;
+        }
+    }
+    return NO;
 }
 
 /* Puma has no public resize cursors, so draw crisp up/down and left/right
@@ -841,29 +869,31 @@ static NSImage *aqx_toolbar_icon(int kind, BOOL active)
             [b stroke];
             break;
         }
-        case 6: /* build log document */
+        case 6: /* toolbox with handle and latch (AppKit y grows upward) */
         {
+            b = [NSBezierPath bezierPathWithRect:NSMakeRect(8.5f, 9.0f, 15.0f, 10.5f)];
+            [b setLineWidth:2.1f];
+            [b stroke];
             b = [NSBezierPath bezierPath];
-            [b moveToPoint:NSMakePoint(11.0f, 23.5f)];
-            [b lineToPoint:NSMakePoint(11.0f, 7.5f)];
-            [b lineToPoint:NSMakePoint(19.0f, 7.5f)];
-            [b lineToPoint:NSMakePoint(22.5f, 11.0f)];
-            [b lineToPoint:NSMakePoint(22.5f, 23.5f)];
-            [b closePath];
+            [b moveToPoint:NSMakePoint(12.0f, 19.5f)];
+            [b lineToPoint:NSMakePoint(12.0f, 21.6f)];
+            [b curveToPoint:NSMakePoint(13.8f, 23.0f)
+               controlPoint1:NSMakePoint(12.0f, 22.6f)
+               controlPoint2:NSMakePoint(12.6f, 23.0f)];
+            [b lineToPoint:NSMakePoint(18.2f, 23.0f)];
+            [b curveToPoint:NSMakePoint(20.0f, 21.6f)
+               controlPoint1:NSMakePoint(19.4f, 23.0f)
+               controlPoint2:NSMakePoint(20.0f, 22.6f)];
+            [b lineToPoint:NSMakePoint(20.0f, 19.5f)];
             [b setLineWidth:2.0f];
             [b stroke];
             b = [NSBezierPath bezierPath];
-            [b moveToPoint:NSMakePoint(19.0f, 7.5f)];
-            [b lineToPoint:NSMakePoint(19.0f, 11.0f)];
-            [b lineToPoint:NSMakePoint(22.5f, 11.0f)];
-            [b moveToPoint:NSMakePoint(14.0f, 14.5f)];
-            [b lineToPoint:NSMakePoint(19.5f, 14.5f)];
-            [b moveToPoint:NSMakePoint(14.0f, 17.5f)];
-            [b lineToPoint:NSMakePoint(19.5f, 17.5f)];
-            [b moveToPoint:NSMakePoint(14.0f, 20.5f)];
-            [b lineToPoint:NSMakePoint(17.5f, 20.5f)];
+            [b moveToPoint:NSMakePoint(8.5f, 13.8f)];
+            [b lineToPoint:NSMakePoint(23.5f, 13.8f)];
             [b setLineWidth:1.7f];
             [b stroke];
+            b = [NSBezierPath bezierPathWithRect:NSMakeRect(14.6f, 12.5f, 2.8f, 3.4f)];
+            [b fill];
             break;
         }
         case 7: /* live preview: pause bars when running, play when paused */
@@ -1218,6 +1248,10 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     errorPanel = [[AQXErrorPanel alloc] initWithTarget:self
                                             jumpAction:@selector(jumpToLineNumber:)];
     [errorPanel setFrame:NSMakeRect(0, 0, 980, errorPanelHeight)];
+    packagePanel = [[AQXPackagePanel alloc] initWithFrame:NSMakeRect(0, 0, 980, 160)
+                                                    target:self
+                                                 texmfRoot:texmfRoot];
+    [errorPanel setPackagesView:packagePanel];
     [[window contentView] addSubview:errorPanel];
     panelDivider = [[AQXPanelDividerView alloc]
         initWithFrame:NSMakeRect(0, 0, 980, 0)];
@@ -1241,9 +1275,11 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     if (debounceTimer) [debounceTimer invalidate];
     if (highlightTimer) [highlightTimer invalidate];
     if (formatWaitTimer) [formatWaitTimer invalidate];
+    [formatWaitReason release];
     if (window) [window setDelegate:nil];
     [completion release];
     [errorPanel release];
+    [packagePanel release];
     [prefsController release];
     [texErrors release];
     [texLog release];
@@ -2053,23 +2089,45 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     awaitingPreviewStatus = NO;
     compileStartTime = aqx_now_seconds();
     [self stopFormatWaitTimer];
-    if (!aqx_format_cache_ready()) {
-        formatWaitStart = aqx_now_seconds();
-        [self setStatus:@"Building TeX format cache (first run; may take several minutes)..."];
-        formatWaitTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
-                                                           target:self
-                                                         selector:@selector(formatWaitTick:)
-                                                         userInfo:nil
-                                                          repeats:YES];
-    } else {
-        [self setStatus:@"Compiling..."];
+    {
+        char reason[160];
+        BOOL showFormatSheet = NO;
+        if (!aqx_format_cache_prepare([enginePath UTF8String],
+                                      [texmfRoot UTF8String],
+                                      [aqx_format_state_path() UTF8String],
+                                      reason, sizeof(reason))) {
+            showFormatSheet = YES;
+            aqx_compile_request_reload();
+            formatWaitStart = aqx_now_seconds();
+            [formatWaitReason release];
+            formatWaitReason = [[NSString stringWithUTF8String:reason] copy];
+            if (formatWaitReason &&
+                [formatWaitReason rangeOfString:@"first run"].location != NSNotFound)
+                [self setStatus:@"Building TeX format cache (first run; may take several minutes)..."];
+            else
+                [self setStatus:[NSString stringWithFormat:
+                    @"Rebuilding TeX format cache (%@)...",
+                    formatWaitReason ? formatWaitReason : @"changed"]];
+            formatWaitTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+                                                               target:self
+                                                             selector:@selector(formatWaitTick:)
+                                                             userInfo:nil
+                                                              repeats:YES];
+            [[NSRunLoop currentRunLoop] addTimer:formatWaitTimer
+                                         forMode:NSModalPanelRunLoopMode];
+            [[NSRunLoop currentRunLoop] addTimer:formatWaitTimer
+                                         forMode:NSEventTrackingRunLoopMode];
+        } else {
+            [self setStatus:@"Compiling..."];
+        }
+        [compileLock lock];
+        [compileJob release];
+        compileJob = [job retain];
+        [compileLock unlockWithCondition:1];
+        [job release];
+        [self updateCompileIndicator];
+        (void)showFormatSheet;
     }
-    [compileLock lock];
-    [compileJob release];
-    compileJob = [job retain];
-    [compileLock unlockWithCondition:1];
-    [job release];
-    [self updateCompileIndicator];
 }
 
 - (void)compileWorkerMain:(id)unused
@@ -2179,9 +2237,17 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         [self stopFormatWaitTimer];
         return;
     }
-    [self setStatus:[NSString stringWithFormat:
-        @"Building TeX format cache (first run; may take several minutes)... %.1f s",
-        aqx_now_seconds() - formatWaitStart]];
+    if (formatWaitReason &&
+        [formatWaitReason rangeOfString:@"first run"].location != NSNotFound) {
+        [self setStatus:[NSString stringWithFormat:
+            @"Building TeX format cache (first run; may take several minutes)... %.1f s",
+            aqx_now_seconds() - formatWaitStart]];
+    } else {
+        [self setStatus:[NSString stringWithFormat:
+            @"Rebuilding TeX format cache (%@)... %.1f s",
+            formatWaitReason ? formatWaitReason : @"changed",
+            aqx_now_seconds() - formatWaitStart]];
+    }
 }
 
 - (void)previewViewDidChangePage:(AQXPreviewView *)view
@@ -2273,6 +2339,11 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     double secs;
     [self stopFormatWaitTimer];
+    if (aqx_format_cache_files_exist()) {
+        aqx_format_cache_commit([enginePath UTF8String],
+                                [texmfRoot UTF8String],
+                                [aqx_format_state_path() UTF8String]);
+    }
     compiling = NO;
     lastCompileDurationSeconds = aqx_now_seconds() - compileStartTime;
     if (lastCompileDurationSeconds < 0.0) lastCompileDurationSeconds = 0.0;
@@ -2333,6 +2404,16 @@ static NSImage *aqx_page_arrow_image(BOOL left)
                                                            m, (int)[errs count], secs]];
             else
                 [self setStatus:[NSString stringWithFormat:@"%@ (%.1f s)", m, secs]];
+            if (!outcome->ok && packagePanel) {
+                char missing[256];
+                const char *logp = outcome->log ? [outcome->log UTF8String] : NULL;
+                const char *msgp = outcome->message ? [outcome->message UTF8String] : NULL;
+                if (aqx_detect_missing_tex_file(logp, missing, sizeof(missing)) ||
+                    aqx_detect_missing_tex_file(msgp, missing, sizeof(missing))) {
+                    [packagePanel handleMissingStyleFile:
+                        [NSString stringWithUTF8String:missing]];
+                }
+            }
         }
         }
     }
@@ -2503,6 +2584,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 - (void)loadPath:(NSString *)path
 {
     NSString *contents;
+    [packagePanel resetForNewDocument];
     loading = YES;
     if (syncTimer) { [syncTimer invalidate]; syncTimer = nil; }
     if (syncState) {
@@ -2588,6 +2670,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     pendingIndexPath = [filePath copy];
     lastCompileDurationSeconds = 0.0;
     lastEditGapSeconds = 0.0f;
+    [packagePanel resetForNewDocument];
     [self setStatus:@"New document"];
     [window makeFirstResponder:textView];
 }
@@ -2870,7 +2953,7 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     (void)sender;
     if (!errorPanel) return;
-    if (errorPanelVisible) {
+    if (errorPanelVisible && [errorPanel mode] == 1) {
         [self setErrorPanelVisible:NO];
         return;
     }
@@ -2880,9 +2963,53 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [errorPanel setMode:1];
 }
 
+- (void)showPackages:(id)sender
+{
+    (void)sender;
+    if (!errorPanel || !packagePanel) return;
+    if (errorPanelVisible && [errorPanel mode] == 3) {
+        [self setErrorPanelVisible:NO];
+        [packagePanel setPanelActive:NO];
+        return;
+    }
+    [self setErrorPanelVisible:YES];
+    [errorPanel setMode:3];
+    [packagePanel setPanelActive:YES];
+    [packagePanel activate];
+}
+
+- (void)packagePanelRequestsRecompile:(AQXPackagePanel *)panel
+{
+    (void)panel;
+    aqx_compile_request_reload();
+    if (filePath && [filePath length]) {
+        lastEditTime = aqx_now_seconds();
+        [self compileDocument:nil];
+    }
+}
+
+- (void)packagePanelDidChangePackages:(AQXPackagePanel *)panel
+{
+    (void)panel;
+    aqx_compile_request_reload();
+}
+
+- (void)packagePanel:(AQXPackagePanel *)panel statusMessage:(NSString *)msg
+{
+    (void)panel;
+    if (msg) [self setStatus:msg];
+}
+
 - (void)errorPanelDidSelectMode:(NSNumber *)mode
 {
     if ([mode intValue] == 2) return;
+    if ([mode intValue] == 3) {
+        if (packagePanel) {
+            [packagePanel setPanelActive:YES];
+            [packagePanel activate];
+        }
+        return;
+    }
     if (window && textView) [window makeFirstResponder:textView];
 }
 
@@ -3126,8 +3253,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         isMenu = YES;
     } else if ([ident isEqualToString:@"AQXLog"]) {
         img = aqx_toolbar_icon(6, NO);
-        cap = @"Log"; tip = @"Show TeX errors and build log (Command+L)";
-        sel = @selector(showBuildLog:);
+        cap = @"Toolbox"; tip = @"Packages and tools (Command+Shift+K)";
+        sel = @selector(showPackages:);
     } else if ([ident isEqualToString:@"AQXLive"]) {
         img = aqx_toolbar_icon(7, livePreviewEnabled);
         cap = @"Live"; tip = @"Toggle live preview (Command+Shift+P)";

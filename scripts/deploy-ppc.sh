@@ -39,6 +39,7 @@ ENGINE=${AQX_ENGINE:-$HOME/Development/aqx/texpresso-xetex-2026-12-19}
 TEXMF_TGZ=${AQX_TEXMF_TGZ:-$HOME/Development/aqx/aqx-texmf.tgz}
 FORCE_ASSETS=${AQX_FORCE_ASSETS:-0}
 SKIP_TOOLCHAIN=${AQX_SKIP_TOOLCHAIN:-0}
+PKG_DEBUG=${AQX_PKG_DEBUG:-0}
 REMOTE_SRC=${AQX_REMOTE_SRC:-}
 REMOTE_APP_DIR=${AQX_REMOTE_APP_DIR:-}
 
@@ -84,6 +85,9 @@ if [ -f assets/icon/AquaTeX.svg ] && command -v sips >/dev/null 2>&1 && command 
     sh scripts/build-icon.sh
 fi
 
+echo "== updating CA bundle =="
+sh scripts/update-cacerts.sh --force
+
 echo "== packing source =="
 (
     cd "$ROOT"
@@ -109,6 +113,13 @@ fi
 if [ "$FORCE_ASSETS" = "1" ] || \
    ! $SSH "$HOST" 'test -f "$HOME/Development/aqx/texmf/ls-R"' >/dev/null 2>&1; then
     NEED_TEXMF=1
+fi
+REMOTE_OS=$($SSH "$HOST" 'uname -r | cut -d. -f1' 2>/dev/null || echo 7)
+if [ "$REMOTE_OS" = "8" ]; then PKG_TARGET=tiger; else PKG_TARGET=puma; fi
+if ! $SSH "$HOST" 'test -f "$HOME/Development/aqx/pkg-deps/.complete" && grep -q "libressl-4.4.1 zlib-1.3.1 xz-5.6.4 v1" "$HOME/Development/aqx/pkg-deps/.complete"' >/dev/null 2>&1; then
+    echo "== building native package dependencies on $HOST ($PKG_TARGET) =="
+    sh "$ROOT/scripts/build-pkg-deps.sh" --target "$PKG_TARGET" --host "$HOST" \
+        --ssh-opts "-S $SOCK $SSH_OPTS"
 fi
 echo "upload: source=1 toolchain=$NEED_TOOLCHAIN engine=$NEED_ENGINE texmf=$NEED_TEXMF"
 
@@ -209,6 +220,7 @@ if [ "\$OS_MAJOR" = "8" ]; then TARGET=10.4; fi
 echo "-- building AquaTeX (\$TARGET) --"
 env AQX_TOOLCHAIN="\$ASSET_DIR/toolchain" \
     AQX_GNUPREFIX="\$ASSET_DIR/toolchain" \
+    AQX_PKG_DEBUG="$PKG_DEBUG" \
     sh build.sh "\$TARGET" > /tmp/aquatex-build.log 2>&1 || {
         echo "build failed; last log lines:" >&2
         tail -80 /tmp/aquatex-build.log >&2

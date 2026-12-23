@@ -37,6 +37,7 @@ const char *texlive_file_path(const char *name, FILE *record_dependency)
 typedef struct
 {
   char root[1024];
+  char user_root[1024];
 } texmf_env;
 
 struct aqx_xdv
@@ -91,8 +92,8 @@ static int lookup_in_lsr(const char *root, const char *candidate,
   return 0;
 }
 
-static fz_stream *open_texmf(fz_context *ctx, const char *root,
-                             dvi_reskind kind, const char *name)
+static fz_stream *open_texmf_root(fz_context *ctx, const char *root,
+                                  const char *name, dvi_reskind kind)
 {
   const char *exts[4];
   int next = 0, i;
@@ -100,9 +101,7 @@ static fz_stream *open_texmf(fz_context *ctx, const char *root,
   char full[1600];
   fz_stream *stm;
 
-  if (name[0] == '/' || (name[0] == '.' && (name[1] == '/' || name[1] == '.')))
-    return fz_open_file(ctx, name);
-
+  if (!root || !*root) return NULL;
   exts[next++] = "";
   if (!strchr(name, '.'))
   {
@@ -120,7 +119,6 @@ static fz_stream *open_texmf(fz_context *ctx, const char *root,
       default: break;
     }
   }
-
   for (i = 0; i < next; ++i)
   {
     snprintf(candidate, sizeof(candidate), "%s%s", name, exts[i]);
@@ -136,10 +134,25 @@ static fz_stream *open_texmf(fz_context *ctx, const char *root,
   return NULL;
 }
 
+static fz_stream *open_texmf(fz_context *ctx, const char *root,
+                             const char *user_root,
+                             dvi_reskind kind, const char *name)
+{
+  fz_stream *stm;
+  if (name[0] == '/' || (name[0] == '.' && (name[1] == '/' || name[1] == '.')))
+    return fz_open_file(ctx, name);
+  if (user_root && *user_root)
+  {
+    stm = open_texmf_root(ctx, user_root, name, kind);
+    if (stm) return stm;
+  }
+  return open_texmf_root(ctx, root, name, kind);
+}
 static fz_stream *texmf_open_hook(fz_context *ctx, void *env,
                                   dvi_reskind kind, const char *name)
 {
-  return open_texmf(ctx, ((texmf_env *)env)->root, kind, name);
+  texmf_env *e = (texmf_env *)env;
+  return open_texmf(ctx, e->root, e->user_root, kind, name);
 }
 
 static void texmf_free_hook(fz_context *ctx, void *env)
@@ -155,6 +168,26 @@ dvi_reshooks aqx_texmf_hooks(const char *root)
   if (!env) abort();
   strncpy(env->root, root && *root ? root : ".", sizeof(env->root) - 1);
   env->root[sizeof(env->root) - 1] = 0;
+  env->user_root[0] = 0;
+  {
+    char ubuf[1024];
+    const char *u = getenv("AQX_USER_TEXMF");
+    if (!u || !*u)
+    {
+      const char *home = getenv("HOME");
+      if (home && *home)
+      {
+        snprintf(ubuf, sizeof(ubuf),
+                 "%s/Library/Application Support/AquaTeX/texmf", home);
+        u = ubuf;
+      }
+    }
+    if (u && *u)
+    {
+      strncpy(env->user_root, u, sizeof(env->user_root) - 1);
+      env->user_root[sizeof(env->user_root) - 1] = 0;
+    }
+  }
   hooks.env = env;
   hooks.open_file = texmf_open_hook;
   hooks.free_env = texmf_free_hook;

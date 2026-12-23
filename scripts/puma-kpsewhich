@@ -12,6 +12,7 @@
 # AQ_TEXMF defaults to $HOME/Development/aqx/texmf.
 
 TEXMF=${AQ_TEXMF:-$HOME/Development/aqx/texmf}
+USER_TEXMF=${AQX_USER_TEXMF:-$HOME/Library/Application Support/AquaTeX/texmf}
 
 # Last argument is the file being looked up.
 for arg in "$@"; do
@@ -21,15 +22,18 @@ done
 if [ "$query" = "ls-R" ]; then
     # Use external /bin/echo: shell builtin echo prints "write error: broken
     # pipe" when TeXpresso closes the pipe early; the external command dies
-    # silently on SIGPIPE.
+    # silently on SIGPIPE.  User tree comes first so its files win lookups.
+    [ -f "$USER_TEXMF/ls-R" ] && /bin/echo "$USER_TEXMF/ls-R"
     [ -f "$TEXMF/ls-R" ] && /bin/echo "$TEXMF/ls-R"
     exit 0
 fi
 
 # Simple search: directory headers followed by file names in ls-R.
-if [ -f "$TEXMF/ls-R" ]; then
-    awk -v q="$query" '
-        /^\.\/.*:$/ { d = substr($0, 3, length($0) - 3); next }
-        $0 == q     { print "'"$TEXMF"'/" d "/" $0 }
-    ' "$TEXMF/ls-R"
-fi
+for tree in "$USER_TEXMF" "$TEXMF"; do
+    if [ -f "$tree/ls-R" ]; then
+        awk -v q="$query" -v tree="$tree" '
+            /^\.\/.*:$/ { d = substr($0, 3, length($0) - 3); next }
+            $0 == q     { print tree "/" d "/" $0 }
+        ' "$tree/ls-R"
+    fi
+done

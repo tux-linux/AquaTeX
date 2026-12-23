@@ -37,8 +37,15 @@ and run natively on Puma 10.1 (QEMU VM and G3 iMac) and Tiger 10.4.11
 - Build/deploy: `build.sh 10.1` (Puma), `build.sh 10.4` (Tiger),
   `scripts/package-ppc-app.sh`, `scripts/deploy-ppc.sh` (modern Mac to a
   Puma/Tiger host over legacy SSH), `scripts/fetch-aquaterm.sh` (pinned
-  AquaTerm commit into ignored `third_party/aquaterm/`), and 63 core tests in
-  `tests/run_tests.sh`.
+  AquaTerm commit into ignored `third_party/aquaterm/`),
+  `scripts/build-pkg-deps.sh` (static LibreSSL/zlib/xz on target hosts) and
+  `scripts/update-cacerts.sh` (monthly/deploy-time CA root refresh).
+- Package manager: Toolbox/Packages tab backed by cached TeX Live tlpdb +
+  CTAN captions, zlib-compressed runfile index, native LibreSSL HTTPS+HTTP
+  downloader, user texmf tree + ls-R, plist inventory, dependency/orphan
+  tracking, inline missing-.sty/.cls install with growing native progress
+  sheet, and fingerprint-gated format-cache rebuilds; 37 package core tests
+  plus the existing 75 checks (112 total) in `tests/run_tests.sh`.
 
 ## Read these first
 

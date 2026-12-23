@@ -1,0 +1,317 @@
+/*
+ * AQXProgressSheet.m -- growing confirmation/progress sheet with native
+ * Aqua buttons and NSProgressIndicator.
+ */
+#import "AQXProgressSheet.h"
+
+#ifdef AQX_PKG_DEBUG
+static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a");if(f){fprintf(f,"%s\n",m);fclose(f);}}
+#else
+#define aqx_psdbg(m) ((void)0)
+#endif
+
+#define AQX_PS_WIDTH 440.0f
+#define AQX_PS_PROGRESS_EXTRA 54.0f
+
+@interface AQXProgressSheetBackground : NSView
+@end
+@implementation AQXProgressSheetBackground
+- (BOOL)isOpaque { return YES; }
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect b = [self bounds];
+    float y;
+    (void)dirty;
+    [[NSColor colorWithCalibratedWhite:0.925f alpha:1.0f] set];
+    NSRectFill(b);
+    [[NSColor colorWithCalibratedWhite:0.875f alpha:1.0f] set];
+    for (y = 2.0f; y < b.size.height; y += 5.0f)
+        NSRectFill(NSMakeRect(0.0f, y, b.size.width, 1.0f));
+    [[NSColor colorWithCalibratedWhite:0.68f alpha:1.0f] set];
+    NSFrameRect(b);
+}
+@end
+
+@implementation AQXProgressSheet
+
+- (id)init
+{
+    self = [super init];
+    if (self) {
+        delegate = nil;
+        showing = NO;
+        progressMode = NO;
+        baseHeight = 0.0f;
+        messageHeight = 0.0f;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [self close];
+    [sheet release];
+    [super dealloc];
+}
+
+- (void)setDelegate:(id)d
+{
+    delegate = d;
+}
+
+- (BOOL)isShowing { return showing; }
+
+- (void)sheetDidEnd:(NSWindow *)s returnCode:(int)code contextInfo:(void *)info
+{
+    (void)s; (void)code; (void)info;
+}
+
+- (void)buildSheet
+{
+    sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, AQX_PS_WIDTH, 150)
+                                         styleMask:NSTitledWindowMask
+                                           backing:NSBackingStoreBuffered
+                                             defer:NO];
+    if (!sheet) return;
+    [sheet setReleasedWhenClosed:NO];
+    [sheet setTitle:@"AquaTeX"];
+    [sheet setHasShadow:YES];
+    bg = [[AQXProgressSheetBackground alloc] initWithFrame:NSMakeRect(0, 0, AQX_PS_WIDTH, 150)];
+    [bg setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    [sheet setContentView:bg];
+    [bg release];
+
+    titleLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(18, 0, 404, 18)];
+    [titleLabel setEditable:NO];
+    [titleLabel setSelectable:NO];
+    [titleLabel setBezeled:NO];
+    [titleLabel setBordered:NO];
+    [titleLabel setDrawsBackground:NO];
+    [titleLabel setFont:[NSFont boldSystemFontOfSize:12.0f]];
+    [titleLabel setStringValue:@""];
+    [bg addSubview:titleLabel];
+    [titleLabel release];
+
+    messageField = [[NSTextField alloc] initWithFrame:NSMakeRect(18, 0, 404, 40)];
+    [messageField setEditable:NO];
+    [messageField setSelectable:NO];
+    [messageField setBezeled:NO];
+    [messageField setBordered:NO];
+    [messageField setDrawsBackground:NO];
+    [messageField setFont:[NSFont systemFontOfSize:11.0f]];
+    [messageField setTextColor:[NSColor controlTextColor]];
+    [[messageField cell] setWraps:YES];
+    [messageField setStringValue:@""];
+    [bg addSubview:messageField];
+    [messageField release];
+
+    detailLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(18, 0, 404, 16)];
+    [detailLabel setEditable:NO];
+    [detailLabel setSelectable:NO];
+    [detailLabel setBezeled:NO];
+    [detailLabel setBordered:NO];
+    [detailLabel setDrawsBackground:NO];
+    [detailLabel setFont:[NSFont systemFontOfSize:11.0f]];
+    [detailLabel setStringValue:@""];
+    [detailLabel retain];
+
+    bar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(18, 0, 404, 20)];
+    [bar setIndeterminate:NO];
+    [bar setMinValue:0.0];
+    [bar setMaxValue:100.0];
+    [bar setDoubleValue:0.0];
+    [bar setControlSize:NSRegularControlSize];
+    if ([bar respondsToSelector:@selector(setUsesVectorMovement:)])
+        [bar setUsesVectorMovement:YES];
+    [bar retain];
+
+    okButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 86, 24)];
+    [okButton setBezelStyle:NSRoundedBezelStyle];
+    [okButton setButtonType:NSMomentaryPushInButton];
+    [okButton setFont:[NSFont systemFontOfSize:12.0f]];
+    [okButton setTarget:self];
+    [okButton setAction:@selector(okClicked:)];
+    [okButton setKeyEquivalent:@"\r"];
+    [bg addSubview:okButton];
+    [okButton release];
+
+    cancelButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 86, 24)];
+    [cancelButton setBezelStyle:NSRoundedBezelStyle];
+    [cancelButton setButtonType:NSMomentaryPushInButton];
+    [cancelButton setFont:[NSFont systemFontOfSize:12.0f]];
+    [cancelButton setTarget:self];
+    [cancelButton setAction:@selector(cancelClicked:)];
+    [cancelButton setKeyEquivalent:@"\033"];
+    [bg addSubview:cancelButton];
+    [cancelButton release];
+}
+
+- (float)messageHeightForWidth:(float)w text:(NSString *)message
+{
+    NSSize sz;
+    float mh;
+    if (!messageField) return 16.0f;
+    [messageField setStringValue:message ? message : @""];
+    sz = [[messageField cell] cellSizeForBounds:NSMakeRect(0, 0, w, 10000.0f)];
+    mh = sz.height + 2.0f;
+    if (mh < 16.0f) mh = 16.0f;
+    return mh;
+}
+
+- (void)layoutForHeight:(float)h
+{
+    float btnY = 14.0f;
+    float btnW = 86.0f, btnH = 24.0f, gap = 10.0f;
+    float right = AQX_PS_WIDTH - 18.0f;
+    float msgW = AQX_PS_WIDTH - 36.0f;
+    float msgBottom;
+    [titleLabel setFrame:NSMakeRect(18.0f, h - 30.0f, msgW, 18.0f)];
+    if (progressMode) {
+        msgBottom = btnY + btnH + 14.0f + 20.0f + 6.0f + 16.0f + 12.0f;
+        [detailLabel setFrame:NSMakeRect(18.0f, btnY + btnH + 14.0f + 20.0f + 6.0f,
+                                         msgW, 16.0f)];
+        [bar setFrame:NSMakeRect(18.0f, btnY + btnH + 14.0f, msgW, 20.0f)];
+    } else {
+        msgBottom = btnY + btnH + 14.0f;
+    }
+    [messageField setFrame:NSMakeRect(18.0f, msgBottom, msgW, messageHeight)];
+    [okButton setFrame:NSMakeRect(right - btnW, btnY, btnW, btnH)];
+    [cancelButton setFrame:NSMakeRect(right - btnW - gap - btnW, btnY, btnW, btnH)];
+}
+
+- (void)showConfirmationForWindow:(NSWindow *)window
+                            title:(NSString *)title
+                          message:(NSString *)message
+                    defaultButton:(NSString *)defaultButton
+                        altButton:(NSString *)altButton
+{
+    float msgW = AQX_PS_WIDTH - 36.0f;
+    NSRect oldFrame;
+    float h;
+    if (!window) return;
+    if (!sheet) [self buildSheet];
+    if (!sheet) return;
+    progressMode = NO;
+    [detailLabel removeFromSuperview];
+    [bar removeFromSuperview];
+    [okButton setEnabled:YES];
+    [cancelButton setEnabled:YES];
+    [okButton setTitle:(defaultButton ? defaultButton : @"OK")];
+    [cancelButton setTitle:(altButton ? altButton : @"Cancel")];
+    [titleLabel setStringValue:title ? title : @""];
+    messageHeight = [self messageHeightForWidth:msgW text:message];
+    baseHeight = 12.0f + 18.0f + 4.0f + messageHeight + 14.0f + 24.0f + 14.0f;
+    h = baseHeight;
+    oldFrame = [sheet frame];
+    {
+        NSRect newFrame = [NSWindow frameRectForContentRect:
+            NSMakeRect(0.0f, 0.0f, AQX_PS_WIDTH, h)
+            styleMask:NSTitledWindowMask];
+        newFrame.origin = oldFrame.origin;
+        [sheet setFrame:newFrame display:NO];
+    }
+    [bg setFrame:NSMakeRect(0, 0, AQX_PS_WIDTH, h)];
+    [self layoutForHeight:h];
+    [bg setNeedsDisplay:YES];
+    aqx_psdbg("confirm sheet before beginSheet");
+    showing = YES;
+    [NSApp beginSheet:sheet
+       modalForWindow:window
+        modalDelegate:self
+       didEndSelector:@selector(sheetDidEnd:returnCode:contextInfo:)
+          contextInfo:NULL];
+    aqx_psdbg("confirm sheet after beginSheet");
+}
+
+- (void)beginProgressWithTitle:(NSString *)title
+                        detail:(NSString *)detail
+                      fraction:(double)fraction
+{
+    NSRect f;
+    float h;
+    if (!sheet || !showing || progressMode) return;
+    progressMode = YES;
+    [okButton setEnabled:NO];
+    [cancelButton setEnabled:NO];
+    if (title) [titleLabel setStringValue:title];
+    [detailLabel setStringValue:detail ? detail : @""];
+    [bg addSubview:detailLabel];
+    [bg addSubview:bar];
+    h = baseHeight + AQX_PS_PROGRESS_EXTRA;
+    [self layoutForHeight:h];
+    f = [sheet frame];
+    f.origin.y -= AQX_PS_PROGRESS_EXTRA;
+    f.size.height += AQX_PS_PROGRESS_EXTRA;
+    aqx_psdbg("beginProgress before setFrame animate");
+    [sheet setFrame:f display:YES animate:YES];
+    aqx_psdbg("beginProgress after setFrame animate");
+    [self updateTitle:nil detail:detail fraction:fraction];
+    [[sheet contentView] setNeedsDisplay:YES];
+    [sheet display];
+}
+
+- (void)setBarFraction:(double)fraction
+{
+    if (!bar) return;
+    if (fraction < 0.0) {
+        /* Keep the native progress indicator determinate on Puma; the
+           indeterminate animation path is unstable in 10.1. */
+        fraction = 0.0;
+    }
+    if (fraction > 1.0) fraction = 1.0;
+    [bar setIndeterminate:NO];
+    [bar setDoubleValue:fraction * 100.0];
+    [bar display];
+}
+
+- (void)updateTitle:(NSString *)title
+             detail:(NSString *)detail
+           fraction:(double)fraction
+{
+    if (!sheet) return;
+    if (title) [titleLabel setStringValue:title];
+    if (detail) [detailLabel setStringValue:detail];
+    if (progressMode && fraction > -1.5)
+        [self setBarFraction:fraction];
+    if (showing) {
+        if (title) [titleLabel display];
+        if (detail) [detailLabel display];
+    }
+}
+
+- (void)okClicked:(id)sender
+{
+    (void)sender;
+    if (!showing || progressMode || ![okButton isEnabled]) return;
+    [okButton setEnabled:NO];
+    [cancelButton setEnabled:NO];
+    if (delegate && [delegate respondsToSelector:@selector(progressSheetDidConfirm:)])
+        [(id<AQXProgressSheetDelegate>)delegate progressSheetDidConfirm:self];
+}
+
+- (void)cancelClicked:(id)sender
+{
+    (void)sender;
+    if (!showing || progressMode || ![cancelButton isEnabled]) return;
+    if (delegate && [delegate respondsToSelector:@selector(progressSheetDidCancel:)])
+        [(id<AQXProgressSheetDelegate>)delegate progressSheetDidCancel:self];
+    if (showing) [self close];
+}
+
+- (void)close
+{
+    if (!sheet || !showing) return;
+    aqx_psdbg("progress close before endSheet");
+    [NSApp endSheet:sheet];
+    [sheet orderOut:nil];
+    showing = NO;
+    progressMode = NO;
+    [detailLabel removeFromSuperview];
+    [bar removeFromSuperview];
+    [okButton setEnabled:YES];
+    [cancelButton setEnabled:YES];
+    if (bar) [bar setDoubleValue:0.0];
+    aqx_psdbg("progress close done");
+}
+
+@end

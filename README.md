@@ -27,7 +27,21 @@ AquaTeX is a working native application on Mac OS X 10.1 (Puma) and
 - First run builds the XeLaTeX format cache in the engine cache directory
   (or `$XDG_CACHE_HOME` if set), with status-bar progress such as
   `Building TeX format cache (first run; may take several minutes)...`.
-  This can take several minutes on a PowerBook and is expected.
+  This can take several minutes on a PowerBook and is expected.  Rebuilds
+  are fingerprint-gated by the engine/bundled-texmf stat plus format-affecting
+  installed packages, so ordinary package/font/doc installs reuse the cache.
+- **Toolbox / Packages tab**: native AppKit package browser backed by the
+  weekly-cached `texlive.tlpdb` and CTAN caption list, with a compressed
+  in-memory runfile index (zlib blocks, ~2 MB instead of ~12 MB text).
+  Installs and removes packages in the user tree
+  `~/Library/Application Support/AquaTeX/texmf`, tracks dependencies in a
+  plist inventory, offers orphan removal, and supports inline installation
+  when a `.sty`/`.cls` is missing (confirmation sheet grows in place into a
+  native `NSProgressIndicator` progress sheet, then recompiles).  Downloads
+  use a native LibreSSL HTTPS client with bundled CA roots (refreshed by the
+  deploy script) and an HTTP fallback; fonts/maps/runtime files are installed
+  by default, docs/source via the checkbox, and scripts/binaries packages
+  show a warning.
 - Completion popup for commands, environments, labels, citations, packages,
   macros/images; auto-pairing and `\begin{...}`/`\end{...}` expansion.
 - Error panel with jump-to-line, Shift+Alt+F formatting (uses `latexindent`
@@ -47,15 +61,17 @@ AquaTeX is a working native application on Mac OS X 10.1 (Puma) and
   Tiger 10.4.11 (PowerBook G4); dirty-document close/quit prompts, engine
   crash containment, and engine process-group shutdown are in place.
 
-The online/reproducible TeX Live bootstrap script is still pending; current
-packaged builds use the staged TeX Live subset.  The TeX format cache is
-built on first launch rather than bundled.
+Packaged builds ship the staged TeX Live subset and can fetch additional
+TeX Live/CTAN packages online through the Toolbox/Packages tab; the
+reproducible host-side TeX Live bootstrap/import script is still pending.
+The TeX format cache is built on first launch rather than bundled.
 
 ## Current limitations / next work
 
-- Reproducible TeX Live bootstrap/import script (declarative package/font
-  profiles + probe `.fls` closure, staged outside git); a staged TeX tree is
-  currently packaged into the app.
+- Reproducible host-side TeX Live bootstrap/import script (declarative
+  package/font profiles + probe `.fls` closure, staged outside git); a staged
+  TeX tree is currently packaged into the app.  Package updates are not yet
+  offered in the Packages tab (install/remove/search are implemented).
 - Editor/preview light/dark theme synchronization is not implemented yet.
 - The embedded Terminal tab is single-pane; AquaTerm split panes and a
   terminal preferences UI are future work.
@@ -84,6 +100,20 @@ prefix or `/usr/X11R6` (no MacPorts required):
 ```sh
 sh build.sh 10.1   # Puma 10.1 -> build/AquaTeX.app
 sh build.sh 10.4   # Tiger 10.4 -> build/AquaTeX.app
+```
+
+The package manager needs static native LibreSSL, zlib and xz/liblzma on
+each build host.  `scripts/build-pkg-deps.sh` fetches pinned sources into
+the ignored `build/pkg-deps-cache/`, builds them on the target host with the
+AquaTerm Puma LibreSSL compatibility patch, and installs to
+`~/Development/aqx/pkg-deps` (deploy runs it automatically when missing).
+CA roots are cached in `assets/certs/cacert.pem`; `scripts/update-cacerts.sh`
+refreshes them monthly and `scripts/deploy-ppc.sh` refreshes them on every
+deployment before packaging.
+
+```sh
+sh scripts/build-pkg-deps.sh --target puma --host nicolas@192.168.64.2
+sh scripts/update-cacerts.sh --force
 ```
 
 From a modern Mac, `scripts/deploy-ppc.sh` uploads source/toolchain/engine/
@@ -137,9 +167,11 @@ variables as the build (`AQX_GNUPREFIX` etc.), run the regression tests:
 sh tests/run_tests.sh
 ```
 
-This builds the current core sources, runs the SyncTeX unit test and the
-formatter/log-parser test, and runs the compile/SyncTeX integration test when
-an engine and TeX tree are available (`AQX_ENGINE` / `AQX_TEXMF`).
+This builds the current core sources, runs the policy, package-core,
+SyncTeX, formatter/log-parser tests, and runs the compile/SyncTeX
+integration test when an engine and TeX tree are available
+(`AQX_ENGINE` / `AQX_TEXMF`).  Puma and Tiger both pass the 37-check package
+core test; the full Puma suite now covers 112 checks.
 
 ### GUI test helpers
 
