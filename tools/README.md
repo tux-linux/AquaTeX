@@ -14,7 +14,7 @@ GUI session or over SSH as the same user (same environment used for testing).
 
 | Tool | Usage | Purpose |
 |---|---|---|
-| `puma-capture` | `puma-capture [out.ppm]` | Reads the active main display via `CGDisplayBaseAddress` and writes a binary PPM (default `/tmp/puma-screen.ppm`). Screen resolution is queried dynamically (VM 1920x1200, PB 1152x768, G3 1024x768, Tiger 1280x800 tested). |
+| `puma-capture` | `puma-capture [out.ppm]` | Reads the active main display via `CGDisplayBaseAddress` and writes a binary PPM (default `/tmp/puma-screen.ppm`). Screen resolution is queried dynamically (VM 1920x1200, PB 1152x768, G3 1024x768, Tiger 1280x800 tested) and both 32-bpp and 16-bpp RGB555 G3 framebuffers are decoded. |
 | `puma-sendkeys` | `puma-sendkeys <pid> [-a] '<text>'` | Brings `<pid>` front and posts US-keyboard events with `CGPostKeyboardEvent`. Supports modifier chords (`{cmd+shift+e}`), navigation keys (`{enter}`, `{esc}`, `{tab}`, arrows), and `-a` to append Return. Used for shortcuts, settings editing, and status-click tests. |
 | `puma-mouse` | `puma-mouse <pid> x y 1` then `... 0` | Brings `<pid>` front and posts mouse down/up at screen coordinates. Used for toolbar buttons, native tabs, scrollbar/pager controls, and status-message clicks. |
 | `puma-drag` | `puma-drag <pid> x1 y1 x2 y2` | Presses at `(x1,y1)`, moves in 20 steps, releases at `(x2,y2)`. Used to drag the editor/preview splitter, the panel divider and window corners. |

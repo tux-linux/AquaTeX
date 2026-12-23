@@ -3486,3 +3486,25 @@ a different incremental typesetter or unsound page-level reuse.
   (removed 190+ MB safely), then the same tree built, packaged, installed
   and launched there (62952 KB app) so the cancel/reopen overlay path is
   deployed; live screen capture is unavailable over G3 SSH.
+
+- **SyncTeX cross-page regression fix (page-2 preview stuck on page 1
+  content)**: when the preview was already on page 2, moving the caret to
+  page-1 source (for example line 21 inside `align*` in `demo.tex`) kept the
+  preview on page 2.  The source-aware fallback called
+  `synctex_page_line_next(current_page, path, line)`, whose next-record
+  heuristic matched unrelated page-2 lines greater than the page-1 source
+  line.  `aqx_sync_forward_source` now searches all pages through
+  `aqx_sync_locate_line` / `aqx_sync_locate_env_row`: exact current-page
+  match (continuation) first, then an exact match on another page, then the
+  closest following recorded line across pages; align/gather row positions
+  are likewise looked up on the page that actually owns the environment
+  end line.  This preserves the earlier enumerate/list, bracket display
+  math, align-row and page-2 mapping fixes.
+- **Multi-page SyncTeX tests**: `tests/test_sync_align.c` and
+  `tests/test_sync_lists_math.c` fixtures now include a second page and
+  verify page-1 list/display/align lines from a page-2 preview, plus page-2
+  mapping from a page-1 preview.  Puma full suite passes, including both
+  integration tests.
+- **G3 capture tool**: `tools/puma-capture.c` now decodes both 32-bpp XRGB
+  and the G3's 16-bpp RGB555 framebuffer (tested at 1024x768 on Puma 10.1),
+  so screenshots can be captured on G3 over SSH when the display is awake.

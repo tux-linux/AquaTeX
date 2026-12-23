@@ -42,14 +42,23 @@ static unsigned char *read_file(const char *path, size_t *out_len)
     return buf;
 }
 
-static int forward_line(aqx_sync *sync, const char *base,
-                        const char *source, size_t source_len,
-                        int line, int *page, float *x, float *y)
+static int forward_line_at(aqx_sync *sync, const char *base,
+                           const char *source, size_t source_len,
+                           int line, int current_page,
+                           int *page, float *x, float *y)
 {
     *page = -1;
     *x = *y = -1.0f;
     return aqx_sync_forward_source(sync, base, source, source_len,
-                                   line, 0, page, x, y);
+                                   line, current_page, page, x, y);
+}
+
+static int forward_line(aqx_sync *sync, const char *base,
+                        const char *source, size_t source_len,
+                        int line, int *page, float *x, float *y)
+{
+    return forward_line_at(sync, base, source, source_len, line, 0,
+                           page, x, y);
 }
 
 int main(int argc, char **argv)
@@ -148,6 +157,70 @@ int main(int argc, char **argv)
                y_desc2 > y_desc1 + 0.5f &&
                y_final > y_desc2 + 0.5f,
                "description items and following text map in order");
+
+        /* Preview on page 2 must not keep page-1 lines on page 2 via the
+           next-record heuristic (enumerate/display-math/align fixes). */
+        {
+            static const int page1_lines[] = {
+                6, 7, 8, 10, 11, 12, 13, 14, 16, 17, 19, 20, 21, 22,
+                24, 25, 27
+            };
+            int k;
+            for (k = 0; k < (int)(sizeof(page1_lines) /
+                                  sizeof(page1_lines[0])); k++)
+            {
+                page = -1;
+                x = y = -1.0f;
+                ok = forward_line_at(sync, base, (const char *)source,
+                                     source_len, page1_lines[k], 1,
+                                     &page, &x, &y);
+                if (!ok || page != 0 || y <= 0.0f)
+                {
+                    printf("FAIL page-1 line %d from page-2 preview "
+                           "(ret=%d page=%d y=%.2f)\n",
+                           page1_lines[k], ok, page, y);
+                    failures++;
+                }
+            }
+            expect(failures == 0,
+                   "page-1 list/math lines resolve from page-2 preview");
+        }
+        {
+            float y2open, y2body, y2close, y2after, y2item;
+            int l;
+            static const int p2[] = {30, 31, 32, 33, 35, 37};
+            for (l = 0; l < 6; l++)
+            {
+                page = -1;
+                x = y = -1.0f;
+                ok = forward_line_at(sync, base, (const char *)source,
+                                     source_len, p2[l], 0, &page, &x, &y);
+                if (!ok || page != 1 || y <= 0.0f)
+                {
+                    printf("FAIL page-2 line %d from page-1 preview "
+                           "(ret=%d page=%d y=%.2f)\n",
+                           p2[l], ok, page, y);
+                    failures++;
+                }
+            }
+            expect(failures == 0,
+                   "page-2 list/math lines resolve from page-1 preview");
+            forward_line_at(sync, base, (const char *)source, source_len,
+                            31, 0, &page, &x, &y2open);
+            forward_line_at(sync, base, (const char *)source, source_len,
+                            32, 0, &page, &x, &y2body);
+            forward_line_at(sync, base, (const char *)source, source_len,
+                            33, 0, &page, &x, &y2close);
+            forward_line_at(sync, base, (const char *)source, source_len,
+                            37, 0, &page, &x, &y2after);
+            forward_line_at(sync, base, (const char *)source, source_len,
+                            35, 0, &page, &x, &y2item);
+            expect(fabsf(y2open - y2close) < 1.0f &&
+                   fabsf(y2body - y2close) < 1.0f &&
+                   y2item > y2close + 0.5f &&
+                   y2after > y2item + 0.5f,
+                   "page-2 bracket/list mapping remains source-aware");
+        }
         aqx_sync_free(sync);
     }
     aqx_compile_result_free(&r);

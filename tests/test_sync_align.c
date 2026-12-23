@@ -47,8 +47,8 @@ int main(int argc, char **argv)
     size_t source_len;
     aqx_compile_result r;
     aqx_sync *sync;
-    int i, page;
-    float y[4], x[4];
+    int i, page, ret;
+    float y[4], x[4], typ;
     static const int lines[4] = {5, 6, 7, 9};
     static const char *const names[4] = {
         "align row 1 maps", "align row 2 maps",
@@ -94,6 +94,36 @@ int main(int argc, char **argv)
                "align rows map to distinct increasing visual rows");
         expect(y[3] > y[2] + 0.5f,
                "trailing text maps below the align block");
+        /* With the preview on page 2, page-1 align rows and trailing text
+           must still resolve to page 1 (not stay on page 2). */
+        for (i = 0; i < 4; i++)
+        {
+            page = 1;
+            typ = -1.0f;
+            ret = aqx_sync_forward_source(sync, base,
+                    (const char *)source, source_len, lines[i], 1,
+                    &page, &x[i], &typ);
+            expect(ret == 1 && page == 0 && typ > 0.0f,
+                   "page-1 align source resolves from page-2 preview");
+        }
+        page = 1;
+        typ = -1.0f;
+        ret = aqx_sync_forward_source(sync, base,
+                (const char *)source, source_len, 9, 1, &page, &x[0], &typ);
+        expect(ret == 1 && page == 0 && typ > y[2] + 0.5f,
+               "trailing text resolves to page 1 from page-2 preview");
+        page = -1;
+        typ = -1.0f;
+        ret = aqx_sync_forward_source(sync, base,
+                (const char *)source, source_len, 12, 0, &page, &x[0], &typ);
+        expect(ret == 1 && page == 1 && typ > 0.0f,
+               "page-2 text resolves from page-1 preview");
+        page = -1;
+        typ = -1.0f;
+        ret = aqx_sync_forward_source(sync, base,
+                (const char *)source, source_len, 12, 1, &page, &x[0], &typ);
+        expect(ret == 1 && page == 1 && typ > 0.0f,
+               "page-2 text resolves from page-2 preview");
         aqx_sync_free(sync);
     }
     aqx_compile_result_free(&r);

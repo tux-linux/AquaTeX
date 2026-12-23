@@ -316,6 +316,119 @@ static int aqx_source_env_row(const char *src, size_t len, int target_line,
   return 0;
 }
 
+/* Locate a recorded SyncTeX line across the whole document.  Prefer an
+   exact record on the current page (continuation across a page break),
+   then an exact record on any other page, and only then the closest
+   following recorded line (the next-line attribution used around lists
+   and display math).  Restricting the next-line fallback to the current
+   page made a page-1 source line jump to unrelated page-2 content when
+   the preview was already showing page 2. */
+static int aqx_sync_locate_line(aqx_sync *s, const char *path, int line,
+                                int current_page, int *out_page,
+                                int *out_x, int *out_y, int *out_col)
+{
+  int pages, i;
+  int px = 0, py = 0, col = 0;
+  int best_page = -1, best_line = 0, best_x = 0, best_y = 0, best_col = 0;
+  if (!s || !s->stx || !s->buf || !path || !path[0] || line <= 0)
+    return 0;
+  pages = synctex_page_count(s->stx);
+  if (pages <= 0) return 0;
+
+  if (current_page >= 0 && current_page < pages &&
+      synctex_page_line_position(s->ctx, s->stx, s->buf,
+                                 (unsigned)current_page, path, line,
+                                 &px, &py, &col))
+  {
+    if (out_page) *out_page = current_page;
+    if (out_x) *out_x = px;
+    if (out_y) *out_y = py;
+    if (out_col) *out_col = col;
+    return 1;
+  }
+  for (i = 0; i < pages; i++)
+  {
+    if (i == current_page) continue;
+    if (synctex_page_line_position(s->ctx, s->stx, s->buf, (unsigned)i,
+                                   path, line, &px, &py, &col))
+    {
+      if (out_page) *out_page = i;
+      if (out_x) *out_x = px;
+      if (out_y) *out_y = py;
+      if (out_col) *out_col = col;
+      return 1;
+    }
+  }
+  for (i = 0; i < pages; i++)
+  {
+    int matched = 0;
+    if (!synctex_page_line_next(s->ctx, s->stx, s->buf, (unsigned)i,
+                                path, line, &matched, &px, &py, &col))
+      continue;
+    if (best_page < 0 || matched < best_line ||
+        (matched == best_line && i == current_page))
+    {
+      best_page = i;
+      best_line = matched;
+      best_x = px;
+      best_y = py;
+      best_col = col;
+    }
+  }
+  if (best_page < 0) return 0;
+  if (out_page) *out_page = best_page;
+  if (out_x) *out_x = best_x;
+  if (out_y) *out_y = best_y;
+  if (out_col) *out_col = best_col;
+  return 1;
+}
+
+/* Pick the page containing the row positions of an align/gather end line,
+   again preferring the visible page only when it really has those rows. */
+static int aqx_sync_locate_env_row(aqx_sync *s, const char *path,
+                                   int env_end_line, int row,
+                                   int current_page, int *out_page,
+                                   int *out_x, int *out_y)
+{
+  int pages, i, n;
+  int xs[64], ys[64];
+  if (!s || !s->stx || !s->buf || !path || !path[0] || env_end_line <= 0)
+    return 0;
+  pages = synctex_page_count(s->stx);
+  if (pages <= 0) return 0;
+  if (current_page >= 0 && current_page < pages)
+  {
+    n = synctex_page_line_row_positions(s->ctx, s->stx, s->buf,
+                                        (unsigned)current_page, path,
+                                        env_end_line, xs, ys, 64);
+    if (n > 0)
+    {
+      if (row < 0) row = 0;
+      if (row >= n) row = n - 1;
+      if (out_page) *out_page = current_page;
+      if (out_x) *out_x = xs[row];
+      if (out_y) *out_y = ys[row];
+      return 1;
+    }
+  }
+  for (i = 0; i < pages; i++)
+  {
+    if (i == current_page) continue;
+    n = synctex_page_line_row_positions(s->ctx, s->stx, s->buf, (unsigned)i,
+                                        path, env_end_line, xs, ys, 64);
+    if (n > 0)
+    {
+      if (row < 0) row = 0;
+      if (row >= n) row = n - 1;
+      if (out_page) *out_page = i;
+      if (out_x) *out_x = xs[row];
+      if (out_y) *out_y = ys[row];
+      return 1;
+    }
+  }
+  return 0;
+}
+
 int aqx_sync_forward_source(aqx_sync *s, const char *path,
                             const char *source, size_t source_len,
                             int line, int current_page,
@@ -328,60 +441,38 @@ int aqx_sync_forward_source(aqx_sync *s, const char *path,
   {
     int env_end_line = 0, row = 0;
     int bracket_end_line = 0;
+    int found_page = -1;
     if (aqx_source_bracket_math_end(source, source_len, line,
                                     &bracket_end_line))
     {
-      if (synctex_page_line_position(s->ctx, s->stx, s->buf,
-                                     (unsigned)current_page, path,
-                                     bracket_end_line, &px, &py, &col))
+      if (aqx_sync_locate_line(s, path, bracket_end_line, current_page,
+                               &found_page, &px, &py, &col))
       {
-        if (page) *page = current_page;
+        if (page) *page = found_page;
         if (x) *x = (float)px * s->tex_scale;
         if (y) *y = (float)py * s->tex_scale;
         return 1;
-      }
-      {
-        int matched = 0;
-        if (synctex_page_line_next(s->ctx, s->stx, s->buf,
-                                   (unsigned)current_page, path,
-                                   bracket_end_line, &matched, &px, &py,
-                                   &col))
-        {
-          if (page) *page = current_page;
-          if (x) *x = (float)px * s->tex_scale;
-          if (y) *y = (float)py * s->tex_scale;
-          return 1;
-        }
       }
     }
     if (aqx_source_env_row(source, source_len, line,
                            &env_end_line, &row))
     {
-      int xs[64], ys[64];
-      int n = synctex_page_line_row_positions(s->ctx, s->stx, s->buf,
-                                              (unsigned)current_page, path,
-                                              env_end_line, xs, ys, 64);
-      if (n > 0)
+      if (aqx_sync_locate_env_row(s, path, env_end_line, row,
+                                  current_page, &found_page, &px, &py))
       {
-        if (row < 0) row = 0;
-        if (row >= n) row = n - 1;
-        if (page) *page = current_page;
-        if (x) *x = (float)xs[row] * s->tex_scale;
-        if (y) *y = (float)ys[row] * s->tex_scale;
-        return 1;
-      }
-    }
-    {
-      int matched = 0;
-      if (synctex_page_line_next(s->ctx, s->stx, s->buf,
-                                 (unsigned)current_page, path, line,
-                                 &matched, &px, &py, &col))
-      {
-        if (page) *page = current_page;
+        if (page) *page = found_page;
         if (x) *x = (float)px * s->tex_scale;
         if (y) *y = (float)py * s->tex_scale;
         return 1;
       }
+    }
+    if (aqx_sync_locate_line(s, path, line, current_page,
+                             &found_page, &px, &py, &col))
+    {
+      if (page) *page = found_page;
+      if (x) *x = (float)px * s->tex_scale;
+      if (y) *y = (float)py * s->tex_scale;
+      return 1;
     }
   }
   return aqx_sync_forward(s, path, line, current_page, page, x, y);

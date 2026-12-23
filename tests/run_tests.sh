@@ -184,6 +184,9 @@ c &= d\\
 e &= f
 \end{align*}
 trailing text
+\newpage
+\section{Page Two}
+Second page text.
 \end{document}
 TEX
     echo "== align SyncTeX source mapping test =="
@@ -216,6 +219,16 @@ End text.
   \item[Term two] Second description
 \end{description}
 Final text.
+\newpage
+\section{Page Two}
+Second page paragraph.
+\[
+  x = y
+\]
+\begin{itemize}
+  \item Page two item
+\end{itemize}
+Page two trailing text.
 \end{document}
 TEX
     echo "== list/math SyncTeX source mapping test =="
