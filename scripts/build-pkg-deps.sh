@@ -5,8 +5,12 @@
 # Sources are pinned, verified and cached under build/pkg-deps-cache/ on the
 # modern host (ignored by git).  Binaries are built on the target Puma/Tiger
 # machine and installed under ~/Development/aqx/pkg-deps; no prebuilt binaries
-# or archives are committed to the repository.  The AquaTerm Puma LibreSSL
-# compatibility patch and license texts are kept as source in tools/pkg/.
+# or archives are committed to the repository.  After a successful build (or
+# when an existing target already has a matching cache) the result is saved to
+# build/pkg-deps-artifacts/ on the modern host, keyed by target + versions; a
+# fresh target restores that artifact instead of recompiling LibreSSL.  The
+# AquaTerm Puma LibreSSL compatibility patch and license texts are kept as
+# source in tools/pkg/.
 #
 # Usage:
 #   sh scripts/build-pkg-deps.sh --target puma --host nicolas@192.168.64.2
@@ -93,18 +97,88 @@ fetch "$XZ_URL" "$XZ_TGZ" "$XZ_SHA256"
 
 MARKER="libressl-$LIBRESSL_VERSION zlib-$ZLIB_VERSION xz-$XZ_VERSION v1"
 
-if [ "$FORCE" != "1" ]; then
-    if ssh $SSH_OPTS "$HOST" "test -f \"\$HOME/Development/aqx/pkg-deps/.complete\" && grep -q '$MARKER' \"\$HOME/Development/aqx/pkg-deps/.complete\"" >/dev/null 2>&1; then
-        echo "pkg-deps already built on $HOST ($MARKER)"
-        exit 0
-    fi
-fi
-
+TARGET_KEY=$TARGET
+case "$TARGET" in
+    10.1) TARGET_KEY=puma ;;
+    10.4) TARGET_KEY=tiger ;;
+esac
+CACHE_VERSION="libressl-$LIBRESSL_VERSION-zlib-$ZLIB_VERSION-xz-$XZ_VERSION-v1"
+ART_CACHE=${AQX_PKGDEPS_ARTIFACTS:-$ROOT/build/pkg-deps-artifacts}
+ARTIFACT="$ART_CACHE/${TARGET_KEY}-${CACHE_VERSION}.tar.gz"
 WORK=/tmp/aqx-pkgdeps-build
-# Upload sources and compatibility files through ssh (old scp is flaky).
+
+# Upload/download helpers through ssh (old scp is flaky).
 upload() {
     ssh $SSH_OPTS "$HOST" "cat > '$2'" < "$1"
 }
+download() {
+    ssh $SSH_OPTS "$HOST" "cat '$1'" > "$2"
+}
+
+remote_has_deps() {
+    ssh $SSH_OPTS "$HOST" "test -f \"\$HOME/Development/aqx/pkg-deps/.complete\" && grep -qxF '$MARKER' \"\$HOME/Development/aqx/pkg-deps/.complete\" && test -f \"\$HOME/Development/aqx/pkg-deps/lib/libssl.a\" && test -f \"\$HOME/Development/aqx/pkg-deps/lib/libcrypto.a\" && test -f \"\$HOME/Development/aqx/pkg-deps/lib/libz.a\" && test -f \"\$HOME/Development/aqx/pkg-deps/lib/liblzma.a\"" >/dev/null 2>&1
+}
+
+artifact_valid() {
+    f=$1
+    [ -s "$f" ] || return 1
+    tar tzf "$f" 2>/dev/null | grep -q '^pkg-deps/.complete$' || return 1
+    tar tzf "$f" 2>/dev/null | grep -q '^pkg-deps/lib/libssl.a$' || return 1
+    tar tzf "$f" 2>/dev/null | grep -q '^pkg-deps/lib/libcrypto.a$' || return 1
+    tar tzf "$f" 2>/dev/null | grep -q '^pkg-deps/lib/libz.a$' || return 1
+    tar tzf "$f" 2>/dev/null | grep -q '^pkg-deps/lib/liblzma.a$' || return 1
+    tar -xOzf "$f" pkg-deps/.complete 2>/dev/null | grep -qxF "$MARKER" || return 1
+    return 0
+}
+
+remote_pack_deps() {
+    ssh $SSH_OPTS "$HOST" "rm -f /tmp/aqx-pkg-deps-artifact.tgz; cd \"\$HOME/Development/aqx\" && env COPYFILE_DISABLE=1 COPY_EXTENDED_ATTRIBUTES_DISABLE=1 tar czf /tmp/aqx-pkg-deps-artifact.tgz pkg-deps" >/dev/null 2>&1
+}
+
+# Download the remote pkg-deps tree into the local host-side artifact cache.
+cache_remote_deps() {
+    mkdir -p "$ART_CACHE"
+    tmp="$ARTIFACT.tmp.$$"
+    rm -f "$tmp"
+    if remote_pack_deps && download /tmp/aqx-pkg-deps-artifact.tgz "$tmp" && artifact_valid "$tmp"; then
+        mv "$tmp" "$ARTIFACT"
+        echo "cached host artifact: $ARTIFACT"
+        ssh $SSH_OPTS "$HOST" "rm -f /tmp/aqx-pkg-deps-artifact.tgz" >/dev/null 2>&1 || true
+        return 0
+    fi
+    rm -f "$tmp"
+    ssh $SSH_OPTS "$HOST" "rm -f /tmp/aqx-pkg-deps-artifact.tgz" >/dev/null 2>&1 || true
+    return 1
+}
+
+if [ "$FORCE" != "1" ]; then
+    if remote_has_deps; then
+        echo "pkg-deps already built on $HOST ($MARKER)"
+        if [ ! -f "$ARTIFACT" ]; then
+            echo "populating host artifact cache from $HOST..."
+            cache_remote_deps || echo "warning: could not cache pkg-deps artifact" >&2
+        else
+            echo "using host artifact cache: $ARTIFACT"
+        fi
+        exit 0
+    fi
+    if [ -f "$ARTIFACT" ]; then
+        if artifact_valid "$ARTIFACT"; then
+            echo "== restoring cached pkg-deps from $ARTIFACT =="
+            upload "$ARTIFACT" /tmp/aqx-pkg-deps-artifact.tgz
+            if ssh $SSH_OPTS "$HOST" "rm -rf \"\$HOME/Development/aqx/pkg-deps\" && mkdir -p \"\$HOME/Development/aqx\" && tar xzf /tmp/aqx-pkg-deps-artifact.tgz -C \"\$HOME/Development/aqx\"" >/dev/null 2>&1 && remote_has_deps; then
+                echo "restored pkg-deps from host artifact cache"
+                ssh $SSH_OPTS "$HOST" "rm -f /tmp/aqx-pkg-deps-artifact.tgz" >/dev/null 2>&1 || true
+                exit 0
+            fi
+            echo "warning: cached artifact restore failed; rebuilding from source" >&2
+            ssh $SSH_OPTS "$HOST" "rm -f /tmp/aqx-pkg-deps-artifact.tgz" >/dev/null 2>&1 || true
+        else
+            echo "warning: invalid host artifact cache; removing and rebuilding" >&2
+            rm -f "$ARTIFACT"
+        fi
+    fi
+fi
 ssh $SSH_OPTS "$HOST" "rm -rf '$WORK' && mkdir -p '$WORK/compat/libkern' '$WORK/deps'"
 upload "$LIBRESSL_TGZ" "$WORK/libressl-$LIBRESSL_VERSION.tar.gz"
 upload "$ZLIB_TGZ" "$WORK/zlib-$ZLIB_VERSION.tar.gz"
@@ -243,3 +317,10 @@ printf '%s\n' "$MARKER" > "\$HOME/Development/aqx/pkg-deps/.complete"
 echo PKG_DEPS_OK
 ls -l "\$HOME/Development/aqx/pkg-deps/lib/libssl.a" "\$HOME/Development/aqx/pkg-deps/lib/libcrypto.a" "\$HOME/Development/aqx/pkg-deps/lib/libz.a" "\$HOME/Development/aqx/pkg-deps/lib/liblzma.a"
 REMOTE
+
+echo "== saving host artifact cache =="
+if cache_remote_deps; then
+    :
+else
+    echo "warning: built pkg-deps but could not save host artifact cache" >&2
+fi

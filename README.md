@@ -107,6 +107,12 @@ each build host.  `scripts/build-pkg-deps.sh` fetches pinned sources into
 the ignored `build/pkg-deps-cache/`, builds them on the target host with the
 AquaTerm Puma LibreSSL compatibility patch, and installs to
 `~/Development/aqx/pkg-deps` (deploy runs it automatically when missing).
+It also caches the built tree on the modern host under ignored
+`build/pkg-deps-artifacts/<target>-<versions>.tar.gz`, so later deploys to a
+new/reinstalled Puma or Tiger host restore the static libs in seconds instead
+of recompiling LibreSSL.  The artifact is validated against its marker and
+libssl/libcrypto/libz/liblzma entries before use; changing pinned versions or
+the cache marker invalidates it automatically.
 CA roots are cached in `assets/certs/cacert.pem`; `scripts/update-cacerts.sh`
 refreshes them monthly and `scripts/deploy-ppc.sh` refreshes them on every
 deployment before packaging.

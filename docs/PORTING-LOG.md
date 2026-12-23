@@ -3405,3 +3405,14 @@ a different incremental typesetter or unsound page-level reuse.
   Puma/G3), so long G3/iMac builds no longer look hung; logs remain under
   `/tmp/aqx-pkgdeps-build/*.log` on the target.  Applied atomically while a
   G3 deploy was compiling, leaving its already-open script inode untouched.
+
+- **Host-side pkg-deps artifact cache**: `scripts/build-pkg-deps.sh` now
+  validates and reuses a host-cached tarball under ignored
+  `build/pkg-deps-artifacts/<target>-libressl-...-zlib-...-xz-...-v1.tar.gz`.
+  First use on an already-built target populates the cache from its
+  `~/Development/aqx/pkg-deps`; when a fresh target lacks the marker the
+  artifact is uploaded/extracted and verified (marker + libssl/libcrypto/
+  libz/liblzma entries) instead of recompiling.  Puma and Tiger artifacts
+  seeded (~1.7 MB each); verified restore on Puma after moving remote
+  `pkg-deps` aside.  `--force` bypasses remote/artifact caches and rebuilds
+  from sources.

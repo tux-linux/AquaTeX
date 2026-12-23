@@ -46,6 +46,12 @@ The package manager also needs static LibreSSL, zlib and xz/liblzma under
 them automatically via `scripts/build-pkg-deps.sh` when missing; it also
 refreshes the bundled CA roots (`assets/certs/cacert.pem`) with
 `scripts/update-cacerts.sh --force` before packing the source.
+`build-pkg-deps.sh` saves successful target builds to the ignored host cache
+`build/pkg-deps-artifacts/<target>-libressl-...-zlib-...-xz-...-v1.tar.gz`
+(and populates it from an already-built target on first use).  Deploys to a
+fresh Puma/Tiger host upload and verify that artifact instead of spending
+15-40 minutes rebuilding LibreSSL; `--force` still rebuilds from pinned
+sources.
 
 On the modern Mac used to prepare/deploy:
 
