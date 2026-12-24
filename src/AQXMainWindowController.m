@@ -3110,7 +3110,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     (void)sender;
     if (!errorPanel || !packagePanel) return;
-    if (errorPanelVisible && [errorPanel mode] == 3) {
+    /* Toolbox closes the whole tool area from any tab (Errors, Build Log,
+       Terminal or Packages); otherwise it opens/switches to Packages. */
+    if (errorPanelVisible) {
         [self setErrorPanelVisible:NO];
         [packagePanel setPanelActive:NO];
         return;

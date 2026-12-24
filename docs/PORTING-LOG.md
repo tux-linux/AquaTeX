@@ -3664,3 +3664,9 @@ a different incremental typesetter or unsound page-level reuse.
   frames 4 px so the 13 pt labels centre vertically with the 26 px combo
   boxes; narrowed the Font popup from 270 to 240 px; aligned hint text to
   x=18.  Verified on the Puma sheet screenshot.
+- **Toolbox toolbar button toggles the whole tool area**: `showPackages:`
+  now closes the visible tool panel regardless of the active tab (Errors,
+  Build Log, Terminal or Packages) instead of only closing when already on
+  Packages; when hidden it still opens/switches to the Packages tab and
+  activates it.  Verified on Puma from the Build Log, Terminal, Errors and
+  Packages tabs.
