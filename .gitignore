@@ -7,3 +7,5 @@ build/
 *.tmp
 LOCAL-*.md
 third_party/aquaterm/
+
+assets/certs/cacert.stamp
