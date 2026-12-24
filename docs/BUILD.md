@@ -239,6 +239,29 @@ bundled app finds its embedded `Contents/Resources/texpresso-xetex` and
 `Contents/Resources/texmf`.  The TeX format cache is deliberately not bundled;
 the status bar shows first-run cache progress.
 
+### Launching from an SSH session (test scripts) vs. Finder/`open`
+
+Launch the app through LaunchServices (`open -a
+~/Applications/AquaTeX.app /tmp/demo.tex`) when driving it from automated
+tests over SSH.  Starting the bundle executable directly from an SSH session
+takes about 30 seconds before the first window becomes usable: on Mac OS X
+10.1 AppKit's first text layout asks the pasteboard server (`pbs`) for its
+`RulebookServer` object via `_NSLookupPBServer`, and because the SSH session
+cannot reach that GUI-session service the lookup fails and AppKit retries
+six times at 5 s intervals before falling back to its internal glyph
+generator.  The same delay hits every Cocoa process launched that way (even
+a trivial tool), logs lines such as `Lookup in pbs of server
+"RulebookServer" failed.` to stderr, and does not occur on Tiger or when the
+app is launched normally from the VM's GUI session.  Mouse/keyboard events
+posted while the app is blocked in that loop queue up and are applied later
+(or lost), which produces the "flaky click" behaviour in naive scripts; use
+`open -a` and let the window appear before sending input.
+
+```sh
+# preferred for GUI tests: GUI-session launch, instant startup
+open -a ~/Applications/AquaTeX.app /tmp/demo.tex
+```
+
 ## Tests
 
 On the Puma host with the toolchain/engine/texmf staged:

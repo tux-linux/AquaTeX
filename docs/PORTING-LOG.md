@@ -3508,3 +3508,65 @@ a different incremental typesetter or unsound page-level reuse.
 - **G3 capture tool**: `tools/puma-capture.c` now decodes both 32-bpp XRGB
   and the G3's 16-bpp RGB555 framebuffer (tested at 1024x768 on Puma 10.1),
   so screenshots can be captured on G3 over SSH when the display is awake.
+
+- **Sheet typography matched to the native save alert**: measured the
+  native Puma `NSAlertPanel` ("Save changes before closing?") with
+  `tools/fontprobe.m` and pixel captures: title is 13 pt bold (13 px of ink
+  at 96 dpi), message is 11 pt, and the action buttons use the 13 pt system
+  font (an untouched `NSButton` defaults to 12 pt).  `AQXProgressSheet` now
+  uses 13 pt bold for the title, 13 pt system font for OK/Cancel, and
+  96x24 px button frames with a 2 px frame gap.  Measured on the Puma VM
+  at the border-to-border positions on the button center row, the native
+  Cancel bezel is 83 px wide and Save sits 16 px from Don't Save; our sheet
+  renders 83 px and 16 px, matching both (title ink 13 px vs 11 px before).
+  `tools/fontprobe.m` is kept in the tree as the probe used to measure
+  these values on the guest.
+- **mathpazo / psnfss (TeX Live packaging, not an AquaTeX bug)**:
+  installing `mathpazo` from the package table left `\usepackage{mathpazo}`
+  failing until a compile retried and pulled in `psnfss` plus six
+  dependencies.  Cause: TeX Live's `mathpazo` package metadata declares only
+  `fpl` and `palatino` (the fonts), while `mathpazo.sty` itself is shipped
+  by the fonts-only `psnfss` package (the only `tex/latex/psnfss/mathpazo.sty`
+  in `texlive.tlpdb`), together with the `8r*`/`oml*`/`t1*` `.fd` files and
+  `.map` files it needs.  AquaTeX's compile-time missing-file detection
+  (`psnfss` + deps) is the correct fallback; the fix on the TeX Live side
+  would be for `mathpazo` to depend on `psnfss`.
+- **Toolbox toggle investigation**: the report of the Toolbox pane not
+  opening could not be reproduced once a single AquaTeX instance was
+  running.  Two concurrent instances left over from an earlier failed kill
+  (Puma's `ps -o pid= -o command=` syntax silently produces no output, so a
+  naive kill loop was a no-op) caused clicks and key events to land on the
+  wrong window.  With one clean instance the toolbar Toolbox button at its
+  real icon center and View > Show Packages (Cmd+Shift+K) both open the
+  Packages pane reliably.  No code change was needed; temporary instrumentation
+  was removed.  The residual intermittent "click didn't register" behaviour
+  was traced to launching the bundle executable over SSH (see the ~30 s
+  launch-delay entry below): events posted while AppKit is blocked in the
+  rulebook lookup wait are applied late or dropped.  Launching through
+  LaunchServices (`open -a`) removes the stall and the event loss.
+- **~30 s launch delay when starting the executable from SSH (Puma only)**:
+  launching `AquaTeX.app/Contents/MacOS/AquaTeX` directly over SSH left the
+  app blocked for ~25-30 s before the window was usable.  This is not
+  AquaTeX code: on 10.1 the first text layout invokes AppKit's `NSRulebook`
+  glyph generator fallback, which calls `+[NSRulebook
+  proxyForRulebookServer]` -> `_NSLookupPBServer` to find the
+  `RulebookServer` object in the pasteboard server (`pbs`).  In an SSH
+  session that lookup fails (`Lookup in pbs of server "RulebookServer"
+  failed.` / `Can't connect to pbs object "RulebookServer"` on stderr) and
+  AppKit retries six times with 5 s sleeps (~30 s total), then falls back to
+  its internal glyph generator.  Verified with `sample` on the stalled
+  process (`-[NSGlyphGenerator characterSetCoveredByFont:language:]` ->
+  `-[NSCGSFont _usesNoRulebook]` -> `+[NSRulebook glyphGeneratorForEncoding:
+  language:font:]` -> `proxyForRulebookServer` -> `_NSLookupPBServer` ->
+  `+[NSThread sleepUntilDate:]`) and with a minimal Cocoa probe
+  (`tools/fontprobe.m` run over SSH took 25 s with the same messages).
+  Launching the same build through LaunchServices from the GUI session
+  (`open -a ~/Applications/AquaTeX.app /tmp/demo.tex`) is instant: the app
+  is already idle in its event loop 4 s after launch and logs nothing.
+  Tiger does not have the NSRulebook/PBS lookup.  Consequence for test
+  automation: launch via `open -a` (not by running the bundle executable
+  over SSH), otherwise posted mouse/key events arrive while the app is
+  blocked in the retry loop and are applied late or dropped, which was the
+  source of the intermittent "click didn't register" behaviour during the
+  sheet/Toolbox verification (not a UI bug).  Documented in
+  `docs/BUILD.md` ("Running").

@@ -93,7 +93,9 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
     [titleLabel setBezeled:NO];
     [titleLabel setBordered:NO];
     [titleLabel setDrawsBackground:NO];
-    [titleLabel setFont:[NSFont boldSystemFontOfSize:12.0f]];
+    /* 13 pt bold: matches the native NSAlertPanel message text height
+       (measured 13 px of ink vs 11 px at 12 pt on Puma). */
+    [titleLabel setFont:[NSFont boldSystemFontOfSize:13.0f]];
     [titleLabel setStringValue:@""];
     [bg addSubview:titleLabel];
     [titleLabel release];
@@ -131,20 +133,25 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
         [(id)bar setUsesVectorMovement:YES];
     [bar retain];
 
-    okButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 86, 24)];
+    /* Explicit 13 pt: the NSButton default is 12 pt (see tools/fontprobe.m,
+       run on the guest), but the native save panel/alert buttons use the
+       13 pt system font, so 12 pt rendered visibly smaller than Don't
+       Save/Save/Cancel.  A 96 px frame renders an 83 px bezel
+       (border-to-border) on Puma, matching the native Cancel button. */
+    okButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 96, 24)];
     [okButton setBezelStyle:NSRoundedBezelStyle];
     [okButton setButtonType:NSMomentaryPushInButton];
-    [okButton setFont:[NSFont systemFontOfSize:12.0f]];
+    [okButton setFont:[NSFont systemFontOfSize:13.0f]];
     [okButton setTarget:self];
     [okButton setAction:@selector(okClicked:)];
     [okButton setKeyEquivalent:@"\r"];
     [bg addSubview:okButton];
     [okButton release];
 
-    cancelButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 86, 24)];
+    cancelButton = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 96, 24)];
     [cancelButton setBezelStyle:NSRoundedBezelStyle];
     [cancelButton setButtonType:NSMomentaryPushInButton];
-    [cancelButton setFont:[NSFont systemFontOfSize:12.0f]];
+    [cancelButton setFont:[NSFont systemFontOfSize:13.0f]];
     [cancelButton setTarget:self];
     [cancelButton setAction:@selector(cancelClicked:)];
     [cancelButton setKeyEquivalent:@"\033"];
@@ -205,10 +212,11 @@ static void aqx_psdbg(const char *m){FILE *f=fopen("/tmp/aqx-pkg-debug.log","a")
 - (void)layoutForHeight:(float)h
 {
     float btnY = 14.0f;
-    /* Native rounded button bevels inset ~4px inside their 86px frames; a
-       3px frame gap yields the same ~10px visible gap as Save / Don't Save
-       in NSAlertPanel. */
-    float btnW = 86.0f, btnH = 24.0f, gap = 3.0f;
+    /* Measured against the native save alert on Puma (pk24.png), using
+       bezel border-to-border positions on the button center row: native
+       Cancel is 83 px wide and Save sits 16 px from Don't Save; a 96 px
+       frame with a 2 px frame gap reproduces both exactly. */
+    float btnW = 96.0f, btnH = 24.0f, gap = 2.0f;
     float right = AQX_PS_WIDTH - 18.0f;
     float msgW = AQX_PS_WIDTH - 36.0f;
     float msgBottom;

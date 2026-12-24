@@ -30,6 +30,14 @@ scp ...:/tmp/shot.ppm /tmp/shot.ppm
 sips -s format png /tmp/shot.ppm --out /tmp/shot.png
 ```
 
+When launching AquaTeX for GUI tests from an SSH session, start it through
+LaunchServices (`open -a ~/Applications/AquaTeX.app /tmp/demo.tex`) rather
+than running `AquaTeX.app/Contents/MacOS/AquaTeX` directly.  A direct launch
+from SSH blocks ~30 s on Puma in AppKit's NSRulebook/`pbs` RulebookServer
+lookup retry loop before the window becomes responsive, so events posted in
+that window are delayed or dropped.  See `docs/BUILD.md` (Running) and the
+"~30 s launch delay" entry in `docs/PORTING-LOG.md`.
+
 ## Other diagnostic helpers in `tools/`
 
 - `compile-test.c`, `compile-vary-test.c`, `sync-test.c` — headless engine and
@@ -37,6 +45,10 @@ sips -s format png /tmp/shot.ppm --out /tmp/shot.png
 - `xdv-render.c`, `cgpdf-render.c` — standalone rasterization probes.
 - `editor-c-test.c` — formatter/log-parser unit test driver.
 - `protocol-smoke.c` — engine protocol smoke test.
+- `fontprobe.m` — prints the fonts/frames AppKit gives buttons and fields
+  (plus a live `NSSavePanel`) on the guest; used to match `AQXProgressSheet`
+  to the native save alert (`cc -o /tmp/fontprobe tools/fontprobe.m
+  -framework Cocoa`).
 
 One-off diagnostic probes used during porting sessions (bounding-box and
 SyncTeX line-mapping checks, cursor image inspection) were built in `/tmp` on
