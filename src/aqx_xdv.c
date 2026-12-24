@@ -196,6 +196,11 @@ dvi_reshooks aqx_texmf_hooks(const char *root)
 
 #define make_hooks aqx_texmf_hooks
 
+void aqx_xdv_set_text_thickness(float thickness)
+{
+  dvi_set_text_thickness(thickness);
+}
+
 aqx_xdv *aqx_xdv_open(const unsigned char *xdv, size_t len,
                       const char *texmf_root)
 {

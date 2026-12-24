@@ -92,6 +92,7 @@
         hasTarget:(BOOL)hasTarget
            target:(NSPoint)pt;
 - (void)resetViewState;
+- (void)refreshRendering;
 - (void)setDelegate:(id)newDelegate;
 - (id)delegate;
 - (void)shutdown;

@@ -347,6 +347,10 @@ bool dvi_state_enter_vf(dvi_context *dc, dvi_state *vfst, const dvi_state *st, d
 void dvi_context_flush_text(fz_context *ctx, dvi_context *dc, dvi_state *st);
 void dvi_context_begin_frame(fz_context *ctx, dvi_context *dc, fz_device *dev);
 void dvi_context_end_frame(fz_context *ctx, dvi_context *dc);
+/* Override the glyph outline stroke thickness used by dvi_context_flush_text.
+   Values >= 0 take precedence over the TEXT_THICKNESS environment variable;
+   a negative value restores the environment-variable behavior. */
+void dvi_set_text_thickness(float thickness);
 
 #define inlined static inline __attribute__((unused))
 

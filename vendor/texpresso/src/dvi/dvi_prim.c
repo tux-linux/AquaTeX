@@ -54,6 +54,13 @@ static void output_debug_rect(fz_context *ctx, dvi_context *dc, dvi_state *st, i
   }
 }
 
+static float configured_text_thickness = -1.0f;
+
+void dvi_set_text_thickness(float thickness)
+{
+  configured_text_thickness = thickness;
+}
+
 void dvi_context_flush_text(fz_context *ctx, dvi_context *dc, dvi_state *st)
 {
   if (dc->text)
@@ -62,10 +69,14 @@ void dvi_context_flush_text(fz_context *ctx, dvi_context *dc, dvi_state *st)
       abort();
 
     float thickness = 0.0;
-    const char *s = getenv("TEXT_THICKNESS");
-    if (s) {
-        char *endptr;
-        thickness = strtof(s, &endptr);
+    if (configured_text_thickness >= 0.0f) {
+        thickness = configured_text_thickness;
+    } else {
+        const char *s = getenv("TEXT_THICKNESS");
+        if (s) {
+            char *endptr;
+            thickness = strtof(s, &endptr);
+        }
     }
 
     if(thickness > 0.2) {

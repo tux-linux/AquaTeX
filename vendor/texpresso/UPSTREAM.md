@@ -75,5 +75,10 @@ Applied so far (details in `../../docs/PORTING-LOG.md` and in git history):
   frontend/editor hooks.
 - `src/dvi/vstack.c`: replaced anonymous-union designated initializers
   with assignments for GCC 3.3 compatibility (native renderer build).
+- `src/dvi/dvi_prim.c` + `mydvi.h`: expose `dvi_set_text_thickness()` so
+  AquaTeX's Settings dialog can override the fork's `TEXT_THICKNESS`
+  environment variable live (`aqx_xdv_set_text_thickness()` in
+  `src/aqx_xdv.c`); the environment fallback remains when no override is
+  set.
 - Engine `-texpresso` protocol mode is exercised by
   `../../tools/protocol-smoke.c` (see `docs/PORTING-LOG.md` Step 27).

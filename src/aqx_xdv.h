@@ -23,6 +23,12 @@ typedef struct
    (for example ~/Development/aqx/texmf).  Returns NULL on failure. */
 aqx_xdv *aqx_xdv_open(const unsigned char *xdv, size_t len,
                       const char *texmf_root);
+
+/* Set the stroke width added to glyph outlines for subsequent renders
+   (0 = plain fill, typical emphasis 0.2-0.5).  Values >= 0 override the
+   original TeXpresso fork's TEXT_THICKNESS environment variable; a negative
+   value restores the environment-variable fallback. */
+void aqx_xdv_set_text_thickness(float thickness);
 /* Replace the document bytes while keeping the renderer context and cached
    fonts/resources alive.  Returns 1 on success. */
 int aqx_xdv_reopen(aqx_xdv *doc, const unsigned char *xdv, size_t len);

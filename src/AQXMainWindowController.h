@@ -12,6 +12,13 @@
 @class AQXPreferencesController;
 @class AQXPackagePanel;
 
+@class AQXMainWindowController;
+
+/* Effective preview glyph-outline thickness.  Uses the AQXTextThickness
+   user default when set, otherwise falls back to the original TeXpresso
+   fork's TEXT_THICKNESS environment variable, otherwise 0. */
+float aqx_preview_text_thickness(void);
+
 @interface AQXMainWindowController : NSObject
 {
     NSWindow *window;
@@ -69,6 +76,7 @@
     float idleDebounceSeconds;
     float typingDebounceSeconds;
     float completionDelaySeconds;
+    float previewTextThickness;
     float errorPanelHeight;
     float lastEditGapSeconds;
     BOOL typingBurst;

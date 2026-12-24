@@ -69,7 +69,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
 - (id)initWithController:(AQXMainWindowController *)c
 {
     NSWindow *w;
-    NSRect frame = NSMakeRect(0, 0, 440, 386);
+    NSRect frame = NSMakeRect(0, 0, 440, 420);
     w = [[NSWindow alloc] initWithContentRect:frame
                                      styleMask:(NSTitledWindowMask | NSClosableWindowMask)
                                        backing:NSBackingStoreBuffered
@@ -96,8 +96,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     NSButton *closeBtn;
     NSButton *resetBtn;
 
-    aqx_add_label(cv, @"Font:", NSMakeRect(8, 346, 108, 26));
-    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(126, 346, 270, 26)
+    aqx_add_label(cv, @"Font:", NSMakeRect(8, 380, 108, 26));
+    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(126, 380, 270, 26)
                                             pullsDown:NO];
     {
         NSArray *families = [[NSFontManager sharedFontManager] availableFontFamilies];
@@ -122,8 +122,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:fontPopup];
     [fontPopup release];
 
-    aqx_add_label(cv, @"Size:", NSMakeRect(8, 312, 108, 26));
-    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 312, 90, 26)];
+    aqx_add_label(cv, @"Size:", NSMakeRect(8, 346, 108, 26));
+    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 346, 90, 26)];
     {
         NSArray *sizes = [NSArray arrayWithObjects:@"9",@"10",@"11",@"12",@"13",@"14",@"16",@"18",@"20",@"24",nil];
         [sizeCombo addItemsWithObjectValues:sizes];
@@ -135,8 +135,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:sizeCombo];
     [sizeCombo release];
 
-    aqx_add_label(cv, @"Line spacing:", NSMakeRect(8, 278, 108, 26));
-    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 278, 90, 26)];
+    aqx_add_label(cv, @"Line spacing:", NSMakeRect(8, 312, 108, 26));
+    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 312, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0",@"1",@"2",@"3",@"4",@"6",@"8",nil];
         [lineSpacingCombo addItemsWithObjectValues:vals];
@@ -148,8 +148,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:lineSpacingCombo];
     [lineSpacingCombo release];
 
-    aqx_add_label(cv, @"Indent width:", NSMakeRect(8, 244, 108, 26));
-    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 244, 90, 26)];
+    aqx_add_label(cv, @"Indent width:", NSMakeRect(8, 278, 108, 26));
+    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 278, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"2", @"4", @"8", nil];
         [indentCombo addItemsWithObjectValues:vals];
@@ -161,13 +161,30 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [cv addSubview:indentCombo];
     [indentCombo release];
 
-    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(126, 211, 220, 20)];
+    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(126, 245, 220, 20)];
     [wrapCheck setButtonType:NSSwitchButton];
     [wrapCheck setTitle:@"Wrap lines"];
     [wrapCheck setTarget:self];
     [wrapCheck setAction:@selector(applyLive:)];
     [cv addSubview:wrapCheck];
     [wrapCheck release];
+
+    aqx_add_label(cv, @"Text thickness:", NSMakeRect(8, 212, 108, 26));
+    textThicknessCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 212, 90, 26)];
+    {
+        NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.1", @"0.2", @"0.3",
+                                                   @"0.4", @"0.5", @"0.75", @"1", nil];
+        [textThicknessCombo addItemsWithObjectValues:vals];
+    }
+    [textThicknessCombo setEditable:YES];
+    [textThicknessCombo setCompletes:NO];
+    [textThicknessCombo setTarget:self];
+    [textThicknessCombo setAction:@selector(applyLive:)];
+    if ([textThicknessCombo respondsToSelector:@selector(setToolTip:)])
+        [textThicknessCombo setToolTip:
+            @"Stroke width added to preview glyph outlines in points (0 = plain fill; default 0). Also honors TEXT_THICKNESS when no saved value is set."];
+    [cv addSubview:textThicknessCombo];
+    [textThicknessCombo release];
 
     aqx_add_label(cv, @"Idle delay (s):", NSMakeRect(8, 178, 108, 26));
     idleDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 178, 90, 26)];
@@ -232,7 +249,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [resetBtn setBezelStyle:NSRoundedBezelStyle];
     [resetBtn setTarget:self];
     [resetBtn setAction:@selector(resetDefaults:)];
-    [resetBtn setToolTip:@"Restore default font, wrapping and delay settings"];
+    [resetBtn setToolTip:@"Restore default font, wrapping, text thickness and delay settings"];
     [cv addSubview:resetBtn];
     [resetBtn release];
 
@@ -274,6 +291,12 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [indentCombo setStringValue:[NSString stringWithFormat:@"%d", iw]];
     [wrapCheck setState:((wrapObj == nil) ? YES : [d boolForKey:@"AQXWrapLines"]) ? NSOnState : NSOffState];
     {
+        float tv = aqx_preview_text_thickness();
+        if (tv < 0.0f) tv = 0.0f;
+        if (tv > 2.0f) tv = 2.0f;
+        [textThicknessCombo setStringValue:[NSString stringWithFormat:@"%g", tv]];
+    }
+    {
         id obj = [d objectForKey:@"AQXIdleDebounceSeconds"];
         float v = obj ? [d floatForKey:@"AQXIdleDebounceSeconds"] : 0.05f;
         if (v < 0.0f || v > 5.0f) v = 0.05f;
@@ -300,6 +323,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     float idleDelay = [idleDebounceCombo floatValue];
     float typingDelay = [typingDebounceCombo floatValue];
     float completionDelay = [completionDebounceCombo floatValue];
+    float textThickness = [textThicknessCombo floatValue];
     (void)sender;
 
     if (!fontName || ![fontName length]) fontName = @"Monaco";
@@ -314,6 +338,8 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     if (typingDelay > 5.0f) typingDelay = 5.0f;
     if (completionDelay < 0.0f) completionDelay = 0.0f;
     if (completionDelay > 5.0f) completionDelay = 5.0f;
+    if (textThickness < 0.0f) textThickness = 0.0f;
+    if (textThickness > 2.0f) textThickness = 2.0f;
 
     [d setObject:fontName forKey:@"AQXFontName"];
     [d setFloat:size forKey:@"AQXFontSize"];
@@ -323,6 +349,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [d setFloat:idleDelay forKey:@"AQXIdleDebounceSeconds"];
     [d setFloat:typingDelay forKey:@"AQXTypingDebounceSeconds"];
     [d setFloat:completionDelay forKey:@"AQXCompletionDelaySeconds"];
+    [d setFloat:textThickness forKey:@"AQXTextThickness"];
     [d synchronize];
 
     [controller applyPreferences];
@@ -340,6 +367,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [d removeObjectForKey:@"AQXIdleDebounceSeconds"];
     [d removeObjectForKey:@"AQXTypingDebounceSeconds"];
     [d removeObjectForKey:@"AQXCompletionDelaySeconds"];
+    [d removeObjectForKey:@"AQXTextThickness"];
     [d synchronize];
     [self syncFromDefaults];
     [controller applyPreferences];

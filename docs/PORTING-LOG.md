@@ -3604,6 +3604,21 @@ a different incremental typesetter or unsound page-level reuse.
   removing, and green again when the operation completes.  Puma full test
   suite passes and the Tiger 10.4 build was packaged and deployed from the
   same tree.
+- **Preview text thickness setting**:
+  added a "Text thickness" field to the Settings dialog (live-applied
+  preview glyph outline stroke width; default `0`).  The original
+  TeXpresso fork parameter was found in `src/dvi/dvi_prim.c` (`558d836`
+  "`dvi_prim.c`: add option to change text thickness"), where
+  `TEXT_THICKNESS` sets `fz_stroke_state.linewidth` for
+  `fz_stroke_text` before filling the glyph outlines.  The vendored copy
+  now exposes `dvi_set_text_thickness()` / `aqx_xdv_set_text_thickness()`;
+  AquaTeX stores the preference in `AQXTextThickness` (0-2), overrides the
+  environment variable live, and falls back to `TEXT_THICKNESS` when no
+  saved default exists.  Changing the value calls
+  `-[AQXPreviewView refreshRendering]` so the current page re-renders
+  without recompiling.  Verified on the Puma VM: setting `0.5` visibly
+  bolds the preview immediately, and Reset Defaults restores the baseline
+  rendering.
 - **Status field overflow handling**: added `aqx_fit_status_text()` for the
   single-line status bar.  Messages that exceed the available field width
   are trimmed at the end and suffixed with `...`, and the field is re-fitted

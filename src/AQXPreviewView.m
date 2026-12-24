@@ -421,6 +421,11 @@
     return YES;
 }
 
+- (void)refreshRendering
+{
+    if (hasDocument) [self invalidateRender];
+}
+
 - (void)resetViewState
 {
     [workerLock lock];

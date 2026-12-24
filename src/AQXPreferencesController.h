@@ -15,6 +15,7 @@
     NSComboBox *sizeCombo;
     NSComboBox *lineSpacingCombo;
     NSComboBox *indentCombo;
+    NSComboBox *textThicknessCombo;
     NSButton *wrapCheck;
     NSComboBox *idleDebounceCombo;
     NSComboBox *typingDebounceCombo;

@@ -37,6 +37,27 @@ static NSString *aqx_format_state_path(void)
                 stringByExpandingTildeInPath];
 }
 
+float aqx_preview_text_thickness(void)
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    id obj = [d objectForKey:@"AQXTextThickness"];
+    if (obj) {
+        float t = [d floatForKey:@"AQXTextThickness"];
+        if (t < 0.0f) t = 0.0f;
+        if (t > 2.0f) t = 2.0f;
+        return t;
+    }
+    {
+        const char *s = getenv("TEXT_THICKNESS");
+        if (s && *s) {
+            char *end = NULL;
+            float t = strtof(s, &end);
+            if (end != s && t >= 0.0f && t <= 2.0f) return t;
+        }
+    }
+    return 0.0f;
+}
+
 /* Look for a missing .sty/.cls name in a TeX transcript. */
 static BOOL aqx_detect_missing_tex_file(const char *text, char *out, size_t outsz)
 {
@@ -1222,6 +1243,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     self = [super init];
     if (!self) return nil;
+    previewTextThickness = aqx_preview_text_thickness();
+    aqx_xdv_set_text_thickness(previewTextThickness);
     {
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         id v = [ud objectForKey:@"AQXWrapLines"];
@@ -1801,6 +1824,14 @@ static NSImage *aqx_page_arrow_image(BOOL left)
         completionDelaySeconds = d;
     }
     if (completion) [completion setCompletionDelay:completionDelaySeconds];
+    {
+        float thickness = aqx_preview_text_thickness();
+        aqx_xdv_set_text_thickness(thickness);
+        if (thickness != previewTextThickness) {
+            previewTextThickness = thickness;
+            if (previewView) [previewView refreshRendering];
+        }
+    }
 
     font = [NSFont fontWithName:editorFontName size:editorFontSize];
     if (!font) font = [NSFont userFixedPitchFontOfSize:editorFontSize];
