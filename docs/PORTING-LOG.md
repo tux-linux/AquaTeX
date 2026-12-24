@@ -3570,3 +3570,37 @@ a different incremental typesetter or unsound page-level reuse.
   source of the intermittent "click didn't register" behaviour during the
   sheet/Toolbox verification (not a UI bug).  Documented in
   `docs/BUILD.md` ("Running").
+
+- **Package removal crash fixed (`mathpazo` then `psnfss`)**:
+  removing a package could kill the app during post-removal UI cleanup,
+  leaving the package files deleted and `ls-R` updated while
+  `packages.plist` still listed the package.  Root cause:
+  `-[AQXPackagePanel removePackageNames:verb:]` assigned an autoreleased
+  `[NSString stringWithFormat:@"Removing %d package..."]` to `busyMessage`,
+  but `progressUpdate:` and `removeTaskFinished:` both `release` that ivar.
+  The over-release deallocated the string while it was still registered in
+  the current autorelease pool; the next `NSPopAutoreleasePool` sent
+  `release` to the freed object and crashed in `objc_msgSend`
+  (SIGSEGV/SIGBUS).  Traced on the Puma VM with a temporary signal handler
+  and gdb (receiver pointer landed in memory reused for string data);
+  `MallocScribble`/`MallocCheckHeap` confirmed no unrelated heap corruption.
+  Fixed by copying the formatted removal message
+  (`[[NSString stringWithFormat:...] copy]`), matching the other
+  `busyMessage` assignments.  Verified with seven consecutive package
+  removals (including the original `psnfss`/`zapfding` cases) without a
+  crash, then reinstalled all packages and confirmed `demo.tex` previews
+  cleanly again.
+- **Status orb yellow while package manager is busy**:
+  `updateCompileIndicator` now shows the yellow orb while
+  `[packagePanel isBusy]` (catalog loading, package download/install, and
+  removal), taking precedence over preview compile/pending red and matching
+  the existing TeX-error yellow; clean previews return to green.
+  `AQXPackagePanel` calls a new optional delegate selector,
+  `packagePanelBusyChanged:`, whenever `loadingCatalog` or `busyInstalling`
+  changes (catalog start/finish, install start/finish, remove start/finish)
+  so the orb updates even when the panel is not active.  Verified on the
+  Puma VM with pixel-sampled captures: green when clean, yellow while
+  loading the catalog, yellow while downloading/installing and while
+  removing, and green again when the operation completes.  Puma full test
+  suite passes and the Tiger 10.4 build was packaged and deployed from the
+  same tree.

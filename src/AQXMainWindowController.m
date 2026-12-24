@@ -981,7 +981,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 @end
 
 /* Glossy Aqua status orb: red while compiling/pending, yellow when the
-   preview is shown with TeX errors, green when completely clean. */
+   preview is shown with TeX errors or packages/catalog are busy, green when
+   completely clean. */
 @interface AQXStatusIndicatorView : NSView
 {
     int state; /* 0 green, 1 red, 2 yellow */
@@ -2298,7 +2299,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     if (!compileIndicator) return;
     busy = (compiling || needsRecompile || debounceTimer != nil ||
             awaitingPreviewStatus || loading);
-    if (busy)
+    if (packagePanel && [packagePanel isBusy])
+        state = 2; /* yellow while catalog loads or packages install/remove */
+    else if (busy)
         state = 1;
     else if (texErrors && [texErrors count] > 0)
         state = 2;
@@ -3003,6 +3006,12 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     (void)panel;
     aqx_compile_request_reload();
+}
+
+- (void)packagePanelBusyChanged:(AQXPackagePanel *)panel
+{
+    (void)panel;
+    [self updateCompileIndicator];
 }
 
 - (void)packagePanel:(AQXPackagePanel *)panel statusMessage:(NSString *)msg

@@ -1053,6 +1053,14 @@ static NSString *aqx_pkg_size_string(long bytes)
                      withObject:msg];
 }
 
+- (void)notifyBusyChanged
+{
+    if (target && [target respondsToSelector:
+            @selector(packagePanelBusyChanged:)])
+        [target performSelector:@selector(packagePanelBusyChanged:)
+                     withObject:self];
+}
+
 - (void)setPanelStatus:(NSString *)msg
 {
     if (lastPanelStatus == msg) return;
@@ -1153,6 +1161,7 @@ static NSString *aqx_pkg_size_string(long bytes)
     aqx_dbg("startCatalogLoadForce begin");
     [self updateButtons];
     [self updateStatus];
+    [self notifyBusyChanged];
     job = [NSMutableDictionary dictionary];
     [job setObject:cacheDir forKey:@"cacheDir"];
     [job setObject:[self baseURL] forKey:@"baseURL"];
@@ -1318,6 +1327,7 @@ static NSString *aqx_pkg_size_string(long bytes)
     busyMessage = nil;
     if (db) [self applyCatalog:db info:res->info error:nil];
     else [self applyCatalog:NULL info:nil error:res->error];
+    [self notifyBusyChanged];
 }
 
 - (void)refreshCatalogClicked:(id)sender
@@ -1454,6 +1464,7 @@ static NSString *aqx_pkg_size_string(long bytes)
     busyMessage = [@"Preparing installation..." copy];
     [self updateButtons];
     [self updateStatus];
+    [self notifyBusyChanged];
     [self notifyMainStatus:busyMessage];
     job = [NSMutableDictionary dictionary];
     [job setObject:names forKey:@"names"];
@@ -1737,6 +1748,7 @@ static NSString *aqx_pkg_size_string(long bytes)
         [self performSelector:@selector(processPendingMissing)
                    withObject:nil afterDelay:0.15];
     }
+    [self notifyBusyChanged];
 }
 
 /* ----------------------------- UI actions ------------------------------ */
@@ -1892,10 +1904,11 @@ static NSString *aqx_pkg_size_string(long bytes)
     if ([removed count] == 0) return;
     busyInstalling = YES;
     [busyMessage release];
-    busyMessage = [NSString stringWithFormat:@"Removing %d package%@...",
-        (int)[removed count], ([removed count] == 1 ? @"" : @"s")];
+    busyMessage = [[NSString stringWithFormat:@"Removing %d package%@...",
+        (int)[removed count], ([removed count] == 1 ? @"" : @"s")] copy];
     [self updateButtons];
     [self updateStatus];
+    [self notifyBusyChanged];
     [self notifyMainStatus:busyMessage];
     job = [NSMutableDictionary dictionary];
     [job setObject:files forKey:@"files"];
@@ -2009,6 +2022,7 @@ static NSString *aqx_pkg_size_string(long bytes)
     [self updateStatus];
     [self performSelector:@selector(processPendingMissing)
                withObject:nil afterDelay:0.15];
+    [self notifyBusyChanged];
 }
 
 - (void)removeOrphansClicked:(id)sender
