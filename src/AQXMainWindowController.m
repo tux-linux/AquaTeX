@@ -594,6 +594,10 @@ static NSString *aqx_fit_status_text(NSString *text, NSFont *font,
 - (float)splitView:(NSSplitView *)sender constrainMaxCoordinate:(float)proposedMax ofSubviewAt:(int)offset;
 - (void)zoomMenuClicked:(id)sender;
 - (void)zoomMenuItemSelected:(id)sender;
+- (void)openPanelDidEnd:(NSWindow *)sheet returnCode:(int)returnCode
+            contextInfo:(void *)contextInfo;
+- (void)savePanelDidEnd:(NSWindow *)sheet returnCode:(int)returnCode
+            contextInfo:(void *)contextInfo;
 - (void)syncEditorToPage:(int)page;
 - (void)moveCaretToLine:(int)line;
 @end
@@ -1846,6 +1850,12 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self setStatus:@"Settings applied"];
 }
 
+- (void)preferencesCanceled
+{
+    [self applyPreferences];
+    [self setStatus:@"Settings unchanged"];
+}
+
 - (void)showPreferences:(id)sender
 {
     (void)sender;
@@ -2790,12 +2800,25 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     NSOpenPanel *panel = [NSOpenPanel openPanel];
     NSArray *types;
-    int rc;
     (void)sender;
     types = [NSArray arrayWithObjects:@"tex", @"ltx", @"TeX", nil];
-    rc = [panel runModalForDirectory:nil file:nil types:types];
-    if (rc == NSOKButton) {
-        NSString *p = [panel filename];
+    [panel beginSheetForDirectory:nil file:nil types:types
+                   modalForWindow:window
+                    modalDelegate:self
+                   didEndSelector:@selector(openPanelDidEnd:returnCode:contextInfo:)
+                      contextInfo:NULL];
+}
+
+- (void)openPanelDidEnd:(NSWindow *)sheet returnCode:(int)returnCode
+            contextInfo:(void *)contextInfo
+{
+    (void)contextInfo;
+    if (returnCode == NSOKButton) {
+        NSOpenPanel *panel = (NSOpenPanel *)sheet;
+        NSArray *files = [panel filenames];
+        NSString *p = nil;
+        if (files && [files count] > 0) p = [files objectAtIndex:0];
+        if (!p) p = [panel filename];
         if (p) [self openPath:p];
     }
 }
@@ -2833,16 +2856,25 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     NSSavePanel *panel = [NSSavePanel savePanel];
     NSString *dir = nil, *name = @"Untitled.tex";
-    int rc;
     (void)sender;
     if (!untitled && filePath && ![filePath isEqualToString:@""]) {
         dir = [filePath stringByDeletingLastPathComponent];
         name = [filePath lastPathComponent];
     }
     [panel setRequiredFileType:@"tex"];
-    rc = [panel runModalForDirectory:dir file:name];
-    if (rc == NSOKButton) {
-        NSString *p = [panel filename];
+    [panel beginSheetForDirectory:dir file:name
+                   modalForWindow:window
+                    modalDelegate:self
+                   didEndSelector:@selector(savePanelDidEnd:returnCode:contextInfo:)
+                      contextInfo:NULL];
+}
+
+- (void)savePanelDidEnd:(NSWindow *)sheet returnCode:(int)returnCode
+            contextInfo:(void *)contextInfo
+{
+    (void)contextInfo;
+    if (returnCode == NSOKButton) {
+        NSString *p = [(NSSavePanel *)sheet filename];
         if (p && [self writeToPath:p]) {
             [self setStatus:@"Saved"];
             lastEditTime = aqx_now_seconds();

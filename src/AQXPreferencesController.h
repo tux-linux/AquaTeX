@@ -1,5 +1,5 @@
 /*
- * AQXPreferencesController.h -- Settings dialog for AquaTeX.
+ * AQXPreferencesController.h -- Settings sheet for AquaTeX.
  */
 #ifndef AQX_PREFERENCES_CONTROLLER_H
 #define AQX_PREFERENCES_CONTROLLER_H
@@ -20,7 +20,7 @@
     NSComboBox *idleDebounceCombo;
     NSComboBox *typingDebounceCombo;
     NSComboBox *completionDebounceCombo;
-    NSButton *closeButton;
+    NSDictionary *savedDefaults;
 }
 
 - (id)initWithController:(AQXMainWindowController *)c;

@@ -3629,3 +3629,20 @@ a different incremental typesetter or unsound page-level reuse.
   present).  Verified on the Puma VM by narrowing the window around a long
   TeX error status: the text ends with `...` before the pager controls
   instead of overflowing, and reflows on resize.
+- **Settings and file dialogs now use native sheets**:
+  Settings is an `NSWindow` sheet presented with `NSApp beginSheet:` on the
+  main window, with native `NSTextField` labels and `NSButton` controls.
+  Save and Cancel use the same 13 pt system font, 96x24 frames and 2 px
+  frame gap as the native save alert (matching the package sheet and
+  `NSAlertPanel` measurements); Reset Defaults sits on the left.  Save is
+  the default button cell (pulses as the Aqua default) but is no longer
+  made first responder, so it has no keyboard focus ring.  Settings still
+  apply live; Save commits and closes, Cancel/Escape restores the defaults
+  snapshot and re-applies it.  Open and Save use native
+  `NSOpenPanel`/`NSSavePanel` `beginSheetForDirectory:file:...` sheet APIs
+  on the main window instead of the deprecated modal panel calls.  Verified
+  on the Puma VM: Settings descends attached to the main window with the
+  new buttons and no transparent sheet background; Cancel restores preview
+  rendering, Save persists text thickness, Save As writes a new document
+  through the native save sheet, Open presents the native open sheet, and
+  both dismiss cleanly on Escape.

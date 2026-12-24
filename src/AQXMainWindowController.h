@@ -118,6 +118,7 @@ float aqx_preview_text_thickness(void);
 - (void)showPreferences:(id)sender;
 - (void)showPackages:(id)sender;
 - (void)applyPreferences;
+- (void)preferencesCanceled;
 - (void)showErrors:(id)sender;
 - (void)showBuildLog:(id)sender;
 - (void)toggleLivePreview:(id)sender;

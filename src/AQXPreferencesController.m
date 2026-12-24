@@ -1,5 +1,6 @@
 /*
- * AQXPreferencesController.m -- nibless settings dialog.
+ * AQXPreferencesController.m -- nibless Settings sheet attached to the
+ * document window through the native NSApplication sheet API.
  */
 #import "AQXPreferencesController.h"
 #import "AQXMainWindowController.h"
@@ -7,45 +8,36 @@
 @interface AQXPreferencesController (Private)
 - (void)buildUI;
 - (void)syncFromDefaults;
+- (void)snapshotDefaults;
+- (void)restoreDefaults;
 - (void)applyLive:(id)sender;
 - (void)resetDefaults:(id)sender;
-- (void)closePanel:(id)sender;
+- (void)savePanel:(id)sender;
+- (void)cancelPanel:(id)sender;
+- (void)sheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode
+        contextInfo:(void *)contextInfo;
 @end
 
-@interface AQXPrefsLabel : NSView
+static NSArray *aqx_preference_keys(void)
 {
-    NSString *text;
+    return [NSArray arrayWithObjects:
+        @"AQXFontName", @"AQXFontSize", @"AQXLineSpacing", @"AQXIndentWidth",
+        @"AQXWrapLines", @"AQXIdleDebounceSeconds",
+        @"AQXTypingDebounceSeconds", @"AQXCompletionDelaySeconds",
+        @"AQXTextThickness", nil];
 }
-- (id)initWithFrame:(NSRect)frame text:(NSString *)t;
-@end
-@implementation AQXPrefsLabel
-- (id)initWithFrame:(NSRect)frame text:(NSString *)t
-{
-    self = [super initWithFrame:frame];
-    if (self) text = [t copy];
-    return self;
-}
-- (void)dealloc
-{
-    [text release];
-    [super dealloc];
-}
-- (void)drawRect:(NSRect)dirty
-{
-    NSDictionary *a = [NSDictionary dictionaryWithObjectsAndKeys:
-        [NSFont systemFontOfSize:12.0f], NSFontAttributeName,
-        [NSColor controlTextColor], NSForegroundColorAttributeName, nil];
-    NSSize sz = [text sizeWithAttributes:a];
-    NSPoint p = NSMakePoint(NSWidth([self bounds]) - sz.width,
-                            (NSHeight([self bounds]) - sz.height) / 2.0f);
-    [text drawAtPoint:p withAttributes:a];
-    (void)dirty;
-}
-@end
 
 static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
 {
-    AQXPrefsLabel *l = [[AQXPrefsLabel alloc] initWithFrame:frame text:text];
+    NSTextField *l = [[NSTextField alloc] initWithFrame:frame];
+    [l setStringValue:text];
+    [l setEditable:NO];
+    [l setSelectable:NO];
+    [l setBezeled:NO];
+    [l setBordered:NO];
+    [l setDrawsBackground:NO];
+    [l setFont:[NSFont systemFontOfSize:13.0f]];
+    [l setAlignment:NSRightTextAlignment];
     [cv addSubview:l];
     [l release];
 }
@@ -57,6 +49,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [l setEditable:NO];
     [l setSelectable:NO];
     [l setBezeled:NO];
+    [l setBordered:NO];
     [l setDrawsBackground:NO];
     [l setFont:[NSFont systemFontOfSize:10.0f]];
     [l setAlignment:NSLeftTextAlignment];
@@ -64,22 +57,67 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [l release];
 }
 
+/* Native rounded push button matched to the alert/sheet buttons: the
+   13 pt system font and 96x24 frame with a 2 px gap render the same 83 px
+   bezel and 16 px bezel-to-bezel spacing as the native save alert. */
+static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
+                                      NSRect frame, id target, SEL action)
+{
+    NSButton *b = [[NSButton alloc] initWithFrame:frame];
+    [b setTitle:title];
+    [b setBezelStyle:NSRoundedBezelStyle];
+    [b setButtonType:NSMomentaryPushInButton];
+    [b setFont:[NSFont systemFontOfSize:13.0f]];
+    [b setTarget:target];
+    [b setAction:action];
+    [cv addSubview:b];
+    return [b autorelease];
+}
+
+@interface AQXPrefsBackgroundView : NSView
+@end
+@implementation AQXPrefsBackgroundView
+- (BOOL)isOpaque { return YES; }
+- (void)drawRect:(NSRect)dirty
+{
+    NSRect b = [self bounds];
+    float y;
+    (void)dirty;
+    /* Match the native Aqua sheet background (NSDrawWindowBackground alone
+       paints a transparent pinstripe tile on Puma). */
+    [[NSColor colorWithCalibratedWhite:0.925f alpha:1.0f] set];
+    NSRectFill(b);
+    [[NSColor colorWithCalibratedWhite:0.875f alpha:1.0f] set];
+    for (y = 2.0f; y < b.size.height; y += 5.0f)
+        NSRectFill(NSMakeRect(0.0f, y, b.size.width, 1.0f));
+    [[NSColor colorWithCalibratedWhite:0.68f alpha:1.0f] set];
+    NSFrameRect(b);
+}
+@end
+
 @implementation AQXPreferencesController
 
 - (id)initWithController:(AQXMainWindowController *)c
 {
     NSWindow *w;
+    NSView *bg;
     NSRect frame = NSMakeRect(0, 0, 440, 420);
     w = [[NSWindow alloc] initWithContentRect:frame
-                                     styleMask:(NSTitledWindowMask | NSClosableWindowMask)
+                                     styleMask:NSTitledWindowMask
                                        backing:NSBackingStoreBuffered
                                          defer:NO];
     [w setTitle:@"AquaTeX Settings"];
     [w setReleasedWhenClosed:NO];
-    [w center];
+    [w setHasShadow:YES];
+    bg = [[AQXPrefsBackgroundView alloc] initWithFrame:
+        NSMakeRect(0, 0, 440, 420)];
+    [bg setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+    [w setContentView:bg];
+    [bg release];
     self = [super initWithWindow:w];
     if (!self) { [w release]; return nil; }
     controller = c; /* not retained; controller owns us */
+    savedDefaults = nil;
     [self buildUI];
     [self syncFromDefaults];
     return self;
@@ -87,14 +125,16 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
 
 - (void)dealloc
 {
+    [savedDefaults release];
     [super dealloc];
 }
 
 - (void)buildUI
 {
     NSView *cv = [[self window] contentView];
-    NSButton *closeBtn;
     NSButton *resetBtn;
+    NSButton *cancelBtn;
+    NSButton *saveBtn;
 
     aqx_add_label(cv, @"Font:", NSMakeRect(8, 380, 108, 26));
     fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(126, 380, 270, 26)
@@ -243,27 +283,23 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     aqx_add_hint(cv, @"Completion: pause before refreshing suggestions.",
                  NSMakeRect(20, 50, 400, 14));
 
-    /* Reset Defaults and Close share the bottom row. */
-    resetBtn = [[NSButton alloc] initWithFrame:NSMakeRect(188, 14, 132, 28)];
-    [resetBtn setTitle:@"Reset Defaults"];
-    [resetBtn setBezelStyle:NSRoundedBezelStyle];
-    [resetBtn setTarget:self];
-    [resetBtn setAction:@selector(resetDefaults:)];
+    resetBtn = aqx_add_sheet_button(cv, @"Reset Defaults",
+                                    NSMakeRect(18, 14, 140, 24),
+                                    self, @selector(resetDefaults:));
     [resetBtn setToolTip:@"Restore default font, wrapping, text thickness and delay settings"];
-    [cv addSubview:resetBtn];
-    [resetBtn release];
 
-    closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(330, 14, 90, 28)];
-    [closeBtn setTitle:@"Save"];
-    [closeBtn setBezelStyle:NSRoundedBezelStyle];
-    [closeBtn setTarget:self];
-    [closeBtn setAction:@selector(closePanel:)];
-    [closeBtn setKeyEquivalent:@"\r"];
-    [closeBtn setToolTip:@"Close settings (Return)"];
-    [cv addSubview:closeBtn];
-    closeButton = closeBtn;
-    [[self window] setDefaultButtonCell:[closeBtn cell]];
-    [closeBtn release];
+    cancelBtn = aqx_add_sheet_button(cv, @"Cancel",
+                                     NSMakeRect(228, 14, 96, 24),
+                                     self, @selector(cancelPanel:));
+    [cancelBtn setKeyEquivalent:@"\033"];
+    [cancelBtn setToolTip:@"Cancel changes (Escape)"];
+
+    saveBtn = aqx_add_sheet_button(cv, @"Save",
+                                   NSMakeRect(326, 14, 96, 24),
+                                   self, @selector(savePanel:));
+    [saveBtn setKeyEquivalent:@"\r"];
+    [saveBtn setToolTip:@"Save settings (Return)"];
+    [[self window] setDefaultButtonCell:[saveBtn cell]];
 }
 
 - (void)syncFromDefaults
@@ -310,6 +346,35 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
         if (v < 0.0f || v > 5.0f) v = 0.12f;
         [completionDebounceCombo setStringValue:[NSString stringWithFormat:@"%g", v]];
     }
+}
+
+- (void)snapshotDefaults
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+    NSArray *keys = aqx_preference_keys();
+    NSEnumerator *e = [keys objectEnumerator];
+    NSString *key;
+    while ((key = [e nextObject])) {
+        id v = [d objectForKey:key];
+        if (v) [dict setObject:v forKey:key];
+    }
+    [savedDefaults release];
+    savedDefaults = [dict copy];
+}
+
+- (void)restoreDefaults
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSArray *keys = aqx_preference_keys();
+    NSEnumerator *e = [keys objectEnumerator];
+    NSString *key;
+    while ((key = [e nextObject])) {
+        id v = [savedDefaults objectForKey:key];
+        if (v) [d setObject:v forKey:key];
+        else [d removeObjectForKey:key];
+    }
+    [d synchronize];
 }
 
 - (void)applyLive:(id)sender
@@ -373,21 +438,41 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [controller applyPreferences];
 }
 
-- (void)showPreferences:(id)sender
-{
-    (void)sender;
-    [self syncFromDefaults];
-    [self showWindow:nil];
-    [[self window] makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
-    if (closeButton) [[self window] makeFirstResponder:closeButton];
-}
-
-- (void)closePanel:(id)sender
+- (void)savePanel:(id)sender
 {
     (void)sender;
     [self applyLive:nil];
-    [[self window] close];
+    [NSApp endSheet:[self window] returnCode:NSOKButton];
+}
+
+- (void)cancelPanel:(id)sender
+{
+    (void)sender;
+    [self restoreDefaults];
+    [controller preferencesCanceled];
+    [NSApp endSheet:[self window] returnCode:NSCancelButton];
+}
+
+- (void)sheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode
+        contextInfo:(void *)contextInfo
+{
+    (void)returnCode;
+    (void)contextInfo;
+    [sheet orderOut:nil];
+}
+
+- (void)showPreferences:(id)sender
+{
+    (void)sender;
+    if (!controller) return;
+    if ([[controller window] attachedSheet]) return;
+    [self snapshotDefaults];
+    [self syncFromDefaults];
+    [NSApp beginSheet:[self window]
+       modalForWindow:[controller window]
+        modalDelegate:self
+       didEndSelector:@selector(sheetDidEnd:returnCode:contextInfo:)
+          contextInfo:NULL];
 }
 
 @end
