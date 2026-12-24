@@ -483,6 +483,40 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
     return [NSString stringWithFormat:@"Compile failed (exit %d)", exitCode];
 }
 
+/* Fit a status message into the single-line status field.  If the full text
+   is wider than the frame, trim from the end and mark the cut with "...".
+   The untruncated message stays in statusText for comparisons and tooltip. */
+static NSString *aqx_fit_status_text(NSString *text, NSFont *font,
+                                     float maxWidth)
+{
+    NSString *ellipsis = @"...";
+    NSDictionary *attrs;
+    NSSize sz;
+    unsigned int len, lo, hi;
+    if (!text) return @"";
+    if (!font) font = [NSFont systemFontOfSize:11.0f];
+    if (maxWidth < 1.0f) maxWidth = 1.0f;
+    attrs = [NSDictionary dictionaryWithObject:font
+                                        forKey:NSFontAttributeName];
+    sz = [text sizeWithAttributes:attrs];
+    if (sz.width <= maxWidth) return text;
+    sz = [ellipsis sizeWithAttributes:attrs];
+    if (sz.width > maxWidth) return @"";
+    len = (unsigned int)[text length];
+    lo = 0;
+    hi = len;
+    while (lo < hi) {
+        unsigned int mid = lo + (hi - lo + 1) / 2;
+        NSString *cand = [[text substringToIndex:mid]
+            stringByAppendingString:ellipsis];
+        if ([cand sizeWithAttributes:attrs].width <= maxWidth)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    return [[text substringToIndex:lo] stringByAppendingString:ellipsis];
+}
+
 @interface AQXMainWindowController (Private)
 - (void)buildContent;
 - (void)layoutViews;
@@ -494,6 +528,7 @@ static NSString *aqx_short_error(const char *log, size_t len, int exitCode)
 - (void)formatWaitTick:(NSTimer *)timer;
 - (void)updateTitle;
 - (void)setStatus:(NSString *)s;
+- (void)updateStatusFieldText;
 - (void)scheduleCompile;
 - (void)requestCompile;
 - (void)compileWorkerMain:(id)unused;
@@ -1402,6 +1437,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [statusField setSelectable:NO];
     [statusField setBordered:NO];
     [statusField setDrawsBackground:NO];
+    [[statusField cell] setWraps:NO];
+    if ([[statusField cell] respondsToSelector:@selector(setLineBreakMode:)])
+        [[statusField cell] setLineBreakMode:NSLineBreakByClipping];
     [statusField setFont:[NSFont systemFontOfSize:11.0f]];
     [statusField setTextColor:[NSColor colorWithCalibratedWhite:0.12f alpha:1.0f]];
     [statusField setStringValue:@"Ready"];
@@ -1539,6 +1577,10 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [pagePrevButton setFrame:NSMakeRect(prevX, 0.0f, btnW, statusH)];
     [statusField setFrame:NSMakeRect(28.0f, 3.0f,
                                      prevX - 36.0f, statusH - 6.0f)];
+    if (statusText) {
+        [self updateStatusFieldText];
+        [self updateStatusTooltip];
+    }
     /* Tiger does not reliably repaint the exposed strip when page controls
        change frames from the empty pre-preview layout to the final one;
        invalidate the whole bar and each control so no stale field/button
@@ -1948,18 +1990,42 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     if (!s) s = @"";
     [statusText release];
     statusText = [s copy];
-    [statusField setStringValue:statusText];
+    [self updateStatusFieldText];
     [self updateStatusTooltip];
     [self updateCompileIndicator];
 }
 
+- (void)updateStatusFieldText
+{
+    NSString *display;
+    float width;
+    if (!statusField || !statusText) return;
+    width = [statusField bounds].size.width - 4.0f;
+    display = aqx_fit_status_text(statusText, [statusField font], width);
+    if (!display) display = @"";
+    if (![[statusField stringValue] isEqualToString:display])
+        [statusField setStringValue:display];
+}
+
 - (void)updateStatusTooltip
 {
+    NSString *shown;
+    BOOL truncated = NO;
     if (!statusField) return;
-    if (texErrors && [texErrors count] > 0)
-        [statusField setToolTip:@"Click to show TeX errors"];
-    else
+    shown = [statusField stringValue];
+    if (statusText && shown && ![shown isEqualToString:statusText])
+        truncated = YES;
+    if (texErrors && [texErrors count] > 0) {
+        if (truncated && [statusText length])
+            [statusField setToolTip:[NSString stringWithFormat:
+                @"%@\nClick to show TeX errors", statusText]];
+        else
+            [statusField setToolTip:@"Click to show TeX errors"];
+    } else if (truncated) {
+        [statusField setToolTip:statusText];
+    } else {
         [statusField setToolTip:nil];
+    }
 }
 
 - (void)statusMessageClicked:(id)sender

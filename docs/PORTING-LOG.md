@@ -3604,3 +3604,13 @@ a different incremental typesetter or unsound page-level reuse.
   removing, and green again when the operation completes.  Puma full test
   suite passes and the Tiger 10.4 build was packaged and deployed from the
   same tree.
+- **Status field overflow handling**: added `aqx_fit_status_text()` for the
+  single-line status bar.  Messages that exceed the available field width
+  are trimmed at the end and suffixed with `...`, and the field is re-fitted
+  into the new width whenever the status bar layout changes (window resize
+  or pager-width changes).  The full message stays in `statusText` for
+  comparisons, and the full status appears in the field tooltip when
+  truncated (combined with the click-to-show-errors hint when TeX errors are
+  present).  Verified on the Puma VM by narrowing the window around a long
+  TeX error status: the text ends with `...` before the pager controls
+  instead of overflowing, and reflows on resize.
