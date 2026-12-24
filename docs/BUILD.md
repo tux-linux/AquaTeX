@@ -262,6 +262,33 @@ posted while the app is blocked in that loop queue up and are applied later
 open -a ~/Applications/AquaTeX.app /tmp/demo.tex
 ```
 
+### Debug builds and crash instrumentation
+
+The tree intentionally keeps lightweight diagnostics guarded by the
+`AQX_PKG_DEBUG` switch (`src/AQXDebug.h`, included by the main controller,
+preview view, completion controller, renderer, preferences and `main.m`).
+Do **not** remove or revert these instrumented call sites during cleanup;
+they are already compiled out in normal builds and are the fastest way to
+diagnose a guest-only crash:
+
+```sh
+# Puma debug build/deploy: logs to /tmp/aqx-debug.log on the target
+AQX_PKG_DEBUG=1 AQX_SSH_PASS=a \
+    AQX_REMOTE_SRC=$HOME/Development/aqx/xdv-src \
+    sh scripts/deploy-ppc.sh 192.168.64.2
+```
+
+With `AQX_PKG_DEBUG=1`:
+- `aqx_log()` appends timestamped lines to `/tmp/aqx-debug.log` (main-thread
+  edits/status/compile flow, completion updates, preview worker/XdV renders,
+  preference/sheet actions, package install/remove/reset activity).
+- `main.m` installs `sigvec` handlers for SIGSEGV/SIGBUS/SIGABRT/SIGILL/SIGFPE
+  that log the fault PC, stack pointer and saved registers, then sleep for
+  180 s so `gdb` or `sample` can attach before the process exits.
+- Without `AQX_PKG_DEBUG`, `aqx_log()` is an empty function and no crash
+  handlers are installed.  If diagnostics need reducing, guard the extra
+  call sites rather than deleting the infrastructure.
+
 ## Tests
 
 On the Puma host with the toolchain/engine/texmf staged:

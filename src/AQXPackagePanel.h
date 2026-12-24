@@ -70,6 +70,8 @@
 - (void)handleMissingStyleFile:(NSString *)fileName;
 - (void)resetForNewDocument;
 - (BOOL)isBusy;
+- (int)installedPackageCount;
+- (BOOL)resetInstalledPackages;
 
 - (void)searchChanged:(id)sender;
 - (void)installClicked:(id)sender;

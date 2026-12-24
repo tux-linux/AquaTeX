@@ -15,6 +15,7 @@
 #import "AQXPreferencesController.h"
 #import "AQXPackagePanel.h"
 #import "AQXCompat.h"
+#import "AQXDebug.h"
 #include "aqx_compile.h"
 #include "aqx_sync.h"
 #include "aqx_xdv.h"
@@ -1856,6 +1857,19 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     [self setStatus:@"Settings unchanged"];
 }
 
+- (int)installedPackageCount
+{
+    return packagePanel ? [packagePanel installedPackageCount] : 0;
+}
+
+- (BOOL)resetInstalledPackages
+{
+    if (!packagePanel || ![packagePanel resetInstalledPackages]) return NO;
+    aqx_log("resetInstalledPackages ok");
+    [self setStatus:@"Installed packages reset to default"];
+    return YES;
+}
+
 - (void)showPreferences:(id)sender
 {
     (void)sender;
@@ -2187,6 +2201,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     AQXCompileJob *job;
     NSString *source;
+    aqx_log("requestCompile compiling=%d needs=%d editSerial=%lu",
+            compiling, needsRecompile, editSerial);
     if (syncTimer) {
         [syncTimer invalidate];
         syncTimer = nil;
@@ -2437,6 +2453,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 - (void)previewViewDidLoadPageCount:(int)count error:(NSString *)error
 {
     double secs;
+    aqx_log("previewViewDidLoadPageCount count=%d awaiting=%d compiling=%d err=%s",
+            count, awaitingPreviewStatus, compiling,
+            (error ? [error UTF8String] : ""));
     if (!awaitingPreviewStatus || compiling) return;
     awaitingPreviewStatus = NO;
     if (error) {
@@ -2459,6 +2478,10 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 - (void)compileFinished:(AQXCompileOutcome *)outcome
 {
     double secs;
+    aqx_log("compileFinished begin ok=%d errors=%d exit=%d editSerial=%lu current=%lu",
+            outcome->ok,
+            (outcome->errors ? (int)[outcome->errors count] : -1),
+            outcome->exitCode, outcome->editSerial, editSerial);
     [self stopFormatWaitTimer];
     if (aqx_format_cache_files_exist()) {
         aqx_format_cache_commit([enginePath UTF8String],
@@ -2499,6 +2522,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
                 [self clearErrors];
             wantPage = [previewView pageNumber] - 1;
             if (wantPage < 0) wantPage = 0;
+            aqx_log("compileFinished loading xdv len=%lu",
+                    (unsigned long)[outcome->xdv length]);
             queued = [previewView loadXdv:
                         (const unsigned char *)[outcome->xdv bytes]
                                     length:(size_t)[outcome->xdv length]
@@ -2590,6 +2615,8 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     (void)notification;
     if (loading) return;
     editSerial++;
+    aqx_log("textDidChange editSerial=%lu len=%lu",
+            editSerial, (unsigned long)[[textView string] length]);
     wasDirty = dirty;
     dirty = YES;
     {
@@ -2698,8 +2725,13 @@ static NSImage *aqx_page_arrow_image(BOOL left)
     src = source ? [source UTF8String] : NULL;
     srcLen = src ? strlen(src) : 0;
     if (aqx_sync_forward_source((aqx_sync *)syncState, [name UTF8String],
-                                src, srcLen, line, page, &page, &x, &y))
+                                src, srcLen, line, page, &page, &x, &y)) {
+        aqx_log("syncPreviewToCaret line=%d -> page=%d x=%.2f y=%.2f",
+                line, page, x, y);
         [previewView showPage:page atPagePoint:NSMakePoint(x, y)];
+    } else {
+        aqx_log("syncPreviewToCaret line=%d no match", line);
+    }
 }
 
 - (void)loadPath:(NSString *)path
@@ -3048,6 +3080,9 @@ static NSImage *aqx_page_arrow_image(BOOL left)
 {
     /* Repeated no-error compiles should not reload the error table or
        re-copy an empty array; AppKit table reloads are expensive on Puma. */
+    aqx_log("setErrors count=%d old=%d",
+            (errors ? (int)[errors count] : -1),
+            (texErrors ? (int)[texErrors count] : -1));
     if ([texErrors count] == 0 && (!errors || [errors count] == 0)) {
         currentErrorIndex = 0;
         if (errorPanel) [errorPanel setErrors:texErrors];

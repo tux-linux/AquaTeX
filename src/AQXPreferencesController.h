@@ -11,6 +11,8 @@
 @interface AQXPreferencesController : NSWindowController
 {
     AQXMainWindowController *controller;
+    NSTabView *tabView;
+    NSView *maintenancePage;
     NSPopUpButton *fontPopup;
     NSComboBox *sizeCombo;
     NSComboBox *lineSpacingCombo;
@@ -20,6 +22,11 @@
     NSComboBox *idleDebounceCombo;
     NSComboBox *typingDebounceCombo;
     NSComboBox *completionDebounceCombo;
+    NSTextField *maintenanceSummary;
+    NSTextField *maintenanceMessage;
+    NSButton *resetPackagesButton;
+    NSButton *cancelResetButton;
+    BOOL resetPackagesArmed;
     NSDictionary *savedDefaults;
 }
 

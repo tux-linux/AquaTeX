@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <mupdf/fitz.h>
+#include "AQXDebug.h"
 #include "mydvi.h"
 #include "incdvi.h"
 #include "aqx_xdv.h"
@@ -207,6 +208,8 @@ aqx_xdv *aqx_xdv_open(const unsigned char *xdv, size_t len,
   aqx_xdv *doc;
   size_t i;
 
+  aqx_log("xdv open len=%lu root=%s", (unsigned long)len,
+          (texmf_root ? texmf_root : ""));
   if (!xdv || len == 0) return NULL;
   doc = (aqx_xdv *)calloc(1, sizeof(aqx_xdv));
   if (!doc) return NULL;
@@ -237,6 +240,7 @@ int aqx_xdv_reopen(aqx_xdv *doc, const unsigned char *xdv, size_t len)
   fz_buffer *nb;
   size_t i;
 
+  aqx_log("xdv reopen len=%lu", (unsigned long)len);
   if (!doc || !doc->ctx || !doc->dvi || !xdv || len == 0) return 0;
   nb = fz_new_buffer(doc->ctx, len);
   if (!nb) return 0;
@@ -308,6 +312,8 @@ int aqx_xdv_render_page_region(aqx_xdv *doc, int page, float zoom,
   CGContextRef cg;
   fz_device *dev;
 
+  aqx_log("xdv render_region page=%d zoom=%.3f rect=%.1f,%.1f,%.1f,%.1f",
+          page, zoom, x0, y0, x1, y1);
   if (!doc || !doc->dvi || !bmp) return 0;
   memset(bmp, 0, sizeof(*bmp));
   if (!aqx_xdv_page_size(doc, page, &pw, &ph, NULL)) return 0;
@@ -347,7 +353,9 @@ int aqx_xdv_render_page_region(aqx_xdv *doc, int page, float zoom,
   CGContextSetShouldAntialias(cg, 1);
   CGContextSaveGState(cg);
   dev = fz_new_cg_device(doc->ctx, cg);
+  aqx_log("xdv render_region begin incdvi_render_page");
   incdvi_render_page(doc->ctx, doc->dvi, doc->buf, page, dev);
+  aqx_log("xdv render_region end incdvi_render_page");
   fz_drop_device(doc->ctx, dev);
   CGContextRestoreGState(cg);
 

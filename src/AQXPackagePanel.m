@@ -1126,6 +1126,54 @@ static NSString *aqx_pkg_size_string(long bytes)
     return loadingCatalog || busyInstalling;
 }
 
+- (int)installedPackageCount
+{
+    return (int)[inventory count];
+}
+
+/* Maintenance reset: wipe the user TeX tree and inventory so the package
+   manager returns to its fresh, bundled-only default state. */
+- (BOOL)resetInstalledPackages
+{
+    NSFileManager *fm = [NSFileManager defaultManager];
+    char *lsrErr = NULL;
+    aqx_dbg("resetInstalledPackages begin");
+    if (busyInstalling || sheetActive || [progressSheet isShowing])
+        return NO;
+    if (searchTimer) {
+        [searchTimer invalidate];
+        [searchTimer release];
+        searchTimer = nil;
+    }
+    if ([fm fileExistsAtPath:userTexmf]) {
+        if (![fm removeFileAtPath:userTexmf handler:nil])
+            return NO;
+    }
+    if ([fm fileExistsAtPath:inventoryPath])
+        [fm removeFileAtPath:inventoryPath handler:nil];
+    if ([fm fileExistsAtPath:formatStatePath])
+        [fm removeFileAtPath:formatStatePath handler:nil];
+    [inventory removeAllObjects];
+    [dismissedMissing removeAllObjects];
+    [pendingMissingFile release];
+    pendingMissingFile = nil;
+    [self ensureDirectories];
+    aqx_pkg_regen_lsr([userTexmf UTF8String], &lsrErr);
+    if (lsrErr) free(lsrErr);
+    [self saveInventory];
+    [self rebuildFiltered];
+    [table reloadData];
+    [self updateButtons];
+    [self setPanelStatus:@"Installed packages reset to default"];
+    [self notifyMainStatus:lastPanelStatus];
+    if (target && [target respondsToSelector:
+            @selector(packagePanelDidChangePackages:)])
+        [target performSelector:@selector(packagePanelDidChangePackages:)
+                     withObject:self];
+    aqx_dbg("resetInstalledPackages done");
+    return YES;
+}
+
 /* ------------------------- catalog lifecycle --------------------------- */
 
 - (void)activate

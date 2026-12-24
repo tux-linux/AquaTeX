@@ -5,6 +5,7 @@
 #import "AQXCompletionController.h"
 #import "AQXEditorTextView.h"
 #import "AQXCompat.h"
+#import "AQXDebug.h"
 #include <string.h>
 
 enum {
@@ -778,6 +779,7 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
 
 - (void)closePopup
 {
+    aqx_log("completion closePopup popup=%d", popup != nil);
     if (updateTimer) {
         [updateTimer invalidate];
         updateTimer = nil;
@@ -832,6 +834,7 @@ static void scan_directory(NSString *dir, NSString *root, int depth,
     NSRange sel, r;
     NSString *str;
     unsigned int len;
+    aqx_log("completion acceptIndex=%d", idx);
     if (!items || idx < 0 || idx >= (int)[items count]) return;
     it = [items objectAtIndex:idx];
     sel = [textView selectedRange];
@@ -1097,6 +1100,8 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
     NSString *q;
     NSArray *source = nil;
 
+    aqx_log("completion updateContext allowOpen=%d len=%u caret=%u",
+            allowOpen, len, caret);
     if (caret > len) caret = len;
     /* Only inspect a small window before the caret; completion contexts
        never span more than a short command/argument. */
@@ -1307,6 +1312,7 @@ static NSArray *sorted_names(NSArray *names, NSString *detail)
 
 - (void)textViewDidChange
 {
+    aqx_log("completion textViewDidChange delay=%.2f", completionDelay);
     [self scheduleUpdateAllowOpen:YES];
 }
 

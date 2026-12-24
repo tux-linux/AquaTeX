@@ -119,6 +119,8 @@ float aqx_preview_text_thickness(void);
 - (void)showPackages:(id)sender;
 - (void)applyPreferences;
 - (void)preferencesCanceled;
+- (int)installedPackageCount;
+- (BOOL)resetInstalledPackages;
 - (void)showErrors:(id)sender;
 - (void)showBuildLog:(id)sender;
 - (void)toggleLivePreview:(id)sender;

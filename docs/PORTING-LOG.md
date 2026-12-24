@@ -3664,6 +3664,32 @@ a different incremental typesetter or unsound page-level reuse.
   frames 4 px so the 13 pt labels centre vertically with the 26 px combo
   boxes; narrowed the Font popup from 270 to 240 px; aligned hint text to
   x=18.  Verified on the Puma sheet screenshot.
+- **Diagnostic instrumentation policy (keep, don't revert)**:
+  added `src/AQXDebug.h` (`aqx_log()` guarded by `AQX_PKG_DEBUG`, plus an
+  include guard) and instrumented `main.m` (sigvec SIGSEGV/SIGBUS/SIGABRT/
+  SIGILL/SIGFPE handlers logging fault PC/registers and sleeping 180 s for
+  gdb/sample), `AQXMainWindowController` (compile/text/status/sync/preview
+  flow), `AQXPreviewView` + `aqx_xdv.c` (worker/XdV render stages),
+  `AQXCompletionController` and preferences/package actions.  Production
+  builds compile the logging to an empty function; `AQX_PKG_DEBUG=1` builds
+  write `/tmp/aqx-debug.log` on the target.  This instrumentation is
+  intentional and should be kept guarded for future crash investigation,
+  not removed during cleanup.  Documented in `docs/BUILD.md` under
+  "Debug builds and crash instrumentation".
+- **Settings tabs + Maintenance package reset**:
+  Settings is now a native `NSTabView` sheet with **Text Editing** and
+  **Maintenance** tabs.  Text Editing contains the existing settings
+  controls (reflowed with native labels/combos inside the tab page; Puma's
+  `NSTabView` left-aligns tabs via the same `_layoutTabs` nudge used by
+  `AQXErrorPanel`).  Maintenance shows the installed user-package count and
+  a native **Reset Installed Packages...** button; a first click switches
+  it to **Confirm Reset Packages** with a native Cancel button, and the
+  confirmed action removes the user `texmf` tree, `packages.plist` and
+  `format-state`, regenerates an empty `ls-R`, and reloads the inventory
+  (refused while an install/remove sheet is active).  Verified on Puma:
+  Text Editing renders and edits normally, Maintenance reports 13 packages,
+  confirmation/cancel work, reset drops the count to 0 and empties the user
+  tree/plist; the pre-test tree was restored afterward.
 - **Toolbox toolbar button toggles the whole tool area**: `showPackages:`
   now closes the visible tool panel regardless of the active tab (Errors,
   Build Log, Terminal or Packages) instead of only closing when already on

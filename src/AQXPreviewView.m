@@ -7,6 +7,7 @@
  * viewport updates or cold font loading.
  */
 #import "AQXPreviewView.h"
+#import "AQXDebug.h"
 #import "AQXCompat.h"
 #include "aqx_policy.h"
 #include <CoreGraphics/CGContext.h>
@@ -368,6 +369,8 @@
     NSData *data;
     NSString *rootStr;
 
+    aqx_log("loadXdv entry len=%lu page=%d hasTarget=%d",
+            (unsigned long)len, page, hasTarget);
     if (!bytes || len == 0) return NO;
     data = [[NSData alloc] initWithBytes:bytes length:len];
     if (!data) return NO;
@@ -749,6 +752,10 @@
     id d;
     BOOL notify = NO;
 
+    aqx_log("workerResultReady serial=%lu/%lu ok=%d gen=%lu pages=%d bitmap=%dx%d",
+            res->serial, latestSerial, res->ok,
+            (unsigned long)res->docGeneration,
+            res->pageCount, res->bitmap.width, res->bitmap.height);
     if (stopping) return;
     if (res->serial != latestSerial) return;
     if (res->ok) [self applyResult:res];
@@ -826,14 +833,19 @@
             size_t len;
             bytes = data ? (const unsigned char *)[data bytes] : NULL;
             len = data ? (size_t)[data length] : 0;
+            aqx_log("worker load doc gen=%lu len=%lu", (unsigned long)gen,
+                    (unsigned long)len);
             if (doc) {
                 if (!bytes || len == 0 || !aqx_xdv_reopen(doc, bytes, len)) {
+                    aqx_log("worker reopen failed");
                     aqx_xdv_close(doc);
                     doc = NULL;
                 }
             }
-            if (!doc && bytes && len > 0)
+            if (!doc && bytes && len > 0) {
                 doc = aqx_xdv_open(bytes, len, root ? [root UTF8String] : "");
+                aqx_log("worker aqx_xdv_open -> %p", doc);
+            }
             loadedGen = gen;
             cachedBoxValid = NO;
             cachedBoxPage = -1;
@@ -1037,6 +1049,8 @@
                         if (py0 < by0) py0 = by0;
                         if (px1 > bx1) px1 = bx1;
                         if (py1 > by1) py1 = by1;
+                        aqx_log("worker render page=%d zoom=%.3f rect=%.1f,%.1f,%.1f,%.1f",
+                                page, dz, px0, py0, px1, py1);
                         if (px1 > px0 && py1 > py0 &&
                             aqx_xdv_render_page_region(doc, page, dz,
                                                        px0, py0, px1, py1,
@@ -1050,6 +1064,8 @@
             }
         }
 
+        aqx_log("worker posting result ok=%d pages=%d serial=%lu",
+                res->ok, res->pageCount, res->serial);
         [self performSelectorOnMainThread:@selector(workerResultReady:)
                                withObject:res
                             waitUntilDone:NO];
@@ -1059,6 +1075,7 @@
         [pool release];
     }
 
+    aqx_log("worker exit");
     if (doc) aqx_xdv_close(doc);
     [workerDoneLock lock];
     [workerDoneLock unlockWithCondition:1];
