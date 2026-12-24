@@ -3646,3 +3646,21 @@ a different incremental typesetter or unsound page-level reuse.
   rendering, Save persists text thickness, Save As writes a new document
   through the native save sheet, Open presents the native open sheet, and
   both dismiss cleanly on Escape.
+- **Blank-line SyncTeX jump fixed**: in a new document, a paragraph
+  separated by two line breaks could make forward search jump to the
+  bottom of the page.  The blank line had no exact SyncTeX record and the
+  next-record heuristic selected the following `\end{document}` record
+  (the shipout position at the page bottom).  `aqx_sync_forward_source`
+  now handles blank/comment-only lines by using an exact record for that
+  line when present (paragraph-end kern), otherwise scanning backward to
+  the nearest previous nonblank line with an exact record, and only then
+  falling back to the next-record lookup.  Added fixture coverage with two
+  blank lines before `\end{document}` in `tests/test_sync_lists_math.c`;
+  both blank lines resolve at the preceding paragraph's row, not the page
+  bottom.  Full Puma suite passes.
+- **Settings sheet alignment polish**: shifted the right-aligned labels
+  from x=8 to x=18 (width 110) and the fields from x=126 to x=138 so no
+  label crosses the Reset Defaults button's left boundary; lowered label
+  frames 4 px so the 13 pt labels centre vertically with the 26 px combo
+  boxes; narrowed the Font popup from 270 to 240 px; aligned hint text to
+  x=18.  Verified on the Puma sheet screenshot.

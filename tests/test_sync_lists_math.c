@@ -221,6 +221,24 @@ int main(int argc, char **argv)
                    y2after > y2item + 0.5f,
                    "page-2 bracket/list mapping remains source-aware");
         }
+        {
+            float yt = -1.0f, b1 = -1.0f, b2 = -1.0f;
+            int bp = -1;
+            forward_line_at(sync, base, (const char *)source,
+                            source_len, 37, 1, &bp, &x, &yt);
+            bp = -1;
+            ok = forward_line_at(sync, base, (const char *)source,
+                                 source_len, 38, 1, &bp, &x, &b1);
+            expect(ok == 1 && bp == 1 && yt > 0.0f &&
+                   fabsf(b1 - yt) < 20.0f,
+                   "blank line after paragraph stays at paragraph end");
+            bp = -1;
+            ok = forward_line_at(sync, base, (const char *)source,
+                                 source_len, 39, 1, &bp, &x, &b2);
+            expect(ok == 1 && bp == 1 &&
+                   fabsf(b2 - yt) < 20.0f,
+                   "second blank line before \\end stays on paragraph, not page bottom");
+        }
         aqx_sync_free(sync);
     }
     aqx_compile_result_free(&r);

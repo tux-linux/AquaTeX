@@ -123,6 +123,32 @@ static int aqx_line_number_at(const char *src, size_t offset)
   return line;
 }
 
+/* Blank and comment-only source lines produce no glyph records of their own.
+   The second blank line before \end{document} previously fell through the
+   next-record heuristic to the \end{document} shipout record at the bottom
+   of the page. */
+static int aqx_source_line_is_blank(const char *src, size_t len, int line)
+{
+  size_t i, end;
+  if (!src || line <= 0) return 0;
+  i = aqx_line_start_offset(src, len, line);
+  end = i;
+  while (end < len && src[end] != '\n') end++;
+  while (i < end && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r'))
+    i++;
+  if (i >= end) return 1;
+  return src[i] == '%';
+}
+
+static int aqx_source_prev_nonblank_line(const char *src, size_t len,
+                                         int line)
+{
+  int l;
+  for (l = line - 1; l >= 1; l--)
+    if (!aqx_source_line_is_blank(src, len, l)) return l;
+  return 0;
+}
+
 /* Locate a \[ ... \] display-math block containing target_line (including
    its opening and closing lines).  XeTeX/LaTeX often attributes the display
    equation to the closing \] line, so mapping the whole block to that line's
@@ -316,25 +342,19 @@ static int aqx_source_env_row(const char *src, size_t len, int target_line,
   return 0;
 }
 
-/* Locate a recorded SyncTeX line across the whole document.  Prefer an
-   exact record on the current page (continuation across a page break),
-   then an exact record on any other page, and only then the closest
-   following recorded line (the next-line attribution used around lists
-   and display math).  Restricting the next-line fallback to the current
-   page made a page-1 source line jump to unrelated page-2 content when
-   the preview was already showing page 2. */
-static int aqx_sync_locate_line(aqx_sync *s, const char *path, int line,
-                                int current_page, int *out_page,
-                                int *out_x, int *out_y, int *out_col)
+/* Locate a recorded SyncTeX line on the current page (continuation) or on
+   any page via an exact link-line match.  This never uses the next-line
+   attribution fallback. */
+static int aqx_sync_locate_line_exact(aqx_sync *s, const char *path, int line,
+                                      int current_page, int *out_page,
+                                      int *out_x, int *out_y, int *out_col)
 {
   int pages, i;
   int px = 0, py = 0, col = 0;
-  int best_page = -1, best_line = 0, best_x = 0, best_y = 0, best_col = 0;
   if (!s || !s->stx || !s->buf || !path || !path[0] || line <= 0)
     return 0;
   pages = synctex_page_count(s->stx);
   if (pages <= 0) return 0;
-
   if (current_page >= 0 && current_page < pages &&
       synctex_page_line_position(s->ctx, s->stx, s->buf,
                                  (unsigned)current_page, path, line,
@@ -359,6 +379,30 @@ static int aqx_sync_locate_line(aqx_sync *s, const char *path, int line,
       return 1;
     }
   }
+  return 0;
+}
+
+/* Locate a recorded SyncTeX line across the whole document.  Prefer an
+   exact record on the current page (continuation across a page break),
+   then an exact record on any other page, and only then the closest
+   following recorded line (the next-line attribution used around lists
+   and display math).  Restricting the next-line fallback to the current
+   page made a page-1 source line jump to unrelated page-2 content when
+   the preview was already showing page 2. */
+static int aqx_sync_locate_line(aqx_sync *s, const char *path, int line,
+                                int current_page, int *out_page,
+                                int *out_x, int *out_y, int *out_col)
+{
+  int pages, i;
+  int px = 0, py = 0, col = 0;
+  int best_page = -1, best_line = 0, best_x = 0, best_y = 0, best_col = 0;
+  if (!s || !s->stx || !s->buf || !path || !path[0] || line <= 0)
+    return 0;
+  if (aqx_sync_locate_line_exact(s, path, line, current_page,
+                                 out_page, out_x, out_y, out_col))
+    return 1;
+  pages = synctex_page_count(s->stx);
+  if (pages <= 0) return 0;
   for (i = 0; i < pages; i++)
   {
     int matched = 0;
@@ -465,6 +509,32 @@ int aqx_sync_forward_source(aqx_sync *s, const char *path,
         if (y) *y = (float)py * s->tex_scale;
         return 1;
       }
+    }
+    if (aqx_source_line_is_blank(source, source_len, line))
+    {
+      int l;
+      if (aqx_sync_locate_line_exact(s, path, line, current_page,
+                                     &found_page, &px, &py, &col))
+      {
+        if (page) *page = found_page;
+        if (x) *x = (float)px * s->tex_scale;
+        if (y) *y = (float)py * s->tex_scale;
+        return 1;
+      }
+      l = aqx_source_prev_nonblank_line(source, source_len, line);
+      while (l > 0)
+      {
+        if (aqx_sync_locate_line_exact(s, path, l, current_page,
+                                       &found_page, &px, &py, &col))
+        {
+          if (page) *page = found_page;
+          if (x) *x = (float)px * s->tex_scale;
+          if (y) *y = (float)py * s->tex_scale;
+          return 1;
+        }
+        l = aqx_source_prev_nonblank_line(source, source_len, l);
+      }
+      /* No previous recorded line: fall through to the normal lookup. */
     }
     if (aqx_sync_locate_line(s, path, line, current_page,
                              &found_page, &px, &py, &col))

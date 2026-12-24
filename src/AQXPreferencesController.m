@@ -29,7 +29,11 @@ static NSArray *aqx_preference_keys(void)
 
 static void aqx_add_label(NSView *cv, NSString *text, NSRect frame)
 {
-    NSTextField *l = [[NSTextField alloc] initWithFrame:frame];
+    NSTextField *l;
+    /* NSTextFieldCell draws a label near the top of a 26 px frame on Puma,
+       so lower the frame 4 px to centre it on the 26 px combo boxes. */
+    frame.origin.y -= 4.0f;
+    l = [[NSTextField alloc] initWithFrame:frame];
     [l setStringValue:text];
     [l setEditable:NO];
     [l setSelectable:NO];
@@ -136,8 +140,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     NSButton *cancelBtn;
     NSButton *saveBtn;
 
-    aqx_add_label(cv, @"Font:", NSMakeRect(8, 380, 108, 26));
-    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(126, 380, 270, 26)
+    aqx_add_label(cv, @"Font:", NSMakeRect(18, 380, 110, 26));
+    fontPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(138, 380, 240, 26)
                                             pullsDown:NO];
     {
         NSArray *families = [[NSFontManager sharedFontManager] availableFontFamilies];
@@ -162,8 +166,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:fontPopup];
     [fontPopup release];
 
-    aqx_add_label(cv, @"Size:", NSMakeRect(8, 346, 108, 26));
-    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 346, 90, 26)];
+    aqx_add_label(cv, @"Size:", NSMakeRect(18, 346, 110, 26));
+    sizeCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(138, 346, 90, 26)];
     {
         NSArray *sizes = [NSArray arrayWithObjects:@"9",@"10",@"11",@"12",@"13",@"14",@"16",@"18",@"20",@"24",nil];
         [sizeCombo addItemsWithObjectValues:sizes];
@@ -175,8 +179,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:sizeCombo];
     [sizeCombo release];
 
-    aqx_add_label(cv, @"Line spacing:", NSMakeRect(8, 312, 108, 26));
-    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 312, 90, 26)];
+    aqx_add_label(cv, @"Line spacing:", NSMakeRect(18, 312, 110, 26));
+    lineSpacingCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(138, 312, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0",@"1",@"2",@"3",@"4",@"6",@"8",nil];
         [lineSpacingCombo addItemsWithObjectValues:vals];
@@ -188,8 +192,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:lineSpacingCombo];
     [lineSpacingCombo release];
 
-    aqx_add_label(cv, @"Indent width:", NSMakeRect(8, 278, 108, 26));
-    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 278, 90, 26)];
+    aqx_add_label(cv, @"Indent width:", NSMakeRect(18, 278, 110, 26));
+    indentCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(138, 278, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"2", @"4", @"8", nil];
         [indentCombo addItemsWithObjectValues:vals];
@@ -201,7 +205,7 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:indentCombo];
     [indentCombo release];
 
-    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(126, 245, 220, 20)];
+    wrapCheck = [[NSButton alloc] initWithFrame:NSMakeRect(138, 245, 220, 20)];
     [wrapCheck setButtonType:NSSwitchButton];
     [wrapCheck setTitle:@"Wrap lines"];
     [wrapCheck setTarget:self];
@@ -209,8 +213,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:wrapCheck];
     [wrapCheck release];
 
-    aqx_add_label(cv, @"Text thickness:", NSMakeRect(8, 212, 108, 26));
-    textThicknessCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 212, 90, 26)];
+    aqx_add_label(cv, @"Text thickness:", NSMakeRect(18, 212, 110, 26));
+    textThicknessCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(138, 212, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.1", @"0.2", @"0.3",
                                                    @"0.4", @"0.5", @"0.75", @"1", nil];
@@ -226,8 +230,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:textThicknessCombo];
     [textThicknessCombo release];
 
-    aqx_add_label(cv, @"Idle delay (s):", NSMakeRect(8, 178, 108, 26));
-    idleDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 178, 90, 26)];
+    aqx_add_label(cv, @"Idle delay (s):", NSMakeRect(18, 178, 110, 26));
+    idleDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(138, 178, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.02", @"0.05", @"0.1",
                                                   @"0.15", @"0.25", @"0.4", @"0.6", @"1", nil];
@@ -240,8 +244,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:idleDebounceCombo];
     [idleDebounceCombo release];
 
-    aqx_add_label(cv, @"Typing delay (s):", NSMakeRect(8, 144, 108, 26));
-    typingDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 144, 90, 26)];
+    aqx_add_label(cv, @"Typing delay (s):", NSMakeRect(18, 144, 110, 26));
+    typingDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(138, 144, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.05", @"0.1", @"0.2",
                                                   @"0.25", @"0.35", @"0.4", @"0.6", @"1", nil];
@@ -254,8 +258,8 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
     [cv addSubview:typingDebounceCombo];
     [typingDebounceCombo release];
 
-    aqx_add_label(cv, @"Completion (s):", NSMakeRect(8, 110, 108, 26));
-    completionDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(126, 110, 90, 26)];
+    aqx_add_label(cv, @"Completion (s):", NSMakeRect(18, 110, 110, 26));
+    completionDebounceCombo = [[NSComboBox alloc] initWithFrame:NSMakeRect(138, 110, 90, 26)];
     {
         NSArray *vals = [NSArray arrayWithObjects:@"0", @"0.05", @"0.1", @"0.15",
                                                   @"0.2", @"0.3", @"0.5", @"1", nil];
@@ -277,11 +281,11 @@ static NSButton *aqx_add_sheet_button(NSView *cv, NSString *title,
         [typingDebounceCombo setToolTip:
             @"Seconds to wait after rapid typing pauses before compiling (default 0.35; 0 = immediate live typing)."];
     aqx_add_hint(cv, @"Idle: wait before compiling an isolated edit (0 = immediate).",
-                 NSMakeRect(20, 78, 400, 14));
+                 NSMakeRect(18, 78, 404, 14));
     aqx_add_hint(cv, @"Typing: pause after rapid edits (set both to 0 for live typing).",
-                 NSMakeRect(20, 64, 400, 14));
+                 NSMakeRect(18, 64, 404, 14));
     aqx_add_hint(cv, @"Completion: pause before refreshing suggestions.",
-                 NSMakeRect(20, 50, 400, 14));
+                 NSMakeRect(18, 50, 404, 14));
 
     resetBtn = aqx_add_sheet_button(cv, @"Reset Defaults",
                                     NSMakeRect(18, 14, 140, 24),

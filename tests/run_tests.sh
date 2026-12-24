@@ -229,6 +229,8 @@ Second page paragraph.
   \item Page two item
 \end{itemize}
 Page two trailing text.
+
+
 \end{document}
 TEX
     echo "== list/math SyncTeX source mapping test =="
