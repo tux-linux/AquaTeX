@@ -254,7 +254,7 @@ static void aqx_add_hint(NSView *cv, NSString *text, NSRect frame)
     [resetBtn release];
 
     closeBtn = [[NSButton alloc] initWithFrame:NSMakeRect(330, 14, 90, 28)];
-    [closeBtn setTitle:@"Close"];
+    [closeBtn setTitle:@"Save"];
     [closeBtn setBezelStyle:NSRoundedBezelStyle];
     [closeBtn setTarget:self];
     [closeBtn setAction:@selector(closePanel:)];
