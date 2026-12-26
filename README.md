@@ -235,6 +235,15 @@ usage and limitations.
 - Local sample LaTeX documents and the target preamble used during
   development (not vendored in this repository).
 
+## Credits
+
+This project was made with **AI assistance**. The implementation, debugging,
+and documentation were produced with **DeepSeek V4.1 Flash** running in the
+[OpenCode](https://opencode.ai) coding agent, under human direction, design
+feedback, testing, and review. The AppKit editor, preview renderer, package
+manager, and Tiger/Puma workarounds were iterated against real PowerPC
+Mac OS X 10.1 and 10.4 machines.
+
 ## Name
 
 `AquaTeX` was chosen to match `AquaTerm` and the Aqua-era native Cocoa style.
