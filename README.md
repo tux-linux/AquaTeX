@@ -45,8 +45,11 @@ AquaTeX is a working native application on Mac OS X 10.1 (Puma) and
 - Completion popup for commands, environments, labels, citations, packages,
   macros/images; auto-pairing and `\begin{...}`/`\end{...}` expansion.
 - Error panel with jump-to-line, Shift+Alt+F formatting (uses `latexindent`
-  when available, else the native formatter), and a Settings dialog for
-  font, size, line spacing, indent width, and line wrapping.
+  when available, else the native formatter), and a native sheet Settings
+  dialog with **Text Editing** and **Maintenance** tabs.  Text Editing
+  controls font, size, line spacing, indent width, wrapping, preview text
+  thickness and debounce delays; Maintenance resets installed user packages
+  to a clean default inventory.
 - Docked panel also has a **Terminal** tab backed by an embedded AquaTerm
   terminal widget (`AQTTerminalView` + PTY session).  It spawns one login
   shell lazily per window in the document directory, keeps it alive while
@@ -176,8 +179,8 @@ sh tests/run_tests.sh
 This builds the current core sources, runs the policy, package-core,
 SyncTeX, formatter/log-parser tests, and runs the compile/SyncTeX
 integration test when an engine and TeX tree are available
-(`AQX_ENGINE` / `AQX_TEXMF`).  Puma and Tiger both pass the 37-check package
-core test; the full Puma suite now covers 112 checks.
+(`AQX_ENGINE` / `AQX_TEXMF`).  The full Puma suite and extended
+package-core/SyncTeX coverage pass on both Puma 10.1 and Tiger 10.4 builds.
 
 ### GUI test helpers
 
